@@ -1,0 +1,159 @@
+@using OmniAgent.Agents
+@using OmniAgent.Permissions
+@inherits OmniAgentComponentBase
+@attribute [Authorize(OmniAgentPermissions.Agents.Default)]
+
+<MudDialog>
+    <DialogContent>
+        <Loading IsLoading="@(EditingEntity == null)"/>
+
+        @if (EditingEntity != null)
+        {
+            <CascadingValue Value="@_editContext">
+                <div>
+                    <div class="flex flex-col gap-4">
+                        <div class="grid gap-4 md:grid-cols-2">
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderSlug"]</label>
+                                <MudTextField T="string" @bind-Value="@EditingEntity.Slug" Disabled="@EditingEntity.Id.HasValue" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                <ValidationMessage For="@(() => EditingEntity.Slug)" class="oa-field-error"/>
+                            </div>
+
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["Name"]</label>
+                                <MudTextField T="string" @bind-Value="@EditingEntity.DisplayName" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                <ValidationMessage For="@(() => EditingEntity.DisplayName)" class="oa-field-error"/>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["Description"]</label>
+                            <MudTextField T="string" @bind-Value="@EditingEntity.Description" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2"/>
+                            <ValidationMessage For="@(() => EditingEntity.Description)" class="oa-field-error"/>
+                        </div>
+
+                        <div class="grid gap-4 md:grid-cols-2">
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderProtocol"]</label>
+                                <MudSelect T="string" @bind-Value="@EditingEntity.ProtocolKind" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    <MudSelectItem T="string" Value="@AgentModelProtocolIds.OpenAICompatible">@AgentModelProtocolIds.OpenAICompatible</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@AgentModelProtocolIds.Anthropic">@AgentModelProtocolIds.Anthropic</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@AgentModelProtocolIds.Ollama">@AgentModelProtocolIds.Ollama</MudSelectItem>
+                                </MudSelect>
+                                <ValidationMessage For="@(() => EditingEntity.ProtocolKind)" class="oa-field-error"/>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 p-3 dark:border-white/10">
+                                <MudSwitch T="bool" @bind-Value="@EditingEntity.IsEnabled" Label="@L["ModelProviderEnabled"]" Color="Color.Primary"/>
+                                <MudSwitch T="bool" @bind-Value="@EditingEntity.SupportsFunctionCalling" Label="@L["ModelProviderSupportsFunctionCalling"]" Color="Color.Primary"/>
+                                <MudSwitch T="bool" @bind-Value="@EditingEntity.SupportsStreaming" Label="@L["ModelProviderSupportsStreaming"]" Color="Color.Primary"/>
+                            </div>
+                        </div>
+
+                        <div class="grid gap-4 md:grid-cols-2">
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderDefaultEndpoint"]</label>
+                                <MudTextField T="string" @bind-Value="@EditingEntity.DefaultEndpoint" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                <ValidationMessage For="@(() => EditingEntity.DefaultEndpoint)" class="oa-field-error"/>
+                            </div>
+
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderModelsEndpoint"]</label>
+                                <MudTextField T="string" @bind-Value="@EditingEntity.ModelsEndpoint" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                <ValidationMessage For="@(() => EditingEntity.ModelsEndpoint)" class="oa-field-error"/>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderContextLength"]</label>
+                            <MudNumericField T="int" @bind-Value="@EditingEntity.ContextLength" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            <p class="mt-1 text-xs text-muted">@L["ModelProviderContextLengthHelp"]</p>
+                            <ValidationMessage For="@(() => EditingEntity.ContextLength)" class="oa-field-error"/>
+                        </div>
+
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderModalities"]</label>
+                            <div class="flex flex-wrap gap-2">
+                                <MudCheckBox T="bool" @bind-Value="@LanguageEnabled" Label="@L["ModelProviderModality.Language"]" Color="Color.Primary"/>
+                                <MudCheckBox T="bool" @bind-Value="@ImageEnabled" Label="@L["ModelProviderModality.Image"]" Color="Color.Primary"/>
+                                <MudCheckBox T="bool" @bind-Value="@VideoEnabled" Label="@L["ModelProviderModality.Video"]" Color="Color.Primary"/>
+                                <MudCheckBox T="bool" @bind-Value="@AudioEnabled" Label="@L["ModelProviderModality.Audio"]" Color="Color.Primary"/>
+                                <MudCheckBox T="bool" @bind-Value="@EmbeddingEnabled" Label="@L["ModelProviderModality.Embedding"]" Color="Color.Primary"/>
+                            </div>
+                            <ValidationMessage For="@(() => EditingEntity.Modalities)" class="oa-field-error"/>
+                        </div>
+
+                        <div>
+                            <div class="mb-2 flex items-center justify-between">
+                                <label class="text-sm font-medium">@L["ModelProviderFields"]</label>
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="@AddField">@L["AddField"]</MudButton>
+                            </div>
+                            @foreach (var field in EditingEntity.Fields)
+                            {
+                                <div class="oa-card mb-2 p-3">
+                                    <div class="grid items-end gap-2 md:grid-cols-12">
+                                        <div class="md:col-span-3">
+                                            <label class="mb-1.5 block text-sm font-medium">@L["Name"]</label>
+                                            <MudTextField T="string" @bind-Value="@field.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                        </div>
+                                        <div class="md:col-span-2">
+                                            <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderModalities"]</label>
+                                            <MudSelect T="AgentModelModality" @bind-Value="@field.Modality" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                <MudSelectItem Value="@AgentModelModality.Language">@L["ModelProviderModality.Language"]</MudSelectItem>
+                                                <MudSelectItem Value="@AgentModelModality.Image">@L["ModelProviderModality.Image"]</MudSelectItem>
+                                                <MudSelectItem Value="@AgentModelModality.Video">@L["ModelProviderModality.Video"]</MudSelectItem>
+                                                <MudSelectItem Value="@AgentModelModality.Audio">@L["ModelProviderModality.Audio"]</MudSelectItem>
+                                                <MudSelectItem Value="@AgentModelModality.Embedding">@L["ModelProviderModality.Embedding"]</MudSelectItem>
+                                            </MudSelect>
+                                        </div>
+                                        <div class="md:col-span-2">
+                                            <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderFieldType"]</label>
+                                            <MudSelect T="string" @bind-Value="@field.Type" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                <MudSelectItem Value="@("string")">string</MudSelectItem>
+                                                <MudSelectItem Value="@("int")">int</MudSelectItem>
+                                                <MudSelectItem Value="@("double")">double</MudSelectItem>
+                                                <MudSelectItem Value="@("bool")">bool</MudSelectItem>
+                                                <MudSelectItem Value="@("select")">select</MudSelectItem>
+                                            </MudSelect>
+                                        </div>
+                                        <div class="md:col-span-3">
+                                            <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderFieldLabel"]</label>
+                                            <MudTextField T="string" @bind-Value="@field.Label" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                        </div>
+                                        <div class="md:col-span-2 flex justify-end">
+                                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => RemoveField(field))"/>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 grid gap-2 md:grid-cols-12">
+                                        <div class="md:col-span-6">
+                                            <label class="mb-1.5 block text-sm font-medium">@L["Options"]</label>
+                                            <StringListInput Values="@(field.Options ?? [])" ValuesChanged="@(v => field.Options = v)"/>
+                                        </div>
+                                        <div class="md:col-span-2">
+                                            <label class="mb-1.5 block text-sm font-medium">@L["Min"]</label>
+                                            <MudNumericField T="double?" @bind-Value="@field.Min" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                        </div>
+                                        <div class="md:col-span-2">
+                                            <label class="mb-1.5 block text-sm font-medium">@L["Max"]</label>
+                                            <MudNumericField T="double?" @bind-Value="@field.Max" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                        </div>
+                                        <div class="md:col-span-2">
+                                            <label class="mb-1.5 block text-sm font-medium">@L["MaxLength"]</label>
+                                            <MudNumericField T="int?" @bind-Value="@field.MaxLength" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <FluentValidator Validator="@Validator"/>
+                </div>
+            </CascadingValue>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+    </DialogActions>
+</MudDialog>

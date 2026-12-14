@@ -1,0 +1,6 @@
+using Xunit;
+
+namespace OmniAgent.EntityFrameworkCore;
+
+[CollectionDefinition(OmniAgentTestConsts.CollectionDefinitionName)]
+public class OmniAgentEntityFrameworkCoreCollection : ICollectionFixture<OmniAgentEntityFrameworkCoreFixture>;

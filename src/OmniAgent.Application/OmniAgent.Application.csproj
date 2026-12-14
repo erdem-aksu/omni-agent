@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\..\common.props" />
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <RootNamespace>OmniAgent</RootNamespace>
+    <NoWarn>$(NoWarn);RMG012</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OmniAgent.Domain\OmniAgent.Domain.csproj" />
+    <ProjectReference Include="..\OmniAgent.Application.Contracts\OmniAgent.Application.Contracts.csproj" />
+    <ProjectReference Include="..\OmniAgent.Application.Common\OmniAgent.Application.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Magick.NET-Q16-AnyCPU" />
+    <PackageReference Include="Riok.Mapperly" PrivateAssets="All" />
+    <PackageReference Include="Volo.Abp.Identity.Application" />
+    <PackageReference Include="Volo.Abp.PermissionManagement.Application" />
+    <PackageReference Include="Volo.Abp.UI.Navigation" />
+    <PackageReference Include="Volo.Abp.AspNetCore.Abstractions" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+</Project>

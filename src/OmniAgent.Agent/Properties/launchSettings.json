@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "OmniAgent.Agent": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}

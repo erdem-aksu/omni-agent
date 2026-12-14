@@ -1,0 +1,371 @@
+@page "/agents/{Id:guid}"
+@page "/agents/new"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@attribute [Authorize]
+@using OmniAgent.Agents
+@using OmniAgent.Data
+@using OmniAgent.Extensions
+@inherits OmniAgentComponentBase
+
+<Loading IsLoading="@(EditingEntity == null)"/>
+
+@if (EditingEntity == null)
+{
+    return;
+}
+
+<PageTitle>@(!EditingEntity.Id.HasValue ? L["AddAgent"] : $"{L["EditAgent"]} - {InitialEntityName}")</PageTitle>
+
+<PageHeader Icon="smart_toy" Title="@(!EditingEntity.Id.HasValue ? L["AddAgent"] : $"{L["EditAgent"]} - {InitialEntityName}")" Subtitle="@L["AutomationEditorSubtitle"]" BackHref="@AgentListPath" BackText="@L["Agents"]">
+    <TitleSuffix>
+        @if (EditingEntity.Id.HasValue)
+        {
+            <span class="@($"oa-badge {GetStatusBadgeClass()}")">@(EditingEntity.Status.GetLocalizedName(L))</span>
+        }
+    </TitleSuffix>
+    <ChildContent>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+    </ChildContent>
+</PageHeader>
+
+<CascadingValue Value="@_editContext">
+    <div>
+        <FluentValidator @ref="ValidatorRef" Validator="@Validator" ShowSummary="true"/>
+
+        @if (EditingEntity.Id.HasValue)
+        {
+            <section class="oa-card mb-5 flex flex-wrap items-center gap-2 p-4">
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+                    <i class="material-icons text-lg text-primary">play_circle</i>
+                </span>
+                <h3 class="mr-2 text-base font-semibold tracking-tight">@L["Actions"]</h3>
+                @if (EditingEntity.Status is AgentStatus.Stopped or AgentStatus.Error)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@StartAgentClick">@L["StartAgent"]</MudButton>
+                }
+                @if (EditingEntity.Status == AgentStatus.Running)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.PlayDisabled" OnClick="@StopAgentClick">@L["StopAgent"]</MudButton>
+                }
+                @if (EditingEntity.Version != AgentLatestVersion)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Upgrade" OnClick="@UpgradeAgentVersionClick">@L["UpgradeAgentVersion"]</MudButton>
+                }
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@RefreshClick">@L["Refresh"]</MudButton>
+                <MudMenu Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Storefront" EndIcon="@Icons.Material.Filled.ArrowDropDown" Label="@L["LibraryListing"]" Disabled="@IsLibraryAutomationSaving">
+                    @if (TemplateModel == null)
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Filled.AddShoppingCart" OnClick="@PublishToLibraryClick">@L["PublishToLibrary"]</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Save" OnClick="@SaveDraftClick">@L["SaveAsDraft"]</MudMenuItem>
+                    }
+                    else
+                    {
+                        <MudMenuItem Disabled="true">
+                            <span class="flex items-center gap-2">
+                                <span class="font-semibold">@TemplateModel.Name</span>
+                                <span class="@($"oa-badge {GetStatusBadgeClass(TemplateModel.Status)}")">@TemplateModel.Status.GetLocalizedName(L)</span>
+                            </span>
+                        </MudMenuItem>
+                        <MudDivider/>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Edit" OnClick="@EditListingClick">@L["EditLibraryAutomation"]</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Visibility" OnClick="@PreviewClick">@L["PreviewInLibrary"]</MudMenuItem>
+                        @if (TemplateModel.Status is LibraryAutomationStatus.Draft)
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Save" OnClick="@SaveDraftClick">@L["SaveAsDraft"]</MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Filled.AddShoppingCart" OnClick="@PublishToLibraryClick">@L["PublishToLibrary"]</MudMenuItem>
+                        }
+                        @if (TemplateModel is { Status: not LibraryAutomationStatus.Draft })
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Sync" OnClick="@SaveListingClick">@L["SaveListing"]</MudMenuItem>
+                        }
+                        @if (TemplateModel.HasPendingChange)
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.PendingActions" IconColor="Color.Warning" OnClick="@DiscardClick">@L["DiscardPendingChanges"]</MudMenuItem>
+                        }
+                        @if (TemplateModel.Status is not LibraryAutomationStatus.Archived)
+                        {
+                            <MudDivider/>
+                            <MudMenuItem Icon="@Icons.Material.Filled.Archive" IconColor="Color.Error" OnClick="@UnpublishClick">@L["Unpublish"]</MudMenuItem>
+                        }
+                    }
+                </MudMenu>
+            </section>
+        }
+
+        <MudTabs @bind-ActivePanelIndex="SelectedTabIndex" Elevation="0" Class="oa-editor-tabs bg-transparent">
+            <MudTabPanel Text="@L["General"]" Icon="@Icons.Material.Filled.Settings">
+                <div class="grid items-start gap-6 pt-5 lg:grid-cols-12">
+                    <div class="flex min-w-0 flex-col gap-6 lg:col-span-8">
+                        <section class="oa-card p-5 sm:p-6">
+                            <div class="mb-5 flex items-center gap-3 border-b border-slate-200 pb-4 dark:border-white/10">
+                                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+                                    <i class="material-icons text-xl text-primary">smart_toy</i>
+                                </span>
+                                <div>
+                                    <h3 class="text-base font-semibold tracking-tight">@L["AutomationBasics"]</h3>
+                                </div>
+                            </div>
+                            <div class="grid gap-4 sm:grid-cols-2">
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium">@L["AgentName"] <span class="text-danger">*</span></label>
+                                    <MudTextField T="string" @bind-Value="@EditingEntity.Name" Placeholder="@L["AutomationNamePlaceholder"]" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <ValidationMessage For="@(() => EditingEntity.Name)" class="oa-field-error"/>
+                                </div>
+
+                                @if (EditingEntity.Id.HasValue || CanManageAgents)
+                                {
+                                    <div>
+                                        <label class="mb-1.5 block text-sm font-medium">@L["Version"]</label>
+                                        <MudTextField T="string" @bind-Value="@EditingEntity.Version" ReadOnly="@(!CanManageAgents)" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                        <ValidationMessage For="@(() => EditingEntity.Version)" class="oa-field-error"/>
+                                    </div>
+                                }
+
+                                <div class="sm:col-span-2">
+                                    <label class="mb-1.5 block text-sm font-medium">@L["AgentDescription"]</label>
+                                    <MudTextField T="string" @bind-Value="@EditingEntity.Description" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="4"/>
+                                    <ValidationMessage For="@(() => EditingEntity.Description)" class="oa-field-error"/>
+                                </div>
+                            </div>
+                        </section>
+
+                        @if (EditingEntity.Id.HasValue || CanManageAgents)
+                        {
+                            <details class="oa-details oa-card p-5 sm:p-6">
+                                <summary class="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+                                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-white/5">
+                                        <i class="material-icons text-xl text-muted">tune</i>
+                                    </span>
+                                    <span class="flex-1 text-base font-semibold tracking-tight">@L["AutomationAdvanced"]</span>
+                                    <span class="material-icons oa-details-chevron leading-none text-muted">expand_more</span>
+                                </summary>
+                                <div class="mt-5 flex flex-col gap-4 border-t border-slate-200 pt-5 dark:border-white/10">
+                                    @if (CanManageAgents)
+                                    {
+                                        <div>
+                                            <label class="mb-1.5 block text-sm font-medium">@L["Node"]</label>
+                                            <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@LoadedServers.GetValueOrDefault(EditingEntity.NodeId)" ValueChanged="@OnServerChanged" ItemsProvider="@LoadServersAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)" Clearable="false"/>
+                                            <ValidationMessage For="@(() => EditingEntity.NodeId)" class="oa-field-error"/>
+                                        </div>
+
+                                        <div>
+                                            <label class="mb-1.5 block text-sm font-medium">@L["AgentRequiredTags"]</label>
+                                            <MudTextField T="string" Value="@RequiredTagsText" ValueChanged="@OnRequiredTagsChanged" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                            <p class="mt-1 text-xs text-muted">@L["AgentRequiredTagsHelp"]</p>
+                                        </div>
+
+                                        <div>
+                                            <label class="mb-1.5 block text-sm font-medium">@L["User"]</label>
+                                            <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@LoadedUsers.GetValueOrDefault(EditingEntity.UserId)" ValueChanged="@OnUserChanged" ItemsProvider="@LoadUsersAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)" Clearable="false"/>
+                                            <ValidationMessage For="@(() => EditingEntity.UserId)" class="oa-field-error"/>
+                                        </div>
+
+                                        <div>
+                                            <label class="mb-1.5 block text-sm font-medium">@L["Status"]</label>
+                                            <MudSelect T="AgentStatus" @bind-Value="@EditingEntity.Status" ToStringFunc="@(status => status.GetLocalizedName(L))" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                @foreach (var status in Enum.GetValues<AgentStatus>())
+                                                {
+                                                    <MudSelectItem Value="@status">@status.GetLocalizedName(L)</MudSelectItem>
+                                                }
+                                            </MudSelect>
+                                            <ValidationMessage For="@(() => EditingEntity.Status)" class="oa-field-error"/>
+                                        </div>
+
+                                        <details class="oa-details border-t border-slate-200 pt-4 dark:border-white/10">
+                                            <summary class="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+                                                <span class="flex-1 text-sm font-semibold tracking-tight">@L["ResourceLimits"]</span>
+                                                <span class="material-icons oa-details-chevron text-base leading-none text-muted">expand_more</span>
+                                            </summary>
+                                            <div class="mt-4 grid gap-4 sm:grid-cols-2">
+                                                <div>
+                                                    <label class="mb-1.5 block text-sm font-medium">@($"{L["MemoryLimit"]} (MB)")</label>
+                                                    <MudNumericField T="long?" @bind-Value="@EditingEntity.ResourceLimits.MemoryLimit" Min="0" Step="64" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                    <ValidationMessage For="@(() => EditingEntity.ResourceLimits.MemoryLimit)" class="oa-field-error"/>
+                                                </div>
+
+                                                <div>
+                                                    <label class="mb-1.5 block text-sm font-medium">@L["CpuShares"]</label>
+                                                    <MudNumericField T="long?" @bind-Value="@EditingEntity.ResourceLimits.CpuShares" Min="0" Step="64" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                    <ValidationMessage For="@(() => EditingEntity.ResourceLimits.CpuShares)" class="oa-field-error"/>
+                                                </div>
+
+                                                <div class="sm:col-span-2">
+                                                    <label class="mb-1.5 block text-sm font-medium">@($"{L["CpuQuota"]} (%)")</label>
+                                                    <div class="flex items-center gap-2 w-full">
+                                                        <MudSlider T="decimal" Value="@(GetCpuQuotaPercent() ?? 0m)" ValueChanged="@CpuQuotaSliderChanged" Min="0" Step="1" Class="flex-1 mx-2"/>
+                                                        <div class="w-28 shrink-0">
+                                                            <MudNumericField @bind-Value="CpuQuotaPercent" Min="0" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                        </div>
+                                                    </div>
+                                                    <ValidationMessage For="@(() => EditingEntity.ResourceLimits.CpuQuota)" class="oa-field-error"/>
+                                                </div>
+
+                                                <div class="sm:col-span-2">
+                                                    <label class="mb-1.5 block text-sm font-medium">@L["BlkioWeight"]</label>
+                                                    <MudNumericField T="int?" @bind-Value="BlkioWeightValue" Min="10" Max="1000" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                    <ValidationMessage For="@(() => EditingEntity.ResourceLimits.BlkioWeight)" class="oa-field-error"/>
+                                                </div>
+                                            </div>
+                                        </details>
+                                    }
+                                </div>
+                            </details>
+                        }
+
+                        <div>
+                            <h2 class="text-lg font-semibold tracking-tight">@L["AutomationModels"]</h2>
+                            <p class="mt-1 text-sm text-muted">@L["AutomationModelsDescription"]</p>
+                        </div>
+
+                        <AgentTextModelConfig Agent="@EditingEntity" AvailableModels="@AvailableModels" ReloadModelsRequested="@OnReloadModelsRequested" ProviderDefinitions="@ProviderDefinitions"/>
+
+                        <div class="grid gap-6 lg:grid-cols-2">
+                            <AgentEmbeddingModelConfig Agent="@EditingEntity" AvailableModels="@AvailableModels" ReloadModelsRequested="@OnReloadModelsRequested" ProviderDefinitions="@ProviderDefinitions"/>
+
+                            <AgentImageModelConfig Agent="@EditingEntity" AvailableModels="@AvailableModels" ReloadModelsRequested="@OnReloadModelsRequested" ProviderDefinitions="@ProviderDefinitions"/>
+
+                            <AgentAudioModelConfig Agent="@EditingEntity" AvailableModels="@AvailableModels" ReloadModelsRequested="@OnReloadModelsRequested" ProviderDefinitions="@ProviderDefinitions"/>
+
+                            <AgentVideoModelConfig Agent="@EditingEntity" AvailableModels="@AvailableModels" ReloadModelsRequested="@OnReloadModelsRequested" ProviderDefinitions="@ProviderDefinitions"/>
+                        </div>
+                    </div>
+
+                    <aside class="flex flex-col gap-6 lg:sticky lg:top-28 lg:col-span-4">
+                        <section class="oa-card p-5">
+                            <div class="mb-4 flex items-center gap-3">
+                                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+                                    <i class="material-icons text-lg text-primary">summarize</i>
+                                </span>
+                                <h3 class="text-base font-semibold tracking-tight">@L["AutomationSummary"]</h3>
+                            </div>
+                            <div class="space-y-3 text-sm">
+                                <div class="flex items-center justify-between gap-3">
+                                    <span class="text-muted">@L["AgentName"]</span>
+                                    <span class="truncate font-medium" title="@EditingEntity.Name">@(string.IsNullOrWhiteSpace(EditingEntity.Name) ? "—" : EditingEntity.Name)</span>
+                                </div>
+                                @if (EditingEntity.Id.HasValue)
+                                {
+                                    <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                        <span class="text-muted">@L["Status"]</span>
+                                        <span class="@($"oa-badge {GetStatusBadgeClass()}")">@(EditingEntity.Status.GetLocalizedName(L))</span>
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(EditingEntity.Version))
+                                {
+                                    <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                        <span class="text-muted">@L["Version"]</span>
+                                        <span class="font-medium">@EditingEntity.Version</span>
+                                    </div>
+                                }
+                                @if (CanManageAgents)
+                                {
+                                    <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                        <span class="text-muted">@L["Node"]</span>
+                                        <span class="truncate font-medium">@(LoadedServers.GetValueOrDefault(EditingEntity.NodeId)?.Name ?? "—")</span>
+                                    </div>
+                                }
+                                <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                    <span class="text-muted">@L["ModelProviderType"]</span>
+                                    <span class="font-medium">@EditingEntity.ModelConfig.Type</span>
+                                </div>
+                                <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                    <span class="text-muted">@L["Model"]</span>
+                                    <span class="truncate font-medium" title="@EditingEntity.ModelConfig.Model">@(string.IsNullOrWhiteSpace(EditingEntity.ModelConfig.Model) ? "—" : EditingEntity.ModelConfig.Model)</span>
+                                </div>
+                                <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                    <span class="text-muted">@L["ModelTemperature"]</span>
+                                    <span class="font-medium">@EditingEntity.ModelConfig.Temperature.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)</span>
+                                </div>
+                                <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                    <span class="text-muted">@L["TopP"]</span>
+                                    <span class="font-medium">@EditingEntity.ModelConfig.TopP.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)</span>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(EditingEntity.ModelConfig.EmbeddingModel))
+                                {
+                                    <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                        <span class="text-muted">@L["EmbeddingGeneration"]</span>
+                                        <span class="truncate font-medium" title="@EditingEntity.ModelConfig.EmbeddingModel">@EditingEntity.ModelConfig.EmbeddingModel</span>
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(EditingEntity.ModelConfig.ImageModel))
+                                {
+                                    <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                        <span class="text-muted">@L["ImageGeneration"]</span>
+                                        <span class="truncate font-medium" title="@EditingEntity.ModelConfig.ImageModel">@EditingEntity.ModelConfig.ImageModel</span>
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(EditingEntity.ModelConfig.AudioModel))
+                                {
+                                    <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                        <span class="text-muted">@L["AudioGeneration"]</span>
+                                        <span class="truncate font-medium" title="@EditingEntity.ModelConfig.AudioModel">@EditingEntity.ModelConfig.AudioModel</span>
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(EditingEntity.ModelConfig.VideoModel))
+                                {
+                                    <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                        <span class="text-muted">@L["VideoGeneration"]</span>
+                                        <span class="truncate font-medium" title="@EditingEntity.ModelConfig.VideoModel">@EditingEntity.ModelConfig.VideoModel</span>
+                                    </div>
+                                }
+                                <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                    <span class="text-muted">@L["Automations"]</span>
+                                    <span class="font-medium tabular-nums">@(EditingEntity.Automations?.Count() ?? 0)</span>
+                                </div>
+                                <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                                    <span class="text-muted">@L["Plugins"]</span>
+                                    <span class="font-medium tabular-nums">@EditingEntity.Plugins.Count(p => p is { IsEnabled: true })</span>
+                                </div>
+                            </div>
+                        </section>
+
+                        <div class="rounded-2xl bg-emerald-50 px-4 py-4 dark:bg-emerald-400/10">
+                            <p class="flex items-start gap-2 text-sm leading-snug text-emerald-800 dark:text-emerald-200">
+                                <i class="material-icons shrink-0 text-lg">lightbulb</i>
+                                <span>@L["AutomationEditorSubtitle"]</span>
+                            </p>
+                        </div>
+                    </aside>
+                </div>
+            </MudTabPanel>
+
+            <MudTabPanel Text="@L["Automations"]" Icon="@Icons.Material.Filled.Flag" PanelClass="pt-5">
+                <AutomationsTab @ref="AutomationsTab" Agent="@EditingEntity" RefreshRequested="@RefreshData"/>
+            </MudTabPanel>
+
+            @if (EditingEntity?.Id.HasValue == true)
+            {
+                <MudTabPanel Text="@L["McpServers"]" Icon="@Icons.Material.Filled.Hub" PanelClass="pt-5">
+                    <AgentMcpServersTab @ref="McpServersTab" Agent="@EditingEntity"/>
+                </MudTabPanel>
+            }
+
+            <MudTabPanel Text="@L["Plugins"]" Icon="@Icons.Material.Filled.Extension" PanelClass="pt-5">
+                <AgentPluginsTab Agent="@(EditingEntity!)"/>
+            </MudTabPanel>
+
+            @if (EditingEntity?.Id.HasValue == true)
+            {
+                <MudTabPanel Text="@L["Knowledges"]" Icon="@Icons.Material.Filled.MenuBook" PanelClass="pt-5">
+                    <AgentKnowledgesTab @ref="KnowledgeTab" Agent="@EditingEntity"/>
+                </MudTabPanel>
+            }
+
+            @if (CanEditSkills)
+            {
+                <MudTabPanel Text="@L["Skills"]" Icon="@Icons.Material.Filled.School" PanelClass="pt-5">
+                    <AgentSkillsTab Agent="@EditingEntity"/>
+                </MudTabPanel>
+            }
+
+            @if (EditingEntity?.Id.HasValue == true)
+            {
+                <MudTabPanel Text="@L["AgentLogs"]" Icon="@Icons.Material.Filled.History" PanelClass="pt-5">
+                    <AgentLogsTab @ref="LogsTab" Agent="@EditingEntity" RefreshRequested="@RefreshData"/>
+                </MudTabPanel>
+            }
+
+        </MudTabs>
+    </div>
+</CascadingValue>

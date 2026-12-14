@@ -1,0 +1,45 @@
+@using Microsoft.Extensions.Localization
+@using OmniAgent.Localization
+@inject IStringLocalizer<OmniAgentResource> L
+
+<MudDialog>
+    <DialogContent>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead>
+                    <tr class="border-b border-neutral-300/60 text-muted dark:border-white/10">
+                        <th class="px-3 py-2 font-medium">@L["Field"]</th>
+                        <th class="px-3 py-2 font-medium">@L["Warning"]</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var data in Errors)
+                    {
+                        var pair = data.FirstOrDefault();
+                        <tr class="border-b border-neutral-300/40 dark:border-white/5">
+                            <td class="px-3 py-2 font-medium">@pair.Key</td>
+                            <td class="whitespace-pre-wrap px-3 py-2">@pair.Value</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Primary" OnClick="Close">@L["Close"]</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public List<Dictionary<string, string>> Errors { get; set; } = [];
+
+    private void Close()
+    {
+        MudDialog.Close(DialogResult.Ok<object?>(null));
+    }
+}

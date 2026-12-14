@@ -1,0 +1,74 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
+using OmniAgent.Clock;
+using Volo.Abp.Domain.Entities.Auditing;
+
+namespace OmniAgent.Agents;
+
+public class Automation : FullAuditedAggregateRoot<Guid>
+{
+    public Guid AgentId { get; set; }
+
+    public string Name { get; set; } = null!;
+
+    public string Description { get; set; } = null!;
+
+    public AutomationType Type { get; set; } = AutomationType.Manual;
+
+    public AutomationPriority Priority { get; set; } = AutomationPriority.Normal;
+
+    public AutomationStatus Status { get; set; }
+
+    public string? Cron { get; set; }
+
+    [NotMapped]
+    public DateTimeExpression? Interval { get; set; }
+
+    public DateTime? StartDate { get; set; }
+
+    public DateTime? EndDate { get; set; }
+
+    public DateTime? LastExecution { get; set; }
+
+    public DateTime? NextExecution { get; set; }
+
+    [NotMapped]
+    public List<AutomationStep> Steps { get; set; } = [];
+
+    public StepExecutionMode StepMode { get; set; }
+
+    public bool ContinueOnStepFailure { get; set; }
+
+    public int MaxRetries { get; set; } = 3;
+
+    public int RetryCount { get; set; }
+
+    public TimeSpan? Timeout { get; set; }
+
+    public bool IsActive { get; set; } = true;
+
+    public bool DryRun { get; set; }
+
+    public string? TriggerEventName { get; set; }
+
+    public string? ApiKey { get; set; }
+
+    public string? WatchPath { get; set; }
+
+    public string? WatchFilter { get; set; }
+
+    public bool IncludeSubdirectories { get; set; }
+
+    public bool IsSystem { get; set; }
+
+    public Agent Agent { get; set; } = null!;
+
+    public Automation()
+    {
+    }
+
+    public Automation(Guid id) : base(id)
+    {
+    }
+}

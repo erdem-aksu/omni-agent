@@ -1,0 +1,77 @@
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        @if (Layers.Count == 0)
+        {
+            <EmptyState Card="false" Icon="account_tree" Title="@L["NoSteps"]"/>
+        }
+        else
+        {
+            <div class="max-h-[60vh] overflow-auto">
+                @{
+                    var previewNodes = new Dictionary<AutomationStepUpsertDto, (int X, int Y)>();
+                    const int nodeWidth = 168;
+                    const int nodeHeight = 40;
+                    const int gapX = 24;
+                    const int gapY = 12;
+                    const int padding = 12;
+                    var maxLayerSize = Layers.Count == 0 ? 0 : Layers.Max(l => l.Count);
+                    var maxLayerHeight = maxLayerSize == 0 ? 0 : maxLayerSize * nodeHeight + (maxLayerSize - 1) * gapY;
+
+                    var previewWidth = padding * 2 + Layers.Count * nodeWidth + Math.Max(0, Layers.Count - 1) * gapX;
+                    var previewHeight = padding * 2 + maxLayerHeight;
+                    for (var layerIndex = 0; layerIndex < Layers.Count; layerIndex++)
+                    {
+                        var previewLayer = Layers[layerIndex];
+                        var layerHeight = previewLayer.Count * nodeHeight + Math.Max(0, previewLayer.Count - 1) * gapY;
+                        var startX = padding + layerIndex * (nodeWidth + gapX);
+                        var startY = padding + (maxLayerHeight - layerHeight) / 2;
+                        for (var i = 0; i < previewLayer.Count; i++)
+                        {
+                            previewNodes[previewLayer[i]] = (startX, startY + i * (nodeHeight + gapY));
+                        }
+                    }
+                }
+                <svg width="@previewWidth" height="@previewHeight" viewBox="0 0 @previewWidth @previewHeight" role="img" aria-label="@L["FlowPreview"]" class="mx-auto block max-w-none">
+                    <defs>
+                        <marker id="flow-preview-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                            <path d="M0 0 L8 4 L0 8 z" fill="#94a3b8"></path>
+                        </marker>
+                    </defs>
+                    @foreach (var (fromStep, toStep) in Edges)
+                    {
+                        if (!previewNodes.TryGetValue(fromStep, out var fromPos) || !previewNodes.TryGetValue(toStep, out var toPos))
+                        {
+                            continue;
+                        }
+
+                        var fromX = fromPos.X + nodeWidth;
+                        var fromY = fromPos.Y + nodeHeight / 2;
+                        var toX = toPos.X;
+                        var toY = toPos.Y + nodeHeight / 2;
+                        var midX = (fromX + toX) / 2;
+                        var edgeHighlighted = _hoveredOrder is { } hoveredOrder && (fromStep.Order == hoveredOrder || toStep.Order == hoveredOrder);
+                        <path d="M @fromX @fromY H @midX V @toY H @toX" fill="none" stroke="@(edgeHighlighted ? "#059669" : "#94a3b8")" stroke-width="@(edgeHighlighted ? "2" : "1.5")" marker-end="url(#flow-preview-arrow)"></path>
+                    }
+                    @foreach (var previewNode in previewNodes)
+                    {
+                        var previewStep = previewNode.Key;
+                        var previewPos = previewNode.Value;
+                        <g class="cursor-pointer" @onclick="@(() => OnNodeClicked(previewStep))" @onmouseenter="@(() => OnNodeMouseEnter(previewStep))" @onmouseleave="@(() => OnNodeMouseLeave(previewStep))">
+                            <title>@GetStepTitle(previewStep)</title>
+                            <rect x="@previewPos.X" y="@previewPos.Y" width="@nodeWidth" height="@nodeHeight" rx="8" class="@(IsRelated(previewStep) ? "fill-emerald-100 stroke-emerald-600 dark:fill-emerald-400/20 dark:stroke-emerald-300" : ExpandedStepOrders.Contains(previewStep.Order) ? "fill-emerald-50 stroke-emerald-500 dark:fill-emerald-400/10 dark:stroke-emerald-400" : "fill-white stroke-slate-300 dark:fill-white/5 dark:stroke-white/20")"></rect>
+                            <circle cx="@(previewPos.X + 20)" cy="@(previewPos.Y + nodeHeight / 2)" r="11" class="fill-emerald-600 dark:fill-emerald-400"></circle>
+                            <text x="@(previewPos.X + 20)" y="@(previewPos.Y + nodeHeight / 2 + 4)" text-anchor="middle" font-size="11" font-weight="bold" class="fill-white dark:fill-slate-900">@previewStep.Order</text>
+                            <text x="@(previewPos.X + 40)" y="@(previewPos.Y + nodeHeight / 2 + 4)" font-size="12" class="fill-slate-800 dark:fill-slate-100">@GetPreviewStepTitle(previewStep)</text>
+                        </g>
+                    }
+                </svg>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelClick">@L["Cancel"]</MudButton>
+    </DialogActions>
+</MudDialog>

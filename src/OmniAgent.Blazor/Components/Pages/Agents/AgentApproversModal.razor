@@ -1,0 +1,23 @@
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <Loading IsLoading="@IsLoading"/>
+        <div class="flex flex-col gap-4">
+            <p class="m-0 text-sm text-muted">@L["TelegramApproversHelp"]</p>
+            @foreach (var approver in Approvers)
+            {
+                <div class="flex items-center gap-2" @key="approver">
+                    <MudTextField T="string" @bind-Value="approver.UserId" Label="@L["TelegramUserId"]" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                    <MudTextField T="string" @bind-Value="approver.ChatId" Label="@L["TelegramChatId"]" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => Approvers.Remove(approver))"/>
+                </div>
+            }
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="@AddClick">@L["AddApprover"]</MudButton>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsLoading" OnClick="@SaveClick">@L["Save"]</MudButton>
+    </DialogActions>
+</MudDialog>

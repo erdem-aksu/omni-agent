@@ -1,0 +1,75 @@
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<div class="mb-5 flex items-start justify-between flex-wrap gap-3">
+    <div>
+            <h3 class="text-lg font-semibold tracking-tight">@L["McpServers"]</h3>
+            <p class="mt-0.5 text-sm text-muted">@L["McpServersDescription"]</p>
+    </div>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddMcpServerClick">@L["AddMcpServer"]</MudButton>
+</div>
+
+@if (Agent.McpServers.Count > 0)
+{
+    var servers = GetFilteredServers();
+    var pageIndex = Math.Min(_page, Math.Max(0, (servers.Count - 1) / _pageSize));
+
+    <div class="oa-toolbar">
+        <ListSearch Value="@_searchText" ValueChanged="@OnSearchChanged" Placeholder="@L["SearchMcpServers"]"/>
+        <ListFilterToggle Value="@_filter" ValueChanged="@OnFilterChanged"/>
+        <ListSort Options="@GetSortOptions()" Value="@_sortBy" Descending="@_sortDescending" Clearable="true" SortChanged="@OnSortChanged"/>
+    </div>
+
+    @if (servers.Count == 0)
+    {
+        <EmptyState Filtered="true" OnClearFilters="@ClearFilters"/>
+    }
+    else
+    {
+        <div class="oa-item-grid">
+            @foreach (var server in servers.Skip(pageIndex * _pageSize).Take(_pageSize))
+            {
+                var status = GetStatus(server);
+                <ItemCard @key="server" Icon="hub" Title="@server.Name" Highlighted="@server.IsActive" OnClick="@(() => OpenUpsertMcpServerModal(server))">
+                    <Badges>
+                        <span class="@($"oa-badge {(server.IsActive ? "oa-badge-success" : "oa-badge-light")}")">@(server.IsActive ? L["Active"] : L["Inactive"])</span>
+                    </Badges>
+                    <Actions>
+                        <ItemActionsMenu OnEdit="@(() => OpenUpsertMcpServerModal(server))" OnDelete="@(() => DeleteMcpServer(server))"/>
+                    </Actions>
+                    <ChildContent>
+                        <dl class="oa-meta">
+                            <div class="min-w-0 basis-full">
+                                <dt>@L["McpServerEndpoint"]</dt>
+                                <dd class="truncate" title="@GetDisplayEndpoint(server)">@GetDisplayEndpoint(server)</dd>
+                            </div>
+                            <div class="basis-full">
+                                <dt>@L["McpLastTest"]</dt>
+                                <dd class="flex flex-wrap items-center gap-2">
+                                    @if (status != null)
+                                    {
+                                        <span class="@($"oa-badge whitespace-normal {(status.Success ? "oa-badge-success" : "oa-badge-danger")}")">@(status.Success ? L["McpTestSucceeded", status.ToolCount] : L[$"McpTestError:{status.Error}"])@(status.StatusCode.HasValue ? $" (HTTP {status.StatusCode})" : null)</span>
+                                        <span class="text-xs text-muted">@status.CheckedAt.ToLocalTime().ToString("g")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">@L["McpNotTested"]</span>
+                                    }
+                                </dd>
+                            </div>
+                        </dl>
+                    </ChildContent>
+                </ItemCard>
+            }
+        </div>
+        <ListPager Page="@pageIndex" PageChanged="@(value => _page = value)" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@servers.Count"/>
+    }
+}
+else
+{
+    <EmptyState Icon="hub" Title="@L["McpServersEmptyTitle"]" Description="@L["NoMcpServersYet"]">
+        <Actions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddMcpServerClick">@L["AddMcpServer"]</MudButton>
+        </Actions>
+    </EmptyState>
+}

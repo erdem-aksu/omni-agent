@@ -1,0 +1,13 @@
+@layout ErrorLayout
+@page "/unauthorized"
+@using OmniAgent.Blazor.Components.Layout
+@inherits OmniAgentComponentBase
+
+<PageTitle>@L["UnauthorizedAccess"]</PageTitle>
+
+<div class="flex">
+    <div class="w-full my-1">
+        <h2 class="mb-4 text-center text-4xl font-semibold tracking-tight">@L["UnauthorizedAccess"]</h2>
+        <p class="m-0 text-center text-base text-muted">@L["UnauthorizedAccessMessage"]</p>
+    </div>
+</div>

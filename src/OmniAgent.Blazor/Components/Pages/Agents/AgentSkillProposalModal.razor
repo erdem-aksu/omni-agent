@@ -1,0 +1,46 @@
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <div class="flex flex-col gap-4">
+            <p class="m-0 text-sm text-muted">@(Proposal.SkillId == null ? L["NewSkillProposalDescription"] : L["SkillChangeProposalDescription"]) (@Proposal.AgentName)</p>
+
+            @if (!string.IsNullOrWhiteSpace(Proposal.Reason))
+            {
+                <div>
+                    <label class="mb-1.5 block text-sm font-medium">@L["Reason"]</label>
+                    <p class="m-0 text-sm whitespace-pre-wrap">@Proposal.Reason</p>
+                </div>
+            }
+
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["Name"]</label>
+                <AgentSkillDiff Before="@Proposal.Current?.Name" After="@Proposal.Proposed.Name"/>
+            </div>
+
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["Description"]</label>
+                <AgentSkillDiff Before="@Proposal.Current?.Description" After="@Proposal.Proposed.Description"/>
+            </div>
+
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["Instructions"]</label>
+                <AgentSkillDiff Before="@Proposal.Current?.Instructions" After="@Proposal.Proposed.Instructions"/>
+            </div>
+
+            @foreach (var file in Files)
+            {
+                <div>
+                    <label class="mb-1.5 block text-sm font-medium">@file.Path @(file.Before == file.After ? $"({L["Unchanged"]})" : null)</label>
+                    <AgentSkillDiff Before="@file.Before" After="@file.After"/>
+                </div>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@Busy" OnClick="@RejectClick">@L["Reject"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy" OnClick="@ApproveClick">@L["Approve"]</MudButton>
+    </DialogActions>
+</MudDialog>

@@ -1,0 +1,63 @@
+@layout LoginLayout
+@page "/login"
+@using OmniAgent.Blazor.Components.Layout
+@inherits OmniAgentComponentBase
+@using Microsoft.Extensions.Configuration
+@using OmniAgent.Account
+@inject IConfiguration Configuration
+
+@code {
+    private SsoOptions Sso => SsoOptions.From(Configuration);
+}
+
+<PageTitle>@L["Login"]</PageTitle>
+
+<div>
+    <h1 class="text-2xl font-semibold tracking-tight">@L["Login"]</h1>
+
+    @if (errorVisible)
+    {
+        <div class="oa-alert oa-alert-danger mt-4" role="alert">@error</div>
+    }
+    @if (infoVisible)
+    {
+        <div class="oa-alert oa-alert-info mt-4" role="status">@info</div>
+    }
+
+    <form method="post" action="@($"Account/PasswordLogin?redirectUrl={Uri.EscapeDataString(redirectUrl ?? string.Empty)}")" class="mt-6">
+        <AntiforgeryToken/>
+
+        <div class="space-y-4">
+            <div>
+                <label for="login-email" class="mb-1.5 block text-sm font-medium">@L["DisplayName:Email"]</label>
+                <input id="login-email" name="Email" type="email" required autocomplete="username" class="oa-input" @bind-value="Email" @bind-value:event="oninput"/>
+            </div>
+
+            <div>
+                <label for="login-password" class="mb-1.5 block text-sm font-medium">@L["DisplayName:Password"]</label>
+                <input id="login-password" name="Password" type="password" required autocomplete="current-password" class="oa-input" @bind-value="Password" @bind-value:event="oninput"/>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <input id="login-remember" type="checkbox" name="RememberMe" value="true" checked="@RememberMe" @onchange="@(e => RememberMe = e.Value is true)" class="h-4 w-4 rounded"/>
+                <label for="login-remember" class="text-sm">@L["DisplayName:RememberMe"]</label>
+            </div>
+
+            <button type="submit" class="oa-btn-primary w-full">@L["LoginButton"]</button>
+        </div>
+    </form>
+
+    @if (Sso.IsEnabled)
+    {
+        <a class="oa-card mt-3 flex w-full justify-center p-2.5 text-sm font-medium hover:border-primary/40" href="@($"Account/SsoLogin?redirectUrl={Uri.EscapeDataString(redirectUrl ?? string.Empty)}")" data-enhance-nav="false">@L["SignInWith", Sso.DisplayName]</a>
+    }
+
+    <div class="mt-6 flex flex-col items-center gap-2.5 text-sm">
+        <a class="cursor-pointer text-primary hover:underline" @onclick="@SendPasswordResetLink">@L["ForgotPassword"]</a>
+        <a class="cursor-pointer text-primary hover:underline" @onclick="@SendEmailConfirmationLink">@L["ResendEmailConfirmation"]</a>
+        @if (IsSelfRegistrationEnabled)
+        {
+            <a class="cursor-pointer font-semibold text-primary hover:underline" @onclick="@Register">@L["Register"]</a>
+        }
+    </div>
+</div>

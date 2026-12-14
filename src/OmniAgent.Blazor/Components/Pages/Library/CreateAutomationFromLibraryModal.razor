@@ -1,0 +1,21 @@
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <CascadingValue Value="@_editContext">
+            <div class="flex flex-col gap-4">
+                <p class="text-sm">@L["CreateAutomationFromLibraryMessage", LibraryAutomationName]</p>
+
+                <div>
+                    <label class="mb-1.5 block text-sm font-medium">@L["AgentName"]</label>
+                    <MudTextField T="string" @bind-Value="@EditingEntity.AgentName" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                    <ValidationMessage For="@(() => EditingEntity.AgentName)" class="oa-field-error"/>
+                </div>
+            </div>
+        </CascadingValue>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+    </DialogActions>
+</MudDialog>

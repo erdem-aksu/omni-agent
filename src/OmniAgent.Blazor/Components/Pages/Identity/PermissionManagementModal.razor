@@ -1,0 +1,22 @@
+@inherits OmniAgentComponentBase
+@attribute [Authorize]
+
+<MudDialog>
+    <DialogContent>
+        @if (PermissionDefinitions.Count > 0 && Permissions.Count > 0)
+        {
+            <div class="max-h-96 w-full overflow-y-auto">
+                @foreach (var (definition, depth) in GetFlattenedPermissions())
+                {
+                    <div class="flex items-center gap-2 py-1" style="padding-left: @(depth * 24)px">
+                        <MudCheckBox T="bool" Value="@IsPermissionGranted(definition)" ValueChanged="@PermissionCheckChanged(definition)" Disabled="@IsDisabledPermission(definition)" Color="Color.Primary" Label="@GetShownName(definition)"/>
+                    </div>
+                }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CloseModal">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+    </DialogActions>
+</MudDialog>

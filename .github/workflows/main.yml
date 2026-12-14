@@ -1,0 +1,87 @@
+name: Dotnet Publish
+
+# Demo only: automatic deployment is disabled for this public repository.
+# This file is kept to show the release pipeline; it does not run on push
+# or tags, and the publish job below is skipped even on manual runs.
+on:
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  DOCKER_BUILDKIT: 1
+
+jobs:
+  publish:
+    if: false
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      packages: write
+    env:
+      APP_SQL_PASSWORD: ${{ secrets.APP_SQL_PASSWORD }}
+      APP_CERTIFICATES_DIR: ${{ vars.APP_CERTIFICATES_DIR }}
+      APP_REDIS_PASSWORD: ${{ secrets.APP_REDIS_PASSWORD }}
+      APP_CMS_DOMAIN: ${{ vars.APP_CMS_DOMAIN }}
+      APP_MINIO_USER: ${{ secrets.APP_MINIO_USER }}
+      APP_MINIO_PASSWORD: ${{ secrets.APP_MINIO_PASSWORD }}
+      APP_MINIO_PUBLIC_DOMAIN: ${{ vars.APP_MINIO_PUBLIC_DOMAIN }}
+      APP_MINIO_CONSOLE_DOMAIN: ${{ vars.APP_MINIO_CONSOLE_DOMAIN }}
+      APP_RABBITMQ_USER: ${{ secrets.APP_RABBITMQ_USER }}
+      APP_RABBITMQ_PASSWORD: ${{ secrets.APP_RABBITMQ_PASSWORD }}
+      APP_RABBITMQ_DOMAIN: ${{ vars.APP_RABBITMQ_DOMAIN }}
+      COMPOSE_PROJECT_NAME: ${{ vars.COMPOSE_PROJECT_NAME }}
+      COMPOSE_REMOVE_ORPHANS: ${{ vars.COMPOSE_REMOVE_ORPHANS }}
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and deploy docker
+        working-directory: etc
+        run: |
+          export DOCKER_IMAGE_PREFIX=${REGISTRY}/${IMAGE_NAME,,}
+          if [ "${{ github.ref_type }}" == "tag" ]; then
+            export DOCKER_IMAGE_TAG=${{ github.ref_name }}
+          fi
+          bash DockerDotnetPublish.sh
+          bash DockerBuild.sh
+          bash DockerPublish.sh
+          bash DockerDeploy.sh
+          rm -fr ${{ github.workspace }}
+          mkdir -p ${{ github.workspace }}
+
+  cleanup:
+    runs-on: self-hosted
+    needs: publish
+    permissions:
+      packages: write
+    steps:
+      - name: Remove untagged cms images
+        uses: actions/delete-package-versions@v5
+        continue-on-error: true
+        with:
+          package-name: ${{ github.event.repository.name }}/cms
+          package-type: container
+          delete-only-untagged-versions: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Remove untagged internal-api images
+        uses: actions/delete-package-versions@v5
+        continue-on-error: true
+        with:
+          package-name: ${{ github.event.repository.name }}/internal-api
+          package-type: container
+          delete-only-untagged-versions: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Remove untagged agent images
+        uses: actions/delete-package-versions@v5
+        continue-on-error: true
+        with:
+          package-name: ${{ github.event.repository.name }}/agent
+          package-type: container
+          delete-only-untagged-versions: true
+          token: ${{ secrets.GITHUB_TOKEN }}

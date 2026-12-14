@@ -1,0 +1,135 @@
+@page "/automations"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using OmniAgent.Agents
+@attribute [Authorize]
+@inherits OmniAgentComponentBase
+
+<PageTitle>@L["Automations"]</PageTitle>
+
+<Loading IsLoading="@IsLoading"/>
+
+<PageHeader Icon="bolt" Title="@L["Automations"]" Subtitle="@L["AutomationsPageSubtitle"]">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewAutomationClick">@L["NewAutomation"]</MudButton>
+</PageHeader>
+
+<div class="oa-toolbar">
+    <ListSearch Value="@(_search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["Search"]"/>
+    @if (AgentOptions.Count > 1)
+    {
+        <div class="oa-filter">
+            <MudSelect T="Guid?" Value="@_agentFilter" ValueChanged="@OnAgentFilterChanged" Clearable="true" Placeholder="@L["AllAgents"]" Margin="Margin.Dense" Variant="Variant.Outlined">
+                @foreach (var agent in AgentOptions)
+                {
+                    <MudSelectItem T="Guid?" Value="@agent.Id">@agent.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+    }
+    <div class="flex flex-wrap items-center gap-2 md:ml-auto">
+        <MudCheckBox T="bool" Value="@_showSystem" ValueChanged="@OnShowSystemChanged" Color="Color.Primary" Size="Size.Small" Label="@L["ShowSystemAutomations"]"/>
+        @if (CanViewAllUsers)
+        {
+            <MudCheckBox T="bool" Value="@_allUsers" ValueChanged="@OnAllUsersChanged" Color="Color.Primary" Size="Size.Small" Label="@L["ShowAllUsers"]"/>
+        }
+    </div>
+    <div class="oa-chips">
+        @foreach (var option in StatusOptions)
+        {
+            <FilterChip Text="@L[option.LabelKey]" Count="@CountFor(option.Value)" Selected="@(_statusFilter == option.Value)" OnClick="@(() => SetStatusFilter(option.Value))"/>
+        }
+    </div>
+</div>
+
+@if (!IsLoading)
+{
+    @if (Items.Count == 0)
+    {
+        <EmptyState Class="mb-8" Icon="bolt" Title="@L["AutomationsEmptyTitle"]" Description="@(HasAgents ? L["AutomationsEmptyText"] : L["NoAgentsForAutomation"])">
+            <Actions>
+                @if (HasAgents)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewAutomationClick">@L["NewAutomation"]</MudButton>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" Href="/agents/new">@L["CreateAgent"]</MudButton>
+                }
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Storefront" Href="/library">@L["BrowseLibrary"]</MudButton>
+            </Actions>
+        </EmptyState>
+    }
+    else if (Filtered.Count == 0)
+    {
+        <EmptyState Class="mb-8" Filtered="true" OnClearFilters="@ClearFilters"/>
+    }
+    else
+    {
+        <div class="oa-item-grid mb-8">
+            @foreach (var item in Filtered)
+            {
+                <div class="oa-card group relative flex h-full cursor-pointer flex-col gap-3 p-5 transition duration-300 hover:-translate-y-0.5 hover:border-emerald-400/50 hover:shadow-xl">
+                    <div class="flex items-start gap-3">
+                        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300">
+                            <i class="material-icons text-2xl leading-none">@AutomationTypeIcons.Get(item.Type)</i>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            @if (item.IsShared)
+                            {
+                                <span class="line-clamp-1 font-semibold leading-snug text-card-foreground">@item.Name</span>
+                            }
+                            else
+                            {
+                                <a href="@($"/automations/{item.Id}")" class="line-clamp-1 font-semibold leading-snug text-card-foreground after:absolute after:inset-0 after:content-['']">@item.Name</a>
+                            }
+                            <span class="mt-0.5 block truncate text-xs text-muted">@GetTriggerText(item)</span>
+                        </div>
+                        @if (item.IsShared)
+                        {
+                            <span class="oa-badge oa-badge-light shrink-0">@L["Shared"]</span>
+                        }
+                        else
+                        {
+                            <span class="relative z-10 shrink-0" @onclick:stopPropagation="true">
+                                <MudTooltip Text="@L["Active"]">
+                                    <MudSwitch T="bool" Value="@item.IsActive" ValueChanged="@(value => ToggleActiveAsync(item, value))" Color="Color.Primary" Size="Size.Small" Class="m-0"/>
+                                </MudTooltip>
+                            </span>
+                        }
+                    </div>
+
+                    <span class="line-clamp-2 min-h-[2.5rem] text-sm text-muted-foreground">@item.Description</span>
+
+                    <div class="mt-auto flex flex-wrap items-center gap-2">
+                        <a href="@(item.IsShared ? "/chat" : $"/agents/{item.AgentId}")" class="relative z-10 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium hover:text-emerald-700 dark:bg-white/5 dark:hover:text-emerald-300" @onclick:stopPropagation="true">
+                            <i class="material-icons text-sm leading-none">hub</i>
+                            @item.AgentName
+                        </a>
+                        <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium dark:bg-white/5">
+                            <i class="material-icons text-sm leading-none">format_list_numbered</i>
+                            @L["StepCountFormat", item.StepCount]
+                        </span>
+                        @if (item.IsSystem)
+                        {
+                            <span class="oa-badge oa-badge-light">@L["SystemAutomation"]</span>
+                        }
+                        @if (item is { Type: AutomationType.Manual, IsActive: true, IsSystem: false })
+                        {
+                            <span class="relative z-10 ml-auto" @onclick:stopPropagation="true">
+                                <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@(() => TriggerManualAutomationAsync(item))">@L["Run"]</MudButton>
+                            </span>
+                        }
+                    </div>
+
+                    <div class="border-t border-slate-200/70 pt-3 text-xs text-muted dark:border-white/10">
+                        <div class="flex items-center gap-1.5">
+                            <span class="inline-block h-2 w-2 shrink-0 rounded-full @GetRunStateDotClass(item)"></span>
+                            <span class="truncate">@L["LastRun"]: @FormatTime(item.LastExecution) · @L[GetRunStateKey(item)]</span>
+                        </div>
+                        <div class="mt-1 truncate pl-3.5">@L["NextRun"]: @FormatTime(item.NextExecution)</div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+}

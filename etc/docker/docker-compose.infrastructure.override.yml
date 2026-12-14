@@ -1,0 +1,169 @@
+version: '3.7'
+
+services:
+  # Only this service touches the Docker socket; Traefik gets a read-only API over an internal network.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    restart: always
+    profiles:
+      - full
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-api
+
+  reverse-proxy:
+    depends_on:
+      - docker-proxy
+    networks:
+      - default
+      - proxy
+      - docker-api
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ~/${COMPOSE_PROJECT_NAME}/traefik/traefik.toml:/etc/traefik/traefik.toml
+      - ~/${COMPOSE_PROJECT_NAME}/traefik/acme.json:/acme.json
+
+  postgresql:
+    networks:
+      - default
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${APP_SQL_PASSWORD}
+      POSTGRES_DB: OmniAgent
+    ports:
+      - "127.0.0.1:5432:5432"
+
+#  rabbitmq:
+#    networks:
+#      - default
+#      - proxy
+#    environment:
+#      RABBITMQ_DEFAULT_USER: ${APP_RABBITMQ_USER}
+#      RABBITMQ_DEFAULT_PASS: ${APP_RABBITMQ_PASSWORD}
+#    labels:
+#      - traefik.enable=true
+#      - traefik.http.middlewares.rabbitmq-${COMPOSE_PROJECT_NAME}-redirectscheme.redirectscheme.scheme=https
+#      - traefik.http.middlewares.rabbitmq-${COMPOSE_PROJECT_NAME}-redirectscheme.redirectscheme.permanent=true
+#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}-insecure.rule=Host(`${APP_RABBITMQ_DOMAIN}`)
+#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}-insecure.entrypoints=web
+#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}-insecure.middlewares=rabbitmq-${COMPOSE_PROJECT_NAME}-redirectscheme@docker
+#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.rule=Host(`${APP_RABBITMQ_DOMAIN}`)
+#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.entrypoints=web-secure
+#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.tls=true
+#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.tls.certresolver=le
+#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.service=rabbitmq-${COMPOSE_PROJECT_NAME}
+#      - traefik.http.services.rabbitmq-${COMPOSE_PROJECT_NAME}.loadbalancer.server.port=15672
+
+  redis:
+    networks:
+      - default
+    command: redis-server --requirepass ${APP_REDIS_PASSWORD:-${APP_SQL_PASSWORD}}
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  minio:
+    networks:
+      - default
+      - proxy
+    environment:
+      MINIO_BROWSER_REDIRECT: false
+      MINIO_ROOT_USER: ${APP_MINIO_USER}
+      MINIO_ROOT_PASSWORD: ${APP_MINIO_PASSWORD}
+    labels:
+      - traefik.docker.network=proxy
+      - traefik.enable=true
+      - traefik.http.middlewares.${COMPOSE_PROJECT_NAME}-minio-redirectscheme.redirectscheme.scheme=https
+      - traefik.http.middlewares.${COMPOSE_PROJECT_NAME}-minio-redirectscheme.redirectscheme.permanent=true
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-insecure.rule=Host(`${APP_MINIO_PUBLIC_DOMAIN}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-insecure.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-insecure.service=${COMPOSE_PROJECT_NAME}-minio
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-insecure.middlewares=${COMPOSE_PROJECT_NAME}-minio-redirectscheme@docker
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.rule=Host(`${APP_MINIO_PUBLIC_DOMAIN}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.entrypoints=web-secure
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.tls=true
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.tls.certresolver=le
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.service=${COMPOSE_PROJECT_NAME}-minio
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-minio.loadbalancer.server.port=9000
+      - traefik.http.middlewares.${COMPOSE_PROJECT_NAME}-minio-console-redirectscheme.redirectscheme.scheme=https
+      - traefik.http.middlewares.${COMPOSE_PROJECT_NAME}-minio-console-redirectscheme.redirectscheme.permanent=true
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-console-insecure.rule=Host(`${APP_MINIO_CONSOLE_DOMAIN}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-console-insecure.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-console-insecure.middlewares=${COMPOSE_PROJECT_NAME}-minio-console-redirectscheme@docker
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-console-insecure.service=${COMPOSE_PROJECT_NAME}-minio-console
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-console.rule=Host(`${APP_MINIO_CONSOLE_DOMAIN}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-console.entrypoints=web-secure
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-console.tls=true
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-console.tls.certresolver=le
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-console.service=${COMPOSE_PROJECT_NAME}-minio-console
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-minio-console.loadbalancer.server.port=9001
+
+  qdrant:
+    networks:
+      - default
+      - overlay
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+
+#  elasticsearch:
+#    networks:
+#      - default
+#    volumes:
+#      - ~/${COMPOSE_PROJECT_NAME}/elk/elasticsearch/config/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml
+#    environment:
+#      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+#      - ELASTICSEARCH_USERNAME=elastic
+#      - ELASTIC_PASSWORD=${APP_ELASTICSEARCH_PASSWORD}
+#    healthcheck:
+#      test:
+#        [ "CMD-SHELL", "curl -s http://localhost:9200 | grep -q 'missing authentication credentials'" ]
+#      interval: 10s
+#      timeout: 10s
+#      retries: 120
+#    command: >
+#      bash -c '
+#        /usr/local/bin/docker-entrypoint.sh;
+#        until curl -s http://localhost:9200 | grep -q "missing authentication credentials"; do sleep 30; done;
+#        echo 'Updating Kibana user...';
+#        curl -s -X POST -u "elastic:${APP_ELASTICSEARCH_PASSWORD}" -H "Content-Type: application/json" http://localhost:9200/_security/user/kibana_system/_password -d "{\"password\":\"${APP_ELASTICSEARCH_PASSWORD}\"}" || exit 1;
+#        echo "All done!";
+#      '
+#    ports:
+#      - "9200:9200"
+
+#  kibana:
+#    depends_on:
+#      elasticsearch:
+#        condition: service_healthy
+#    networks:
+#      - default
+#      - proxy
+#    volumes:
+#      - ~/${COMPOSE_PROJECT_NAME}/elk/kibana/config/:/usr/share/kibana/config
+#    environment:
+#      - SERVER_PUBLICBASEURL=https://${APP_KIBANA_DOMAIN}
+#      - ELASTICSEARCH_USERNAME=kibana_system
+#      - ELASTICSEARCH_PASSWORD=${APP_ELASTICSEARCH_PASSWORD}
+#    labels:
+#      - traefik.enable=true
+#      - traefik.http.middlewares.kibana-${COMPOSE_PROJECT_NAME}-redirectscheme.redirectscheme.scheme=https
+#      - traefik.http.middlewares.kibana-${COMPOSE_PROJECT_NAME}-redirectscheme.redirectscheme.permanent=true
+#      - traefik.http.routers.kibana-${COMPOSE_PROJECT_NAME}-insecure.rule=Host(`${APP_KIBANA_DOMAIN}`)
+#      - traefik.http.routers.kibana-${COMPOSE_PROJECT_NAME}-insecure.entrypoints=web
+#      - traefik.http.routers.kibana-${COMPOSE_PROJECT_NAME}-insecure.middlewares=kibana-${COMPOSE_PROJECT_NAME}-redirectscheme@docker
+#      - traefik.http.routers.kibana-${COMPOSE_PROJECT_NAME}.rule=Host(`${APP_KIBANA_DOMAIN}`)
+#      - traefik.http.routers.kibana-${COMPOSE_PROJECT_NAME}.entrypoints=web-secure
+#      - traefik.http.routers.kibana-${COMPOSE_PROJECT_NAME}.tls=true
+#      - traefik.http.routers.kibana-${COMPOSE_PROJECT_NAME}.tls.certresolver=le
+#      - traefik.http.routers.kibana-${COMPOSE_PROJECT_NAME}.service=kibana-${COMPOSE_PROJECT_NAME}
+#      - traefik.http.services.kibana-${COMPOSE_PROJECT_NAME}.loadbalancer.server.port=5601
+
+networks:
+  docker-api:
+    internal: true

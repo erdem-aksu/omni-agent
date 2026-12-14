@@ -1,0 +1,154 @@
+# Single-server (NAS / one host) setup: web app, internal API, PostgreSQL and
+# Redis only - no Traefik, MinIO or Qdrant. Files are stored on the local
+# "blobdata" volume: with BlobStoring__Minio__EndPoint empty, both apps use
+# the filesystem blob provider (see ConfigureBlobStoring in the Blazor and
+# internal-API modules), and the web app serves them itself under /file.
+#
+# Setup: copy .env.single-server.example to .env in this folder, replace
+# every CHANGE_ME value, create the OpenIddict certificates in
+# ../../certificates (see README.md), then run from the repository root:
+#   docker compose --env-file etc/docker/.env -f etc/docker/docker-compose.single-server.yml up -d --build
+
+services:
+
+  web:
+    build:
+      context: ../../
+      dockerfile: etc/docker/single-server/Dockerfile
+      args:
+        project: OmniAgent.Blazor
+    image: '${DOCKER_IMAGE_PREFIX:-omniagent}/web:${DOCKER_IMAGE_TAG:-latest}'
+    restart: unless-stopped
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${APP_HTTP_PORT:-8080}:80"
+    volumes:
+      - ${APP_CERTIFICATES_DIR:-../../certificates}:/app/certificates:ro
+      - blobdata:/app/blob-storage
+    environment:
+      - ConnectionStrings__Default=Host=postgresql;Port=5432;Database=OmniAgent;User ID=postgres;Password=${APP_SQL_PASSWORD}
+      - Redis__Configuration=redis:6379,password=${APP_REDIS_PASSWORD}
+      - App__SelfUrl=${APP_PUBLIC_URL}
+      - App__CorsOrigins=${APP_PUBLIC_URL}
+      - App__RedirectAllowedUrls=${APP_PUBLIC_URL}
+      - AuthServer__Authority=${APP_PUBLIC_URL}
+      - AuthServer__RequireHttpsMetadata=false
+      - Seed__AdminEmail=${APP_ADMIN_EMAIL:-admin@test.com}
+      - Seed__AdminPassword=${APP_ADMIN_PASSWORD}
+      - StringEncryption__DefaultPassPhrase=${APP_STRING_ENCRYPTION_PASSPHRASE}
+      - OpenIddict__CertificateDirectory=/app/certificates
+      - OpenIddict__Applications__OmniAgent_BlazorServer__ClientId=OmniAgent_BlazorServer
+      - OpenIddict__Applications__OmniAgent_BlazorServer__ClientSecret=${APP_BLAZOR_SERVER_CLIENT_SECRET}
+      - OpenIddict__Applications__OmniAgent_BlazorServer__RootUrl=${APP_PUBLIC_URL}
+      - OpenIddict__Applications__OmniAgent_Agent__ClientId=OmniAgent_Agent
+      - OpenIddict__Applications__OmniAgent_Agent__ClientSecret=${APP_AGENT_CLIENT_SECRET}
+      - BlobStoring__PublicUrl=${APP_PUBLIC_URL}/file
+      - BlobStoring__Minio__EndPoint=
+      - BlobStoring__FileSystem__BasePath=/app/blob-storage
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -fsS http://localhost/health || exit 1
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # First start also creates the schema and seeds the initial user.
+      start_period: 60s
+
+  # Not published to the host: reachable only from inside the compose network
+  # (as http://internal-api). The web app does not need it to serve pages; it
+  # is there for agent workers running on this host / in this network.
+  internal-api:
+    build:
+      context: ../../
+      dockerfile: etc/docker/single-server/Dockerfile
+      args:
+        project: OmniAgent.HttpApi.Internal.Host
+    image: '${DOCKER_IMAGE_PREFIX:-omniagent}/internal-api:${DOCKER_IMAGE_TAG:-latest}'
+    restart: unless-stopped
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ${APP_CERTIFICATES_DIR:-../../certificates}:/app/certificates:ro
+      - blobdata:/app/blob-storage
+    environment:
+      - ConnectionStrings__Default=Host=postgresql;Port=5432;Database=OmniAgent;User ID=postgres;Password=${APP_SQL_PASSWORD}
+      - Redis__Configuration=redis:6379,password=${APP_REDIS_PASSWORD}
+      - App__SelfUrl=http://internal-api
+      - App__RedirectAllowedUrls=${APP_PUBLIC_URL}
+      - AuthServer__Authority=http://internal-api
+      - AuthServer__RequireHttpsMetadata=false
+      - Seed__AdminEmail=${APP_ADMIN_EMAIL:-admin@test.com}
+      - Seed__AdminPassword=${APP_ADMIN_PASSWORD}
+      - StringEncryption__DefaultPassPhrase=${APP_STRING_ENCRYPTION_PASSPHRASE}
+      - OpenIddict__CertificateDirectory=/app/certificates
+      - OpenIddict__Applications__OmniAgent_BlazorServer__ClientId=OmniAgent_BlazorServer
+      - OpenIddict__Applications__OmniAgent_BlazorServer__ClientSecret=${APP_BLAZOR_SERVER_CLIENT_SECRET}
+      - OpenIddict__Applications__OmniAgent_BlazorServer__RootUrl=${APP_PUBLIC_URL}
+      - OpenIddict__Applications__OmniAgent_Agent__ClientId=OmniAgent_Agent
+      - OpenIddict__Applications__OmniAgent_Agent__ClientSecret=${APP_AGENT_CLIENT_SECRET}
+      - BlobStoring__PublicUrl=${APP_PUBLIC_URL}/file
+      - BlobStoring__Minio__EndPoint=
+      - BlobStoring__FileSystem__BasePath=/app/blob-storage
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -fsS http://localhost/health || exit 1
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  postgresql:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${APP_SQL_PASSWORD}
+      POSTGRES_DB: OmniAgent
+    ports:
+      - "127.0.0.1:${APP_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  redis:
+    image: redis:alpine
+    restart: unless-stopped
+    # --appendonly + the redisdata volume persisting /data keeps the
+    # DataProtection keys (stored in Redis) across container recreation.
+    command: redis-server --requirepass ${APP_REDIS_PASSWORD} --appendonly yes
+    environment:
+      # Only used by the healthcheck below.
+      APP_REDIS_PASSWORD: ${APP_REDIS_PASSWORD}
+    ports:
+      - "127.0.0.1:${APP_REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - redis-cli --no-auth-warning -a "$$APP_REDIS_PASSWORD" ping | grep -q PONG
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  dbdata:
+  redisdata:
+  blobdata:

@@ -1,0 +1,112 @@
+@using OmniAgent.Account
+@using QRCoder
+@inherits OmniAgentComponentBase
+
+<div class="mt-6 border-t border-slate-200 pt-6 dark:border-white/10">
+    <div class="mb-4 flex items-center gap-3">
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+            <i class="material-icons text-lg text-primary">verified_user</i>
+        </span>
+        <h4 class="text-sm font-semibold">@L["TwoFactorAuthentication"]</h4>
+    </div>
+
+    @if (RecoveryCodes.Count > 0)
+    {
+        <div class="oa-alert oa-alert-info mb-4">@L["RecoveryCodesHelp"]</div>
+        <pre class="mb-4 rounded-xl border border-slate-200 p-4 text-sm dark:border-white/10">@string.Join(Environment.NewLine, RecoveryCodes)</pre>
+    }
+
+    @if (Status?.IsEnabled == true)
+    {
+        <p class="mb-4 text-sm text-muted">@L["TwoFactorEnabledInfo", Status.RecoveryCodesLeft]</p>
+    }
+    else if (Setup != null)
+    {
+        <p class="mb-4 text-sm text-muted">@L["TwoFactorSetupHelp"]</p>
+        <img src="@QrCodeImage" alt="" class="mb-3 h-44 w-44 rounded-lg bg-white p-2"/>
+        <code class="mb-4 block break-all text-sm">@Setup.SharedKey</code>
+    }
+
+    @if (Status != null && (Status.IsEnabled || Setup != null))
+    {
+        <div class="flex max-w-sm flex-col gap-3">
+            <label class="block text-sm font-medium">@L["VerificationCode"]</label>
+            <input type="text" class="oa-input w-full" autocomplete="one-time-code" value="@Code" @oninput="@(e => Code = e.Value as string ?? string.Empty)"/>
+            <div>
+                <MudButton Variant="Variant.Filled" Color="@(Status.IsEnabled ? Color.Error : Color.Primary)" Disabled="@(Busy || string.IsNullOrWhiteSpace(Code))" OnClick="@ConfirmAsync">@L[Status.IsEnabled ? "Disable" : "Enable"]</MudButton>
+            </div>
+        </div>
+    }
+    else if (Status != null)
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@Busy" OnClick="@BeginSetupAsync">@L["SetUpTwoFactor"]</MudButton>
+    }
+</div>
+
+@code {
+    [Inject]
+    private IProfileAppService ProfileAppService { get; set; } = null!;
+
+    private TwoFactorStatusDto? Status { get; set; }
+
+    private TwoFactorSetupDto? Setup { get; set; }
+
+    private string? QrCodeImage { get; set; }
+
+    private List<string> RecoveryCodes { get; set; } = [];
+
+    private string Code { get; set; } = string.Empty;
+
+    private bool Busy { get; set; }
+
+    protected override async Task OnInitializedAsync() => Status = await ProfileAppService.GetTwoFactorStatusAsync();
+
+    private Task BeginSetupAsync() =>
+        RunAsync(async () =>
+        {
+            Setup = await ProfileAppService.BeginTwoFactorSetupAsync();
+
+            using var generator = new QRCodeGenerator();
+            using var data = generator.CreateQrCode(Setup.AuthenticatorUri, QRCodeGenerator.ECCLevel.Q);
+            using var qrCode = new PngByteQRCode(data);
+            QrCodeImage = $"data:image/png;base64,{Convert.ToBase64String(qrCode.GetGraphic(8))}";
+        });
+
+    private Task ConfirmAsync() =>
+        RunAsync(async () =>
+        {
+            var input = new TwoFactorCodeDto { Code = Code };
+
+            if (Status!.IsEnabled)
+            {
+                await ProfileAppService.DisableTwoFactorAsync(input);
+                RecoveryCodes = [];
+            }
+            else
+            {
+                RecoveryCodes = await ProfileAppService.EnableTwoFactorAsync(input);
+                Setup = null;
+            }
+
+            Code = string.Empty;
+            Status = await ProfileAppService.GetTwoFactorStatusAsync();
+        });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        Busy = true;
+
+        try
+        {
+            await action();
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+}

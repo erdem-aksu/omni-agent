@@ -1,0 +1,66 @@
+@using OmniAgent.Permissions
+@inherits OmniAgentComponentBase
+@attribute [Authorize(OmniAgentPermissions.Identity.Users.Update)]
+
+<MudDialog>
+    <DialogContent>
+        <Loading IsLoading="@(EditingEntity == null)"/>
+
+        @if (EditingEntity != null)
+        {
+            <CascadingValue Value="@_editContext">
+                <div>
+                    <FluentValidator Validator="@Validator"/>
+
+                    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["UserName"]</label>
+                            <MudTextField T="string" @bind-Value="@EditingEntity.UserName" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            <ValidationMessage For="@(() => EditingEntity.UserName)" class="oa-field-error"/>
+                        </div>
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["Name"]</label>
+                            <MudTextField T="string" @bind-Value="@EditingEntity.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            <ValidationMessage For="@(() => EditingEntity.Name)" class="oa-field-error"/>
+                        </div>
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["Email"]</label>
+                            <MudTextField T="string" @bind-Value="@EditingEntity.Email" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            <ValidationMessage For="@(() => EditingEntity.Email)" class="oa-field-error"/>
+                        </div>
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["Password"]</label>
+                            <MudTextField T="string" @bind-Value="@EditingEntity.Password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            <ValidationMessage For="@(() => EditingEntity.Password)" class="oa-field-error"/>
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="mb-1.5 block text-sm font-medium">@L["Roles"]</label>
+                            <MudSelect T="string" MultiSelection="true" SelectedValues="@([.. UserRoles.Where(d => d.Value).Select(d => d.Name)])" SelectedValuesChanged="@(values => SetUserRoles(values?.OfType<string>().ToList() ?? []))" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                @foreach (var role in UserRoles.Select(d => d.Name))
+                                {
+                                    <MudSelectItem Value="@role">@role</MudSelectItem>
+                                }
+                            </MudSelect>
+                            <ValidationMessage For="@(() => EditingEntity.RoleNames)" class="oa-field-error"/>
+                        </div>
+                        <div class="flex flex-row flex-wrap items-center gap-x-6 gap-y-2 md:col-span-2">
+                            <MudCheckBox T="bool" @bind-Value="@EditingEntity.IsActive" Color="Color.Primary" Label="@L["Active"]"/>
+                            <MudCheckBox T="bool" @bind-Value="@EditingEntity.LockoutEnabled" Color="Color.Primary" Label="@L["LockoutEnabled"]"/>
+                            <div class="flex items-center gap-1">
+                                <MudCheckBox T="bool" Value="@(Entity?.EmailConfirmed ?? false)" Disabled="true" Color="Color.Primary" Label="@L["EmailConfirmation"]"/>
+                                @if (Entity is { EmailConfirmed: false })
+                                {
+                                    <MudIconButton Icon="@Icons.Material.Filled.Email" Color="Color.Warning" Size="Size.Small" OnClick="@ConfirmEmailClick"/>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </CascadingValue>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+    </DialogActions>
+</MudDialog>

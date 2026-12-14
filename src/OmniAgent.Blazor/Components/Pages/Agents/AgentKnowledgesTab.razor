@@ -1,0 +1,77 @@
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<div class="mb-5 flex items-start justify-between flex-wrap gap-3">
+    <div>
+        <h3 class="text-lg font-semibold tracking-tight">@L["Knowledges"]</h3>
+        <p class="mt-0.5 text-sm text-muted">@L["KnowledgesDescription"]</p>
+    </div>
+    <div class="flex items-center flex-wrap gap-2">
+        <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.ModelTraining" OnClick="@RebuildKnowledgeClick">@L["RebuildKnowledge"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddKnowledgeClick">@L["AddKnowledge"]</MudButton>
+    </div>
+</div>
+
+@if (_total > 0 || _searchText.Length > 0 || _loading)
+{
+    <div class="oa-toolbar">
+        <ListSearch Value="@_searchText" ValueChanged="@OnSearchChanged" Placeholder="@L["SearchKnowledges"]"/>
+        <ListSort Options="@GetSortOptions()" Value="@_sortBy" Descending="@_sortDescending" SortChanged="@OnSortChanged"/>
+    </div>
+}
+
+@if (_loading)
+{
+    <Loading IsLoading="true" Inline="true"/>
+}
+
+@if (_items.Count > 0)
+{
+    <div class="oa-item-grid">
+        @foreach (var knowledge in _items)
+        {
+            <ItemCard @key="knowledge.Id" Icon="menu_book" Title="@knowledge.Title" Highlighted="true" OnClick="@(() => OpenUpsertKnowledgeModal(knowledge))">
+                <Actions>
+                    <ItemActionsMenu OnEdit="@(() => OpenUpsertKnowledgeModal(knowledge))" OnDelete="@(() => DeleteKnowledge(knowledge))"/>
+                </Actions>
+                <ChildContent>
+                    <dl class="oa-meta">
+                        <div>
+                            <dt>@L["ChunkSize"]</dt>
+                            <dd class="tabular-nums">@knowledge.ChunkSize</dd>
+                        </div>
+                        <div>
+                            <dt>@L["VectorSize"]</dt>
+                            <dd class="tabular-nums">@knowledge.VectorSize</dd>
+                        </div>
+                        <div>
+                            <dt>@L["CreationDate"]</dt>
+                            <dd>@knowledge.CreationTime.ToString("g")</dd>
+                        </div>
+                        <div>
+                            <dt>@L["ModificationDate"]</dt>
+                            <dd>@(knowledge.LastModificationTime?.ToString("g") ?? "-")</dd>
+                        </div>
+                    </dl>
+                </ChildContent>
+            </ItemCard>
+        }
+    </div>
+}
+else if (!_loading)
+{
+    if (_searchText.Length > 0)
+    {
+        <EmptyState Filtered="true" OnClearFilters="@ClearFilters"/>
+    }
+    else
+    {
+        <EmptyState Icon="menu_book" Title="@L["KnowledgesEmptyTitle"]" Description="@L["NoKnowledgesYet"]">
+            <Actions>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddKnowledgeClick">@L["AddKnowledge"]</MudButton>
+            </Actions>
+        </EmptyState>
+    }
+}
+
+<ListPager Page="@_page" PageChanged="@OnPageChanged" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@_total"/>

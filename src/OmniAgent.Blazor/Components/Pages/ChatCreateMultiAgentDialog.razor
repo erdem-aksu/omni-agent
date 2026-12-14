@@ -1,0 +1,30 @@
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <div class="flex flex-col gap-4">
+            <MudSelect T="Guid" @bind-Value="CoordinatorId" Label="@L["ChatSelectCoordinator"]" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var agent in Agents)
+                {
+                    <MudSelectItem T="Guid" Value="@agent.Id">@agent.Name</MudSelectItem>
+                }
+            </MudSelect>
+
+            <div>
+                <div class="mb-1 text-sm font-medium">@L["ChatSelectParticipants"]</div>
+                @foreach (var item in ParticipantItems)
+                {
+                    <MudCheckBox T="bool" @bind-Value="item.IsSelected" Label="@item.Agent.Name" Disabled="@(item.Agent.Id == CoordinatorId)" Color="Color.Primary"/>
+                }
+            </div>
+
+            <MudCheckBox T="bool" @bind-Value="SynthesizeWithCoordinator" Label="@L["ChatSynthesizeWithCoordinator"]" Color="Color.Primary"/>
+
+            <div class="oa-alert oa-alert-info">@L["ChatMultiAgentHint"]</div>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!CanSave)" OnClick="@SaveClick">@L["Save"]</MudButton>
+    </DialogActions>
+</MudDialog>

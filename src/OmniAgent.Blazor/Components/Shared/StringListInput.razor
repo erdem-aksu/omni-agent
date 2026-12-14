@@ -1,0 +1,25 @@
+@inherits OmniAgentComponentBase
+
+<div id="@_containerId" class="relative" @onfocusout="@OnFocusOutAsync">
+    <div class="sli-field flex min-h-[42px] flex-wrap items-center gap-1.5 rounded-xl border border-slate-300 px-2.5 py-1.5 transition-colors focus-within:border-emerald-500 dark:border-white/15 @(Disabled ? "opacity-60" : string.Empty)" @onclick="@FocusInputAsync">
+        @foreach (var value in Values)
+        {
+            <span class="sli-chip" title="@value">
+                <span class="sli-chip-text">@value</span>
+                @if (!Disabled)
+                {
+                    <button type="button" class="sli-chip-close" aria-label="@value" @onclick="@(() => RemoveValueAsync(value))" @onclick:stopPropagation="true">
+                        <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small"/>
+                    </button>
+                }
+            </span>
+        }
+        <input @ref="_inputRef" class="min-w-0 basis-40 flex-1 bg-transparent text-sm outline-none placeholder:text-muted disabled:cursor-not-allowed" placeholder="@(Values.Count == 0 ? (Placeholder ?? L["ListInputPlaceholder"]) : string.Empty)" aria-label="@(Placeholder ?? L["ListInputPlaceholder"])" disabled="@Disabled" value="@_input" @oninput="@OnInputChanged" @onkeydown="@OnInputKeyDownAsync"/>
+    </div>
+    @if (!Disabled && HasCustomText)
+    {
+        <div class="oa-card absolute left-0 right-0 top-full z-[1400] mt-1 max-w-full overflow-hidden p-1 shadow-xl">
+            <button type="button" class="sli-option font-medium" @onmousedown:preventDefault="true" @onclick="CommitInputAsync">@L["AddValueFormat", _input.Trim()]</button>
+        </div>
+    }
+</div>

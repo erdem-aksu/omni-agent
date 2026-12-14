@@ -1,0 +1,91 @@
+@using System.Web
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<div class="mb-5 flex items-start justify-between flex-wrap gap-3">
+    <div>
+        <h3 class="text-lg font-semibold tracking-tight">@L["AgentLogs"]</h3>
+        <p class="mt-0.5 text-sm text-muted">@L["AgentLogsDescription"]</p>
+    </div>
+    <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Delete" OnClick="@CleanLogsClick">@L["CleanLogs"]</MudButton>
+</div>
+
+@if (_total > 0 || HasDateFilter || _loading)
+{
+    <div class="oa-toolbar">
+        <div class="w-full sm:w-44">
+            <MudDatePicker Placeholder="@L["LogsFromDate"]" Date="@_fromDate" DateChanged="@OnFromDateChanged" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+        </div>
+        <div class="w-full sm:w-44">
+            <MudDatePicker Placeholder="@L["LogsToDate"]" Date="@_toDate" DateChanged="@OnToDateChanged" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+        </div>
+        <ListSort Options="@GetSortOptions()" Value="@nameof(AgentLogDto.CreationTime)" Descending="@_sortDescending" SortChanged="@OnSortChanged"/>
+    </div>
+}
+
+@if (_loading)
+{
+    <Loading IsLoading="true" Inline="true"/>
+}
+
+@if (_items.Count > 0)
+{
+    <ul class="oa-card m-0 list-none divide-y divide-slate-200/70 overflow-hidden p-0 dark:divide-white/10">
+        @foreach (var log in _items)
+        {
+            var properties = GetLogProperties(log);
+            var expandable = properties.Count > 0;
+            var expanded = expandable && _expandedId == log.Id;
+            var dryRun = IsDryRun(log);
+
+            <li @key="log.Id" class="@(dryRun ? "bg-amber-500/15" : "")">
+                <button type="button" class="@($"flex w-full items-start gap-3 px-4 py-3 text-left sm:px-5 {(expandable ? "cursor-pointer hover:bg-slate-900/5 dark:hover:bg-white/5" : "cursor-default")}")" aria-expanded="@(expandable ? expanded.ToString().ToLowerInvariant() : null)" @onclick="@(() => ToggleLog(log.Id, expandable))">
+                    <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary"></span>
+                    <span class="min-w-0 flex-1">
+                        <span class="@($"block text-sm [overflow-wrap:anywhere] {(expanded ? "whitespace-pre-wrap" : "line-clamp-2")}")">@GetLocalizedLogMessage(log)</span>
+                        <span class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                            @log.CreationTime.ToString("g")
+                            @if (dryRun)
+                            {
+                                <span class="oa-badge oa-badge-warning">@L["DryRun"]</span>
+                            }
+                        </span>
+                    </span>
+                    @if (expandable)
+                    {
+                        <span class="material-icons shrink-0 leading-none text-muted">@(expanded ? "expand_less" : "expand_more")</span>
+                    }
+                </button>
+                @if (expanded)
+                {
+                    <dl class="m-0 flex flex-col gap-2 px-4 pb-4 pl-9 text-sm sm:pl-10">
+                        @foreach (var property in properties)
+                        {
+                            <div class="grid gap-1 rounded-xl bg-slate-50 px-3 py-2 dark:bg-white/5 sm:grid-cols-[11rem_minmax(0,1fr)]">
+                                <dt class="font-medium">@property.Name</dt>
+                                <dd class="m-0 min-w-0 [overflow-wrap:anywhere]">
+                                    @if (property.Value.StartsWith("data:image"))
+                                    {
+                                        <img src="@property.Value" class="max-h-[100px] max-w-[100px] rounded-lg" alt=""/>
+                                    }
+                                    else
+                                    {
+                                        <p class="m-0 max-h-24 overflow-y-auto whitespace-pre-wrap">
+                                            @(new MarkupString(HttpUtility.HtmlEncode(property.Value).Replace("\n", "<br>")))
+                                        </p>
+                                    }
+                                </dd>
+                            </div>
+                        }
+                    </dl>
+                }
+            </li>
+        }
+    </ul>
+}
+else if (!_loading)
+{
+    <EmptyState Icon="history" Title="@L["LogsEmptyTitle"]" Description="@L["NoLogsYet"]" Filtered="@HasDateFilter" OnClearFilters="@ClearFilters"/>
+}
+
+<ListPager Page="@_page" PageChanged="@OnPageChanged" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@_total"/>

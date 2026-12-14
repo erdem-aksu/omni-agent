@@ -1,0 +1,69 @@
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<div class="mb-5 flex items-start justify-between flex-wrap gap-3">
+    <div>
+        <h3 class="text-lg font-semibold tracking-tight">@L["Skills"]</h3>
+        <p class="mt-0.5 text-sm text-muted">@L["AgentSkillsDescription"]</p>
+    </div>
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.School" Href="/skills" Target="_blank">@L["ManageSkills"]</MudButton>
+</div>
+
+<div class="oa-card mb-4 p-5">
+    <MudSwitch T="bool" Value="@(Agent.AllowSkillProposals == true)" ValueChanged="@(value => Agent.AllowSkillProposals = value)" Label="@L["AllowSkillProposals"]" Color="Color.Primary"/>
+    <p class="m-0 text-sm text-muted">@L["AllowSkillProposalsDescription"]</p>
+</div>
+
+@if (Skills is { Count: 0 })
+{
+    <EmptyState Icon="school" Title="@L["SkillsEmptyTitle"]" Description="@L["AgentSkillsEmptyText"]">
+        <Actions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.School" Href="/skills" Target="_blank">@L["ManageSkills"]</MudButton>
+        </Actions>
+    </EmptyState>
+}
+else if (Skills != null)
+{
+    var attachedIds = Agent.SkillIds?.ToHashSet() ?? [];
+    var skills = GetFilteredSkills(attachedIds);
+    var pageIndex = Math.Min(_page, Math.Max(0, (skills.Count - 1) / _pageSize));
+
+    <div class="oa-toolbar">
+        <ListSearch Value="@_searchText" ValueChanged="@OnSearchChanged" Placeholder="@L["SearchSkills"]"/>
+        <ListFilterToggle Value="@_filter" ValueChanged="@OnFilterChanged" ActiveText="@L["Attached"]" ShowInactive="false"/>
+        <span class="oa-badge oa-badge-success ml-auto">@L["AttachedSkillCount", Skills.Count(x => attachedIds.Contains(x.Id))]</span>
+    </div>
+
+    @if (skills.Count == 0)
+    {
+        <EmptyState Filtered="true" OnClearFilters="@ClearFilters"/>
+    }
+    else
+    {
+        <div class="oa-item-grid">
+            @foreach (var skill in skills.Skip(pageIndex * _pageSize).Take(_pageSize))
+            {
+                var attached = attachedIds.Contains(skill.Id);
+                <ItemCard @key="skill.Id" Icon="school" Title="@skill.Name" Highlighted="@attached">
+                    <Badges>
+                        <span class="oa-badge oa-badge-light">@L["SkillFileCount", skill.FileCount]</span>
+                    </Badges>
+                    <Actions>
+                        <MudSwitch T="bool" Value="@attached" ValueChanged="@(value => Toggle(skill.Id, value))" Color="Color.Primary" aria-label="@($"{L["Attached"]}: {skill.Name}")"/>
+                    </Actions>
+                    <ChildContent>
+                        @if (!string.IsNullOrWhiteSpace(skill.Description))
+                        {
+                            <p class="m-0 line-clamp-3 text-sm leading-relaxed text-muted [overflow-wrap:anywhere]" title="@skill.Description">@skill.Description</p>
+                        }
+                    </ChildContent>
+                </ItemCard>
+            }
+        </div>
+        <ListPager Page="@pageIndex" PageChanged="@(value => _page = value)" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@skills.Count" PageSizeOptions="@([12, 24, 48, 96])"/>
+    }
+}
+else
+{
+    <Loading IsLoading="true" Inline="true"/>
+}

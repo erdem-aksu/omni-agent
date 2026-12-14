@@ -1,0 +1,55 @@
+@inherits OmniAgentComponentBase
+
+@if (IsLoading)
+{
+    if (Inline)
+    {
+        <div class="flex justify-center p-8">
+            <div class="h-10 w-10 animate-spin rounded-full border-2 border-neutral-300/40 border-t-primary" role="status" aria-label="@L["Loading"]"></div>
+        </div>
+    }
+    else
+    {
+        <div id="blazor-loading" class="@(IsDark ? "dark" : "")">
+            <div class="h-10 w-10 animate-spin rounded-full border-2 border-neutral-300/40 border-t-primary" role="status" aria-label="@L["Loading"]"></div>
+            <p class="m-0 text-xs font-semibold uppercase tracking-widest">@L["Loading"]</p>
+        </div>
+    }
+}
+
+@code {
+
+    [Parameter]
+    public bool IsLoading { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> IsLoadingChanged { get; set; }
+
+    [Parameter]
+    public bool Inline { get; set; }
+
+    [Parameter]
+    public bool SubscribeAppState { get; set; }
+
+    [Parameter]
+    public bool IsDark { get; set; }
+
+    protected override Task OnInitializedAsync()
+    {
+        if (SubscribeAppState)
+        {
+            AppStateManager.LoadingStateChanged += OnLoadingStateChanged;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void OnLoadingStateChanged(object? sender, EventArgs e)
+    {
+        IsLoading = AppStateManager.IsLoading;
+        IsLoadingChanged.InvokeAsync(IsLoading);
+
+        InvokeAsync(StateHasChanged);
+    }
+
+}

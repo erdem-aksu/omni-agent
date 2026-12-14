@@ -1,0 +1,64 @@
+@using System.Globalization
+@using Microsoft.AspNetCore.Components.Sections
+@using Microsoft.AspNetCore.Http
+@using Microsoft.Extensions.Hosting
+@using Microsoft.Extensions.Localization
+@using OmniAgent.Blazor.Bundling
+@using OmniAgent.Blazor.Components.Bundling
+@using OmniAgent.Localization
+@using Volo.Abp.Localization
+@inject IHostEnvironment Env
+@inject IStringLocalizer<OmniAgentResource> L
+@code {
+
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+}
+@{
+    var rtl = CultureHelper.IsRtl ? "rtl" : string.Empty;
+    var isDarkTheme = HttpContext?.Request.Cookies.TryGetValue("OA.Theme", out var themeCookie) == true && themeCookie == "dark";
+    var themeClass = isDarkTheme ? "dark" : string.Empty;
+}
+
+<!DOCTYPE html>
+<html lang="@CultureInfo.CurrentCulture.Name" dir="@rtl" class="@themeClass">
+
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>OmniAgent</title>
+    <base href="/"/>
+
+    <link rel="apple-touch-icon" sizes="180x180" href="images/icon.svg">
+    <link rel="icon" type="image/svg+xml" href="images/icon.svg">
+
+    <AbpStyles BundleName="@BlazorGlobalBundles.Styles.Global"/>
+
+    <link rel="preconnect" href="https://fonts.gstatic.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+
+    <HeadOutlet @rendermode="InteractiveServer"/>
+</head>
+<body>
+    <Routes @rendermode="InteractiveServer"/>
+
+    <SectionOutlet SectionName="BeforeScripts"/>
+    <AbpScripts BundleName="@BlazorGlobalBundles.Scripts.Global"/>
+    <SectionOutlet SectionName="AfterScripts"/>
+
+    <div id="blazor-error-ui">
+        @if (Env.IsDevelopment())
+        {
+            <text>@L["BlazorErrorUnhandled"]</text>
+        }
+        else
+        {
+            <text>@L["BlazorErrorOccurred"]</text>
+        }
+        <a href="" class="reload">@L["Reload"]</a>
+        <a class="dismiss">🗙</a>
+    </div>
+
+</body>
+</html>

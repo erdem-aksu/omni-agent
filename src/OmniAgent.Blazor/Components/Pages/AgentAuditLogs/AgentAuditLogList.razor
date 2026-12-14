@@ -1,0 +1,54 @@
+@page "/agent-audit-log"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+@attribute [Authorize]
+
+<PageTitle>@L["AgentAuditLog"]</PageTitle>
+
+<PageHeader Icon="fact_check" Title="@L["AgentAuditLog"]" Subtitle="@L["AgentAuditLogDescription"]">
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@RefreshClick">@L["Refresh"]</MudButton>
+</PageHeader>
+
+<div class="oa-toolbar">
+    <ListSearch Value="@(_search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["Search"]"/>
+    <div class="oa-filter">
+        <MudSelect T="Guid?" Value="@_agentFilter" ValueChanged="@OnAgentFilterChanged" Clearable="true" Placeholder="@L["AllAgents"]" Margin="Margin.Dense" Variant="Variant.Outlined">
+            @foreach (var agent in AgentOptions)
+            {
+                <MudSelectItem T="Guid?" Value="@agent.Id">@agent.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+    <div class="w-full sm:w-72">
+        <MudDateRangePicker DateRange="@_dateRange" DateRangeChanged="@OnDateRangeChanged" Clearable="true" PlaceholderStart="@L["StartDate"]" PlaceholderEnd="@L["EndDate"]" Margin="Margin.Dense" Variant="Variant.Outlined"/>
+    </div>
+</div>
+
+<section class="oa-table">
+    <MudDataGrid @ref="Grid" T="AgentAuditLogDto" ServerData="ServerReload" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true">
+        <Columns>
+            <PropertyColumn Property="@(x => x.CreationTime)" Title="@L["CreationDate"]" Sortable="false">
+                <CellTemplate Context="ctx">
+                    @ctx.Item.CreationTime.ToLocalTime().ToString("g")
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.AgentName)" Title="@L["AgentName"]" Sortable="false"/>
+            <PropertyColumn Property="@(x => x.Message)" Title="@L["Message"]" Sortable="false" HeaderStyle="min-width:300px" CellStyle="max-width:520px;overflow-wrap:anywhere">
+                <CellTemplate Context="ctx">
+                    <OverflowText Text="@ctx.Item.Message" Title="@L["Message"]" Lines="2"/>
+                </CellTemplate>
+            </PropertyColumn>
+        </Columns>
+        <NoRecordsContent>
+            <EmptyState Card="false" Icon="fact_check" Title="@L["AgentAuditEmptyTitle"]" Description="@L["AgentAuditEmptyText"]" Filtered="@(HasFilters)" OnClearFilters="@ClearFiltersAsync"/>
+        </NoRecordsContent>
+        <LoadingContent>
+            <Loading IsLoading="true" Inline="true"/>
+        </LoadingContent>
+        <PagerContent>
+            <MudDataGridPager T="AgentAuditLogDto" PageSizeOptions="@([10, 25, 50, 100])"/>
+        </PagerContent>
+    </MudDataGrid>
+</section>

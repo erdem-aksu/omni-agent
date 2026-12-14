@@ -1,0 +1,45 @@
+@inherits LayoutComponentBase
+@using Microsoft.Extensions.Localization
+@using OmniAgent.Localization
+@inject IStringLocalizer<OmniAgentResource> L
+<MudProviders/>
+
+<div class="flex min-h-screen w-full">
+            <aside class="relative hidden w-1/2 flex-col justify-between border-r border-slate-200 bg-emerald-50 p-10 dark:border-white/10 dark:bg-slate-900 lg:flex">
+                <div class="flex items-center gap-2.5">
+                    <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-emerald-600/10 dark:bg-emerald-400/10">
+                        <img src="/images/icon.svg" class="h-6 w-6" alt="OmniAgent"/>
+                    </span>
+                    <span class="text-base font-semibold tracking-tight">OmniAgent</span>
+                </div>
+                <div class="max-w-md">
+                    <h2 class="mb-6 text-3xl font-semibold tracking-tight">@L["LoginHeadline"]</h2>
+                    <ul class="space-y-3 text-sm text-muted">
+                        <li class="flex items-center gap-2.5">
+                            <i class="material-icons text-base text-primary">check_circle</i>
+                            <span>@L["LoginFeatureAgents"]</span>
+                        </li>
+                        <li class="flex items-center gap-2.5">
+                            <i class="material-icons text-base text-primary">check_circle</i>
+                            <span>@L["LoginFeatureAutomations"]</span>
+                        </li>
+                        <li class="flex items-center gap-2.5">
+                            <i class="material-icons text-base text-primary">check_circle</i>
+                            <span>@L["LoginFeatureProviders"]</span>
+                        </li>
+                    </ul>
+                </div>
+                <p class="text-xs text-muted">@($"\u24b8 {DateTime.Now.Year} OmniAgent. All rights reserved.")</p>
+            </aside>
+            <main class="relative flex flex-1 items-center justify-center bg-white px-6 py-10 dark:bg-slate-950">
+                <div class="absolute right-4 top-4">
+                    <LanguageSwitch/>
+                </div>
+                <div class="w-full max-w-sm">
+                    <div class="mb-8 flex justify-center lg:hidden">
+                        <img src="/images/icon.svg" class="h-12 w-12" alt="OmniAgent"/>
+                    </div>
+                    @Body
+                </div>
+            </main>
+        </div>

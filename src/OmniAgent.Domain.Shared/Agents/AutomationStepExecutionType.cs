@@ -1,0 +1,12 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace OmniAgent.Agents;
+
+public enum AutomationStepExecutionType
+{
+    [Display(Description = $"Enum:{nameof(AutomationStepExecutionType)}.{nameof(Direct)}")]
+    Direct = 0,
+
+    [Display(Description = $"Enum:{nameof(AutomationStepExecutionType)}.{nameof(AIAssisted)}")]
+    AIAssisted = 1
+}

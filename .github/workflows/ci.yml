@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Run Domain tests
+        run: dotnet test test/OmniAgent.Domain.Tests/OmniAgent.Domain.Tests.csproj -v q
+      - name: Run Application tests
+        run: dotnet test test/OmniAgent.Application.Tests/OmniAgent.Application.Tests.csproj -v q
+      - name: Run EntityFrameworkCore tests
+        run: dotnet test test/OmniAgent.EntityFrameworkCore.Tests/OmniAgent.EntityFrameworkCore.Tests.csproj -v q

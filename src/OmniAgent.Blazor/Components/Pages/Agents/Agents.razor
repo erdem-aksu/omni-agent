@@ -1,0 +1,177 @@
+@page "/agents"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@attribute [Authorize]
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<PageTitle>@L["Agents"]</PageTitle>
+
+<Loading IsLoading="@IsLoading"/>
+
+<PageHeader Icon="smart_toy" Title="@L["Agents"]" Subtitle="@L["AgentsPageSubtitle"]">
+    @if (CanUpgradeAllAgents)
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Update" OnClick="@UpgradeAllAgentsVersionClick">@L["UpgradeAllAgentsVersion"]</MudButton>
+    }
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewAgentClick">@L["NewAgent"]</MudButton>
+</PageHeader>
+
+<div class="oa-toolbar">
+    <ListSearch Value="@(_search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["Search"]"/>
+    @if (CanViewAllAgents && UserOptions.Count > 1)
+    {
+        <div class="oa-filter">
+            <MudSelect T="Guid?" Value="@_userFilter" ValueChanged="@OnUserFilterChanged" Clearable="true" Placeholder="@L["Creator"]" Margin="Margin.Dense" Variant="Variant.Outlined">
+                @foreach (var user in UserOptions)
+                {
+                    <MudSelectItem Value="@user.Id">@user.Label</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+    }
+    <div class="w-full sm:w-44">
+        <MudDatePicker Date="@_dateFrom" DateChanged="@OnDateFromChanged" Placeholder="@L["StartDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+    </div>
+    <div class="w-full sm:w-44">
+        <MudDatePicker Date="@_dateTo" DateChanged="@OnDateToChanged" Placeholder="@L["EndDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+    </div>
+    <ListSort Options="@GetSortOptions()" Value="@_sortBy" Descending="@_sortDescending" SortChanged="@OnSortChanged"/>
+    <div class="oa-chips">
+        <FilterChip Text="@L["All"]" Count="@CountFor(null)" Selected="@(_statusFilter == null)" OnClick="@(() => SetStatusFilter(null))"/>
+        @foreach (var status in StatusValues)
+        {
+            <FilterChip Text="@GetStatusName(status)" Count="@CountFor(status)" Selected="@(_statusFilter == status)" OnClick="@(() => SetStatusFilter(status))"/>
+        }
+    </div>
+</div>
+
+@if (!IsLoading)
+{
+    @if (Items.Count == 0)
+    {
+        <EmptyState Class="mb-8" Icon="smart_toy" Title="@L["AgentsEmptyTitle"]" Description="@L["AgentsEmptyText"]">
+            <Actions>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewAgentClick">@L["NewAgent"]</MudButton>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Storefront" Href="/library">@L["BrowseLibrary"]</MudButton>
+            </Actions>
+        </EmptyState>
+    }
+    else if (Filtered.Count == 0)
+    {
+        <EmptyState Class="mb-8" Filtered="true" OnClearFilters="@ClearFilters"/>
+    }
+    else
+    {
+        <div class="oa-item-grid mb-8">
+            @foreach (var item in PagedItems)
+            {
+                <div class="oa-card group relative flex h-full cursor-pointer flex-col gap-3 p-5 transition duration-300 hover:-translate-y-0.5 hover:border-emerald-400/50 hover:shadow-xl">
+                    <div class="flex items-start gap-3">
+                        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300">
+                            <i class="material-icons text-2xl leading-none">smart_toy</i>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <a href="@(item.IsShared ? "/chat" : $"{AgentListPath}/{item.Id}")" class="line-clamp-1 font-semibold leading-snug text-card-foreground after:absolute after:inset-0 after:content-['']">@item.Name</a>
+                            <span class="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+                                <span class="inline-block h-2 w-2 shrink-0 rounded-full @GetStatusDotClass(item.Status)"></span>@GetStatusName(item.Status)
+                            </span>
+                            @if (item.IsShared)
+                            {
+                                <span class="oa-badge oa-badge-light mt-1">@L["SharedByFormat", item.UserName]</span>
+                            }
+                        </div>
+                        <span class="relative z-10 shrink-0" @onclick:stopPropagation="true">
+                            <ItemActionsMenu>
+                                @if (item.IsShared)
+                                {
+                                    <MudMenuItem Href="/chat">@L["Menu:Chat"]</MudMenuItem>
+                                    <MudMenuItem Href="/automations">@L["Automations"]</MudMenuItem>
+                                }
+                                else
+                                {
+                                    <MudMenuItem OnClick="@(() => OpenUpsertAsync(item))">@L["Edit"]</MudMenuItem>
+                                    <MudMenuItem OnClick="@(() => ShareAsync(item))">@L["Share"]</MudMenuItem>
+                                    <MudMenuItem OnClick="@(() => ApproversAsync(item))">@L["TelegramApprovers"]</MudMenuItem>
+                                    <MudMenuItem Href="@($"/api/library/export/{item.Id}")">@L["ExportRecipe"]</MudMenuItem>
+                                    @if (CanUpgradeAllAgents)
+                                    {
+                                        <MudMenuItem OnClick="@(() => RegenerateClientTokenAsync(item))">@L["RegenerateAgentToken"]</MudMenuItem>
+                                    }
+                                    <MudMenuItem OnClick="@(() => DeleteEntityAsync(item))">@L["Delete"]</MudMenuItem>
+                                }
+                            </ItemActionsMenu>
+                        </span>
+                    </div>
+
+                    <span class="line-clamp-2 min-h-[2.5rem] text-sm text-muted-foreground">@item.Description</span>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="@($"oa-badge {(item.Version == AgentLatestVersion ? "oa-badge-success" : "oa-badge-warning")}")">@item.Version</span>
+                        @if (!string.IsNullOrWhiteSpace(item.ModelConfigModel) || !string.IsNullOrWhiteSpace(item.ModelConfigType))
+                        {
+                            <span class="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium dark:bg-white/5" title="@item.ModelConfigType">
+                                <i class="material-icons text-sm leading-none">psychology</i>
+                                <span class="truncate">@(string.IsNullOrWhiteSpace(item.ModelConfigModel) ? item.ModelConfigType : item.ModelConfigModel)</span>
+                            </span>
+                        }
+                        <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium dark:bg-white/5">
+                            <i class="material-icons text-sm leading-none">flag</i>
+                            @L["AutomationCountFormat", item.AutomationsCount]
+                        </span>
+                        @if (!item.IsShared)
+                        {
+                            <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium dark:bg-white/5">
+                                <i class="material-icons text-sm leading-none">extension</i>
+                                @L["PluginCountFormat", item.PluginsCount]
+                            </span>
+                            <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium dark:bg-white/5">
+                                <i class="material-icons text-sm leading-none">hub</i>
+                                @L["McpServerCountFormat", item.McpServersCount]
+                            </span>
+                        }
+                    </div>
+
+                    @if (CanViewAllAgents)
+                    {
+                        <div class="mt-auto flex flex-col gap-0.5 text-xs text-muted">
+                            @if (!string.IsNullOrEmpty(item.UserName))
+                            {
+                                <span class="inline-flex items-center gap-1.5 truncate">
+                                    <i class="material-icons text-sm leading-none">person</i>@item.UserName
+                                </span>
+                            }
+                            @if (!string.IsNullOrEmpty(item.UserEmail))
+                            {
+                                <span class="inline-flex items-center gap-1.5 truncate">
+                                    <i class="material-icons text-sm leading-none">mail</i>@item.UserEmail
+                                </span>
+                            }
+                            @if (!string.IsNullOrEmpty(item.ServerName))
+                            {
+                                <span class="inline-flex items-center gap-1.5 truncate">
+                                    <i class="material-icons text-sm leading-none">dns</i>@item.ServerName
+                                </span>
+                            }
+                        </div>
+                    }
+
+                    <div class="@(CanViewAllAgents ? "" : "mt-auto ")grid grid-cols-2 gap-3 border-t border-slate-200/70 pt-3 text-xs text-muted dark:border-white/10">
+                        <div class="min-w-0">
+                            <div class="text-[11px] uppercase tracking-wide">@L["CreationDate"]</div>
+                            <div class="truncate">@FormatTime(item.CreationTime)</div>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-[11px] uppercase tracking-wide">@L["ModificationDate"]</div>
+                            <div class="truncate">@FormatTime(item.LastModificationTime)</div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="-mt-4 mb-8">
+            <ListPager Page="@(_page - 1)" PageChanged="@(value => OnPageChanged(value + 1))" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@Filtered.Count" PageSizeOptions="@([12, 24, 48, 96])"/>
+        </div>
+    }
+}

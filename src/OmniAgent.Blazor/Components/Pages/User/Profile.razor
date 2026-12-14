@@ -1,0 +1,278 @@
+@page "/profile"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using System.ComponentModel.DataAnnotations
+@using OmniAgent.Extensions
+@using OmniAgent.Settings
+@using Volo.Abp.Reflection
+@inherits OmniAgentComponentBase
+@attribute [Authorize]
+@{
+#pragma warning disable CS8669
+}
+
+<PageTitle>@L["Profile"]</PageTitle>
+
+<PageHeader Icon="account_circle" Title="@L["Profile"]" Subtitle="@Entity?.Email"/>
+
+<Loading IsLoading="@(EditingEntity == null)"/>
+
+@if (EditingEntity == null)
+{
+    return;
+}
+
+<div class="grid items-start gap-6 lg:grid-cols-12">
+    <aside class="lg:col-span-4">
+        <section class="oa-card p-5 sm:p-6">
+            <div class="flex flex-col items-center text-center">
+                <span class="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500 text-2xl font-semibold text-white shadow-sm">@UserInitials</span>
+                <h2 class="mt-4 text-lg font-semibold tracking-tight">@UserDisplayLabel</h2>
+                <p class="mt-1 text-sm text-muted">@Entity?.UserName</p>
+            </div>
+
+            <div class="mt-5 flex flex-col gap-4 border-t border-slate-200 pt-5 dark:border-white/10">
+                <div class="flex items-center gap-3">
+                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+                        <i class="material-icons text-lg text-primary">mail</i>
+                    </span>
+                    <div class="min-w-0">
+                        <p class="text-xs font-medium uppercase tracking-wider text-muted">@L["Email"]</p>
+                        <p class="truncate text-sm font-medium" title="@Entity?.Email">@Entity?.Email</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+                        <i class="material-icons text-lg text-primary">person</i>
+                    </span>
+                    <div class="min-w-0">
+                        <p class="text-xs font-medium uppercase tracking-wider text-muted">@L["UserName"]</p>
+                        <p class="truncate text-sm font-medium" title="@Entity?.UserName">@Entity?.UserName</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </aside>
+
+    <div class="min-w-0 lg:col-span-8">
+        <MudTabs Elevation="0" Class="oa-editor-tabs bg-transparent">
+            <MudTabPanel Text="@L["Account"]" Icon="@Icons.Material.Filled.Person">
+                <div class="pt-5">
+                    <section class="oa-card p-5 sm:p-6">
+                        <CascadingValue Value="@_profileEditContext">
+                            <div>
+                                <FluentValidator @ref="UpdateProfileValidatorRef" Validator="@UpdateProfileValidator"/>
+
+                                <div class="mb-5 flex items-center gap-3 border-b border-slate-200 pb-4 dark:border-white/10">
+                                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+                                        <i class="material-icons text-xl text-primary">badge</i>
+                                    </span>
+                                    <div>
+                                        <h3 class="text-base font-semibold tracking-tight">@L["Account"]</h3>
+                                    </div>
+                                </div>
+
+                                <div class="grid gap-x-5 gap-y-5 sm:grid-cols-2">
+                                    <div>
+                                        <label class="mb-1.5 block text-sm font-medium">@L["Name"]</label>
+                                        <MudTextField T="string" Value="@(Entity?.Name ?? string.Empty)" Disabled="true" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                    </div>
+
+                                    <div>
+                                        <label class="mb-1.5 block text-sm font-medium">@L["Email"]</label>
+                                        <MudTextField T="string" Value="@(Entity?.Email ?? string.Empty)" Disabled="true" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                    </div>
+
+                                    <div>
+                                        <label class="mb-1.5 block text-sm font-medium">@L["UserName"]</label>
+                                        <MudTextField T="string" Value="@(Entity?.UserName ?? string.Empty)" Disabled="true" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                    </div>
+
+                                    <div>
+                                        <label class="mb-1.5 block text-sm font-medium">@L["DisplayName"]</label>
+                                        <input type="text" class="oa-input w-full" autocomplete="off" value="@EditingEntity.DisplayName" @onchange="@(e => EditingEntity.DisplayName = e.Value as string)"/>
+                                        <p class="mt-1.5 block text-xs text-muted">@L["UserDisplayNameDescription"]</p>
+                                        <ValidationMessage For="() => EditingEntity.DisplayName" class="oa-field-error"/>
+                                    </div>
+                                </div>
+
+                                <div class="mt-6 flex flex-row items-center justify-end gap-2 border-t border-slate-200 pt-4 dark:border-white/10">
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveProfileClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+                                </div>
+
+                                @if (Entity?.HasPassword == true)
+                                {
+                                    <div class="mt-6 grid gap-6 border-t border-slate-200 pt-6 dark:border-white/10 lg:grid-cols-2">
+                                        <div>
+                                            <div class="mb-4 flex items-center gap-3">
+                                                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+                                                    <i class="material-icons text-lg text-primary">lock</i>
+                                                </span>
+                                                <h4 class="text-sm font-semibold">@L["ChangePassword"]</h4>
+                                            </div>
+
+                                            <div class="flex flex-col gap-4">
+                                                <div>
+                                                    <label class="mb-1.5 block text-sm font-medium">@L["CurrentPassword"]</label>
+                                                    <input type="password" class="oa-input w-full" autocomplete="new-password" value="@PasswordChange.CurrentPassword" @oninput="@(e => PasswordChange.CurrentPassword = e.Value as string ?? string.Empty)"/>
+                                                </div>
+
+                                                <div>
+                                                    <label class="mb-1.5 block text-sm font-medium">@L["NewPassword"]</label>
+                                                    <input type="password" class="oa-input w-full" autocomplete="new-password" value="@PasswordChange.NewPassword" @oninput="@(e => PasswordChange.NewPassword = e.Value as string ?? string.Empty)"/>
+                                                </div>
+
+                                                <div>
+                                                    <label class="mb-1.5 block text-sm font-medium">@L["NewPasswordConfirm"]</label>
+                                                    <input type="password" class="oa-input w-full" autocomplete="new-password" value="@PasswordChange.NewPasswordConfirm" @oninput="@(e => PasswordChange.NewPasswordConfirm = e.Value as string ?? string.Empty)"/>
+                                                </div>
+
+                                                <div>
+                                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Lock" Disabled="@ChangingPassword" OnClick="@ChangePasswordClick">@(ChangingPassword ? L["SavingBusyText"] : L["ChangePassword"])</MudButton>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <div class="mb-4 flex items-center gap-3">
+                                                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+                                                    <i class="material-icons text-lg text-primary">mail</i>
+                                                </span>
+                                                <h4 class="text-sm font-semibold">@L["ChangeEmail"]</h4>
+                                            </div>
+
+                                            <div class="flex flex-col gap-4">
+                                                <div>
+                                                    <label class="mb-1.5 block text-sm font-medium">@L["CurrentPassword"]</label>
+                                                    <input type="password" class="oa-input w-full" autocomplete="new-password" value="@EmailChange.CurrentPassword" @oninput="@(e => EmailChange.CurrentPassword = e.Value as string ?? string.Empty)"/>
+                                                </div>
+
+                                                <div>
+                                                    <label class="mb-1.5 block text-sm font-medium">@L["NewEmail"]</label>
+                                                    <input type="text" class="oa-input w-full" autocomplete="off" value="@EmailChange.NewEmail" @oninput="@(e => EmailChange.NewEmail = e.Value as string ?? string.Empty)"/>
+                                                </div>
+
+                                                <div>
+                                                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Mail" Disabled="@ChangingEmail" OnClick="@ChangeEmailClick">@(ChangingEmail ? L["SavingBusyText"] : L["ChangeEmail"])</MudButton>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <TwoFactorSection/>
+                                }
+                                else
+                                {
+                                    <p class="mt-6 border-t border-slate-200 pt-4 text-sm text-muted dark:border-white/10">@L["ExternalAccountNote"]</p>
+                                }
+                            </div>
+                        </CascadingValue>
+                    </section>
+                </div>
+            </MudTabPanel>
+
+            <MudTabPanel Text="@L["Settings"]" Icon="@Icons.Material.Filled.Settings">
+                <div class="pt-5">
+                    <section class="oa-card p-5 sm:p-6">
+                        <CascadingValue Value="@_settingsEditContext">
+                            <div>
+                                <FluentValidator @ref="UserSettingsValidatorRef" Validator="@UserSettingsValidator"/>
+
+                                <div class="mb-5 flex items-center gap-3 border-b border-slate-200 pb-4 dark:border-white/10">
+                                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+                                        <i class="material-icons text-xl text-primary">tune</i>
+                                    </span>
+                                    <div>
+                                        <h3 class="text-base font-semibold tracking-tight">@L["Settings"]</h3>
+                                    </div>
+                                </div>
+
+                                <div class="grid gap-x-5 gap-y-5 sm:grid-cols-2">
+                                    @foreach (var settingDefinition in SettingDefinitions)
+                                    {
+                                        var type = TypeHelper.StripNullable(settingDefinition.GetValueType(typeof(string)));
+                                        var simplifiedType = TypeHelper.GetSimplifiedName(type);
+                                        var isEnumerable = TypeHelper.IsEnumerable(type, out _, false);
+                                        var dataType = settingDefinition.GetDataType();
+                                        var isFullWidth = isEnumerable || dataType == DataType.MultilineText;
+
+                                        <div class="@(isFullWidth ? "sm:col-span-2" : string.Empty)">
+                                            <label class="mb-1.5 block text-sm font-medium">@settingDefinition.DisplayName.Localize(StringLocalizerFactory)</label>
+
+                                            @if (new[] { typeof(DateTime), typeof(DateTimeOffset), typeof(TimeSpan), typeof(DateOnly), typeof(TimeOnly) }.Contains(type))
+                                            {
+                                                if (type == typeof(TimeSpan) || type == typeof(TimeOnly))
+                                                {
+                                                    <MudTimePicker Time="@(UserSettings.GetValueOrDefaultAs<DateTime?>(settingDefinition.Name)?.TimeOfDay)" TimeChanged="@SettingTimeChanged(settingDefinition)" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                                }
+                                                else
+                                                {
+                                                    <MudDatePicker Date="@(UserSettings.GetValueOrDefaultAs<DateTime?>(settingDefinition.Name))" DateChanged="@SettingDateChanged(settingDefinition)" DateFormat="@(type == typeof(DateOnly) ? "d" : "g")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                                }
+                                            }
+                                            else if (type == typeof(bool))
+                                            {
+                                                <div class="flex min-h-[42px] items-center gap-3 rounded-xl border border-slate-200 px-3 dark:border-white/10">
+                                                    <MudSwitch T="bool" Value="@(UserSettings.GetValueOrDefaultAs<bool>(settingDefinition.Name))" ValueChanged="@SettingBoolChanged(settingDefinition)" Color="Color.Primary"/>
+                                                    <span class="text-sm font-medium">@(UserSettings.GetValueOrDefaultAs<bool>(settingDefinition.Name) ? L["Yes"] : L["No"])</span>
+                                                </div>
+                                            }
+                                            else if (type.IsEnum)
+                                            {
+                                                <MudSelect T="object?" Value="@UserSettings.GetValueOrDefault(settingDefinition.Name)" ValueChanged="@(o => UserSettings.SetValue(settingDefinition.Name, o, type))" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full">
+                                                    @foreach (var enumItem in GetEnumSelectList(type))
+                                                    {
+                                                        <MudSelectItem Value="@enumItem.Value">@enumItem.Name</MudSelectItem>
+                                                    }
+                                                </MudSelect>
+                                            }
+                                            else if (settingDefinition.GetSelectItems() is { } selectItems)
+                                            {
+                                                <MudSelect T="string" Value="@(UserSettings.GetValueOrDefaultAs<string>(settingDefinition.Name))" ValueChanged="@(o => UserSettings.SetValue(settingDefinition.Name, o, type))" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full">
+                                                    @foreach (var selectItem in selectItems)
+                                                    {
+                                                        <MudSelectItem Value="@selectItem.Value">@selectItem.Name</MudSelectItem>
+                                                    }
+                                                </MudSelect>
+                                            }
+                                            else if (simplifiedType == "string")
+                                            {
+                                                if (dataType == DataType.MultilineText)
+                                                {
+                                                    <MudTextField T="string" Value="@(UserSettings.GetValueOrDefaultAs<string>(settingDefinition.Name)!)" ValueChanged="@(o => UserSettings.SetValue(settingDefinition.Name, o))" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="5" Class="w-full"/>
+                                                }
+                                                else
+                                                {
+                                                    <MudTextField T="string" Value="@(UserSettings.GetValueOrDefaultAs<string>(settingDefinition.Name)!)" ValueChanged="@(o => UserSettings.SetValue(settingDefinition.Name, o))" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                                }
+                                            }
+                                            else if (simplifiedType == "number")
+                                            {
+                                                <MudNumericField T="double?" Value="@(UserSettings.GetValueOrDefaultAs<double?>(settingDefinition.Name))" ValueChanged="@SettingNumberChanged(settingDefinition)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                            }
+                                            else if (isEnumerable)
+                                            {
+                                                <StringListInput Values="@GetSettingMultipleValues(settingDefinition)" ValuesChanged="@(values => UserSettingsMultipleDataChanged(values, settingDefinition))"/>
+                                            }
+
+                                            @if (settingDefinition.Description != null)
+                                            {
+                                                <p class="mt-1.5 block text-xs text-muted">@settingDefinition.Description.Localize(StringLocalizerFactory)</p>
+                                            }
+                                            <p class="@(UserSettingsValidatorRef?.GetErrorCssClass())">@(UserSettingsValidatorRef?.GetValidationMessage(settingDefinition.Name))</p>
+                                        </div>
+                                    }
+                                </div>
+
+                                <div class="mt-6 flex flex-row items-center justify-end gap-2 border-t border-slate-200 pt-4 dark:border-white/10">
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveSettingsClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+                                </div>
+                            </div>
+                        </CascadingValue>
+                    </section>
+                </div>
+            </MudTabPanel>
+        </MudTabs>
+    </div>
+</div>

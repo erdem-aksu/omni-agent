@@ -1,0 +1,140 @@
+@page "/library/{Id:guid}"
+@page "/templates/{Id:guid}"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using OmniAgent.Extensions
+@inherits OmniAgentComponentBase
+@attribute [Authorize]
+
+<PageTitle>@(LibraryAutomation?.Name ?? L["LibraryAutomationDetails"])</PageTitle>
+
+<Loading IsLoading="@(IsLoading)"/>
+
+@if (IsLoading)
+{
+    return;
+}
+
+@if (LibraryAutomation == null)
+{
+    <EmptyState Icon="error_outline" Title="@L["LibraryAutomationNotFound"]" Description="@L["LibraryAutomationNotFoundText"]">
+        <Actions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => NavigateToLibrary())">@L["BackToLibrary"]</MudButton>
+        </Actions>
+    </EmptyState>
+}
+else
+{
+    <PageHeader Icon="@GetCategoryIcon(LibraryAutomation.CategoryIcon)" TileClass="@GetCategoryTileClass(LibraryAutomation.CategoryColor)" IconClass="@GetCategoryIconClass(LibraryAutomation.CategoryColor)" Title="@LibraryAutomation.Name" Subtitle="@LibraryAutomation.CategoryName" BackHref="/library" BackText="@L["AutomationLibrary"]"/>
+
+    <div class="mb-6 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
+        @if (!string.IsNullOrEmpty(LibraryAutomation.UserName))
+        {
+            <span class="flex items-center gap-1">
+                <i class="material-icons text-base leading-none">person</i>@LibraryAutomation.UserName
+            </span>
+        }
+        else
+        {
+            <span class="flex items-center gap-1">
+                <i class="material-icons text-base leading-none">public</i>@L["AppName"]
+            </span>
+        }
+        <span class="flex items-center gap-1">
+            <i class="material-icons text-base leading-none">calendar_today</i>@((LibraryAutomation.LastModificationTime ?? LibraryAutomation.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))
+        </span>
+        <span class="flex items-center gap-1">
+            <i class="material-icons text-base leading-none">bolt</i>@LibraryAutomation.UsageCount @L["Uses"]
+        </span>
+    </div>
+
+    <div class="grid items-start gap-6 lg:grid-cols-3">
+        <div class="lg:col-span-2 space-y-6">
+            <div class="oa-card p-6">
+                <h2 class="text-lg font-semibold tracking-tight">@L["Details"]</h2>
+                @if (!string.IsNullOrEmpty(LibraryAutomation.Description))
+                {
+                    <p class="mt-3 text-base leading-relaxed text-card-foreground">@LibraryAutomation.Description</p>
+                }
+                @if (!string.IsNullOrEmpty(LibraryAutomation.LongDescription))
+                {
+                    <pre class="mt-4 whitespace-pre-wrap font-sans text-sm leading-relaxed text-muted-foreground">@LibraryAutomation.LongDescription</pre>
+                }
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 md:grid-cols-3">
+                <div class="oa-card p-4 text-center">
+                    <div class="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
+                        <i class="material-icons text-primary">flag</i>
+                    </div>
+                    <div class="mt-2 text-xl font-bold tabular-nums text-card-foreground">@LibraryAutomation.AutomationsCount</div>
+                    <div class="text-xs text-muted-foreground">@L["Automations"]</div>
+                </div>
+                <div class="oa-card p-4 text-center">
+                    <div class="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
+                        <i class="material-icons text-primary">extension</i>
+                    </div>
+                    <div class="mt-2 text-xl font-bold tabular-nums text-card-foreground">@LibraryAutomation.PluginsCount</div>
+                    <div class="text-xs text-muted-foreground">@L["Plugins"]</div>
+                </div>
+                <div class="oa-card col-span-2 p-4 text-center md:col-span-1">
+                    <div class="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
+                        <i class="material-icons text-primary">calendar_month</i>
+                    </div>
+                    <div class="mt-2 text-sm font-semibold text-card-foreground">@((LibraryAutomation.LastModificationTime ?? LibraryAutomation.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))</div>
+                    <div class="text-xs text-muted-foreground">@L["PublishedAt"]</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="space-y-4 lg:sticky lg:top-28">
+            <div class="oa-card p-5">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true" StartIcon="@Icons.Material.Filled.ContentCopy" Disabled="@IsCloning" OnClick="@CloneLibraryAutomationAsync">@L["CloneLibraryAutomation"]</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" FullWidth="true" Class="mt-2" StartIcon="@Icons.Material.Filled.FileDownload" Href="@($"/api/library/export-item/{LibraryAutomation.Id}")">@L["ExportRecipe"]</MudButton>
+            </div>
+
+            <div class="oa-card p-5">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">@L["Details"]</h3>
+                <dl class="mt-3 space-y-2.5 text-sm">
+                    <div class="flex items-center justify-between gap-3">
+                        <dt class="text-muted-foreground">@L["Category"]</dt>
+                        <dd class="flex min-w-0 items-center gap-1.5 font-medium text-card-foreground">
+                            <span class="h-1.5 w-1.5 shrink-0 rounded-full @GetCategoryIconClass(LibraryAutomation.CategoryColor)" style="background: currentColor"></span>
+                            <span class="truncate">@LibraryAutomation.CategoryName</span>
+                        </dd>
+                    </div>
+                    <div class="flex items-center justify-between gap-3">
+                        <dt class="text-muted-foreground">@L["PublishedAt"]</dt>
+                        <dd class="font-medium text-card-foreground">@((LibraryAutomation.LastModificationTime ?? LibraryAutomation.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))</dd>
+                    </div>
+                    <div class="flex items-center justify-between gap-3">
+                        <dt class="text-muted-foreground">@L["UsageCount"]</dt>
+                        <dd class="font-medium tabular-nums text-card-foreground">@LibraryAutomation.UsageCount</dd>
+                    </div>
+                    <div class="flex items-center justify-between gap-3">
+                        <dt class="text-muted-foreground">@L["Automations"]</dt>
+                        <dd class="font-medium tabular-nums text-card-foreground">@LibraryAutomation.AutomationsCount</dd>
+                    </div>
+                    <div class="flex items-center justify-between gap-3">
+                        <dt class="text-muted-foreground">@L["Plugins"]</dt>
+                        <dd class="font-medium tabular-nums text-card-foreground">@LibraryAutomation.PluginsCount</dd>
+                    </div>
+                </dl>
+            </div>
+
+            @if (!string.IsNullOrEmpty(LibraryAutomation.UserName))
+            {
+                <div class="oa-card p-5">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">@L["Creator"]</h3>
+                    <div class="mt-3 flex items-center gap-3">
+                        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-base font-bold text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300">@LibraryAutomation.UserName[..1].ToUpperInvariant()</div>
+                        <div class="min-w-0">
+                            <p class="truncate font-semibold text-card-foreground">@LibraryAutomation.UserName</p>
+                            <p class="text-sm text-muted-foreground">@L["LibraryAutomationCreator"]</p>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}

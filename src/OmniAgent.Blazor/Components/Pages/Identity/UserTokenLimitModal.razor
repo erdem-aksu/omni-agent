@@ -1,0 +1,28 @@
+@using OmniAgent.Permissions
+@inherits OmniAgentComponentBase
+@attribute [Authorize(OmniAgentPermissions.Identity.Users.Update)]
+
+<MudDialog>
+    <DialogContent>
+        <Loading IsLoading="@(Entity == null)"/>
+
+        @if (Entity != null)
+        {
+            <div class="flex flex-col gap-4">
+                <div class="flex items-center justify-between">
+                    <span class="text-sm font-medium">@L["TokensThisMonth"]</span>
+                    <span class="text-sm text-muted">@Entity.Used.ToString("N0") @(EffectiveLimit > 0 ? $"/ {EffectiveLimit:N0}" : null)</span>
+                </div>
+                <div>
+                    <label class="mb-1.5 block text-sm font-medium">@L["TokenLimit"]</label>
+                    <MudNumericField T="long?" @bind-Value="@Entity.Limit" Min="0" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                </div>
+                <p class="m-0 text-sm text-muted">@L["UserTokenLimitHelp", Entity.DefaultLimit.ToString("N0")]</p>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@(Saving || Entity == null)" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+    </DialogActions>
+</MudDialog>

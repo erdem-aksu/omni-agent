@@ -1,0 +1,50 @@
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<section class="oa-card h-full w-full p-5 sm:p-6">
+    <div class="mb-5 flex items-start gap-3 border-b border-slate-200 pb-4 dark:border-white/10">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+            <i class="material-icons text-xl text-primary">mic</i>
+        </span>
+        <div class="min-w-0">
+            <div class="flex items-center gap-1">
+                <h3 class="m-0 text-base font-semibold tracking-tight">@L["AudioGeneration"]</h3>
+                <HoverHelp Description="@L["AudioGenerationDescription"]" Icon="help_outline" Class="text-lg text-info"/>
+            </div>
+            <p class="mt-1 text-sm text-muted lg:min-h-[60px]">@L["AudioGenerationDescription"]</p>
+        </div>
+    </div>
+    <div class="flex flex-col gap-4">
+        <div>
+            <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderType"]</label>
+            <MudSelect T="string" Value="@Agent.ModelConfig.AudioType" ValueChanged="@OnAudioProviderTypeChanged" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var provider in ProviderDefinitions.Where(x => x.Modalities.HasFlag(AgentModelModality.Audio)))
+                {
+                    <MudSelectItem Value="@provider.Id">@provider.DisplayName</MudSelectItem>
+                }
+            </MudSelect>
+            <ValidationMessage For="@(() => Agent.ModelConfig.AudioType)" class="oa-field-error"/>
+        </div>
+
+        <div>
+            <label class="mb-1.5 block text-sm font-medium">@L["ModelApiKey"]</label>
+            <MudTextField T="string" Value="@Agent.ModelConfig.AudioApiKey" ValueChanged="@OnAudioApiKeyChanged" Placeholder="********" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+            <ValidationMessage For="@(() => Agent.ModelConfig.AudioApiKey)" class="oa-field-error"/>
+        </div>
+
+        <div>
+            <label class="mb-1.5 block text-sm font-medium">@L["Model"]</label>
+            <VirtualizedAutocomplete T="string" Value="@Agent.ModelConfig.AudioModel" ValueChanged="@OnAudioModelChanged" ItemsProvider="@LoadAudioModelItemsAsync" AllowCustomText="true" Clearable="false"/>
+            <ValidationMessage For="@(() => Agent.ModelConfig.AudioModel)" class="oa-field-error"/>
+        </div>
+
+        <div>
+            <label class="mb-1.5 block text-sm font-medium">@L["ModelEndpoint"]</label>
+            <MudTextField T="string" Value="@Agent.ModelConfig.AudioEndpoint" ValueChanged="@OnAudioEndpointChanged" Placeholder="@L["ModelEndpointPlaceholder"]" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+            <ValidationMessage For="@(() => Agent.ModelConfig.AudioEndpoint)" class="oa-field-error"/>
+        </div>
+
+        <AgentModelProviderExtraFields ModelConfig="@Agent.ModelConfig" Provider="@SelectedAudioProvider" Modality="AgentModelModality.Audio"/>
+
+    </div>
+</section>

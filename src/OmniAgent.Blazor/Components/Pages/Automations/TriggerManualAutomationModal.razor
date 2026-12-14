@@ -1,0 +1,47 @@
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <CascadingValue Value="@_editContext">
+            <div class="flex flex-col gap-4">
+                <div>
+                    <label class="mb-1.5 block text-sm font-medium">@L["AutomationName"]</label>
+                    <MudTextField T="string" Value="@AutomationName" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                </div>
+
+                <div>
+                    <label class="mb-1.5 block text-sm font-medium">@L["Parameters"]</label>
+                    <div class="flex flex-col gap-3">
+                        <div class="flex w-full flex-row items-center">
+                            <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddParameterClick">@L["AddParameter"]</MudButton>
+                        </div>
+
+                        @foreach (var param in EditingEntity.Parameters)
+                        {
+                            <div class="flex w-full flex-row items-center gap-3">
+                                <div class="w-full flex-1">
+                                    <label class="mb-1.5 block text-sm font-medium">@L["Key"]</label>
+                                    <MudTextField T="string" @bind-Value="@param.Name" Placeholder="@L["ParameterKeyPlaceholder"]" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <ValidationMessage For="@(() => param.Name)" class="oa-field-error"/>
+                                </div>
+                                <div class="w-full flex-1">
+                                    <label class="mb-1.5 block text-sm font-medium">@L["Value"]</label>
+                                    <MudTextField T="string" @bind-Value="@param.Value" Placeholder="@L["ParameterValuePlaceholder"]" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <ValidationMessage For="@(() => param.Value)" class="oa-field-error"/>
+                                </div>
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => RemoveParameter(param))"/>
+                            </div>
+                        }
+                    </div>
+                    <p class="mt-1 block text-xs text-muted">@L["ManualAutomationParametersHelpText"]</p>
+                </div>
+            </div>
+
+            <FluentValidator @ref="ValidatorRef" Validator="@Validator"/>
+        </CascadingValue>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@SaveClick">@L["TriggerAutomation"]</MudButton>
+    </DialogActions>
+</MudDialog>

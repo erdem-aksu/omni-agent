@@ -1,0 +1,84 @@
+@page "/skills"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@attribute [Authorize]
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<PageTitle>@L["Skills"]</PageTitle>
+
+<PageHeader Icon="school" Title="@L["Skills"]" Subtitle="@L["SkillsDescription"]">
+    <ChildContent>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.FileUpload" OnClick="@ImportClick">@L["ImportSkill"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddClick">@L["AddSkill"]</MudButton>
+    </ChildContent>
+</PageHeader>
+
+@if (Proposals.Count > 0)
+{
+    <div class="oa-card mb-5 p-5">
+        <h3 class="text-lg font-semibold tracking-tight">@L["SkillProposals"]</h3>
+        <p class="mt-0.5 text-sm text-muted">@L["SkillProposalsDescription"]</p>
+        @foreach (var proposal in Proposals)
+        {
+            <div class="mt-3 flex items-center justify-between gap-3">
+                <div>
+                    <span class="font-medium">@proposal.Proposed.Name</span>
+                    <span class="ml-2 text-sm text-muted">@(proposal.SkillId == null ? L["NewSkill"] : L["SkillChange"]) · @proposal.AgentName</span>
+                </div>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => ReviewAsync(proposal))">@L["Review"]</MudButton>
+            </div>
+        }
+    </div>
+}
+
+<Loading IsLoading="@(Items == null)"/>
+
+@if (Items is { Count: 0 })
+{
+    <EmptyState Icon="school" Title="@L["SkillsEmptyTitle"]" Description="@L["SkillsEmptyText"]">
+        <Actions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddClick">@L["AddSkill"]</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FileUpload" OnClick="@ImportClick">@L["ImportSkill"]</MudButton>
+        </Actions>
+    </EmptyState>
+}
+else if (Items != null)
+{
+    var skills = GetFilteredSkills();
+    var pageIndex = Math.Min(_page, Math.Max(0, (skills.Count - 1) / _pageSize));
+
+    <div class="oa-toolbar">
+        <ListSearch Value="@_searchText" ValueChanged="@OnSearchChanged" Placeholder="@L["SearchSkills"]"/>
+        <ListSort Options="@GetSortOptions()" Value="@_sortBy" Descending="@_sortDescending" SortChanged="@OnSortChanged"/>
+    </div>
+
+    @if (skills.Count == 0)
+    {
+        <EmptyState Filtered="true" OnClearFilters="@ClearFilters"/>
+    }
+
+    <div class="oa-item-grid">
+        @foreach (var skill in skills.Skip(pageIndex * _pageSize).Take(_pageSize))
+        {
+            <ItemCard @key="skill.Id" Icon="school" Title="@skill.Name" Highlighted="true" OnClick="@(() => OpenUpsertModalAsync(skill))">
+                <Actions>
+                    <ItemActionsMenu>
+                        <MudMenuItem OnClick="@(() => OpenUpsertModalAsync(skill))">@L["Edit"]</MudMenuItem>
+                        <MudMenuItem Href="@($"/api/agent-skills/export/{skill.Id}")" Target="_blank">@L["Export"]</MudMenuItem>
+                        <MudMenuItem OnClick="@(() => DeleteAsync(skill))">@L["Delete"]</MudMenuItem>
+                    </ItemActionsMenu>
+                </Actions>
+                <ChildContent>
+                    @if (!string.IsNullOrWhiteSpace(skill.Description))
+                    {
+                        <p class="m-0 line-clamp-3 text-sm leading-relaxed text-muted [overflow-wrap:anywhere]" title="@skill.Description">@skill.Description</p>
+                    }
+                    <span class="oa-badge oa-badge-light mt-3">@L["SkillFileCount", skill.FileCount]</span>
+                </ChildContent>
+            </ItemCard>
+        }
+    </div>
+
+    <ListPager Page="@pageIndex" PageChanged="@OnPageChanged" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@skills.Count" PageSizeOptions="@PageSizeOptions"/>
+}

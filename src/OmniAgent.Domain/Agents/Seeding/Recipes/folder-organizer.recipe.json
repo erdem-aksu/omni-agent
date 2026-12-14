@@ -1,0 +1,67 @@
+{
+  "Format": "OmniAgent.Recipe",
+  "Version": 1,
+  "ExportedAt": "2026-12-10T08:00:00Z",
+  "Agent": {
+    "Name": "Folder Organizer",
+    "Description": "Watches a folder (default: Downloads) and sorts new files into subfolders by type. After importing, change WatchPath and the FileSystem AllowedRoots to your real folder. Deleting is disabled by default.",
+    "Version": "latest",
+    "ModelConfig": {
+      "Type": "Ollama",
+      "Model": "llama3.1",
+      "MaxInputTokens": 128000,
+      "MaxOutputTokens": 8192,
+      "ChatSystemPrompt": "You organize downloaded files into sensible subfolders. Never delete files; only move them.",
+      "Temperature": 0.2,
+      "TopP": 1.0,
+      "Endpoint": "http://localhost:11434"
+    },
+    "Plugins": [
+      {
+        "PluginName": "FileSystem",
+        "IsEnabled": true,
+        "Configuration": {
+          "AllowedRoots": [
+            "C:\\Users\\you\\Downloads"
+          ],
+          "AllowDelete": false
+        }
+      }
+    ],
+    "Automations": [
+      {
+        "Name": "Sort new downloads",
+        "Description": "When a new file appears in the watched folder, classify it and move it into a matching subfolder (Documents, Images, Archives, Installers, Other).",
+        "Type": "FileWatcher",
+        "Priority": "Normal",
+        "WatchPath": "C:\\Users\\you\\Downloads",
+        "WatchFilter": "*.pdf;*.docx;*.txt;*.png;*.jpg;*.zip;*.exe;*.msi",
+        "IncludeSubdirectories": false,
+        "StepMode": "Sequential",
+        "ContinueOnStepFailure": false,
+        "MaxRetries": 1,
+        "IsActive": true,
+        "Steps": [
+          {
+            "Order": 1,
+            "ExecutionType": "AIAssisted",
+            "Name": "Classify changed file",
+            "Description": "Look at the changed file path from the trigger context and decide its category subfolder.",
+            "Parameters": [],
+            "Dependencies": []
+          },
+          {
+            "Order": 2,
+            "ExecutionType": "AIAssisted",
+            "Name": "Move file",
+            "Description": "Move the file into the category subfolder inside the watched folder. Never overwrite existing files; never delete.",
+            "Parameters": [],
+            "Dependencies": [
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

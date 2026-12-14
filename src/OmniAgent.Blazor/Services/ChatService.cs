@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging;
+using OmniAgent.Blazor.Hubs;
+using Volo.Abp.DependencyInjection;
+using Volo.Abp.Threading;
+
+namespace OmniAgent.Blazor.Services;
+
+public class ChatService : ISingletonDependency, IDisposable
+{
+    private readonly IHubContext<AgentHub> _hubContext;
+    private readonly AgentConnectionManager _connectionManager;
+    private readonly ILogger<ChatService> _logger;
+    private readonly Dictionary<string, ChatConnection> _sessions = new();
+    private readonly object _lockObject = new();
+    private readonly AbpAsyncTimer _sessionCleanupTimer;
+    private readonly TimeSpan _sessionTimeout = TimeSpan.FromHours(2);
+
+    public ChatService(IHubContext<AgentHub> hubContext, AgentConnectionManager connectionManager, AbpAsyncTimer sessionCleanupTimer, AgentActivityRegistry activityRegistry, ILogger<ChatService> logger)
+    {
+        _logger = logger;
+        _hubContext = hubContext;
+        _connectionManager = connectionManager;
+        _sessionCleanupTimer = sessionCleanupTimer;
+        activityRegistry.Updated += activity => AgentActivityUpdated?.Invoke(activity);
+
+        _sessionCleanupTimer.Period = 30 * 60 * 1000;
+        _sessionCleanupTimer.Elapsed = CleanupExpiredSessionsAsync;
+        _sessionCleanupTimer.Start();
+    }
+
+    public event Action<Guid>? AgentConnected;
+
+    public event Action<OmniAgent.Agents.AgentActivityDto>? AgentActivityUpdated;
+
+    public void NotifyAgentConnected(Guid agentId) => AgentConnected?.Invoke(agentId);
+
+    public record ChatAttachmentPayload(string DataUrl, string FileName, string ContentType);
+
+    public Guid RegisterSessionConnection(
+        Guid sessionId,
+        Guid agentId,
+        Func<string, string, Task> onChatResponse,
+        Func<string, string, Task> onImageResponse,
+        Func<string, Task> onTypingIndicator,
+        Func<string, string, Task> onImageGenerationStatus,
+        Func<string, string, Task>? onChatStreamChunk = null,
+        Func<string, Task>? onChatStreamEnd = null,
+        Func<string, string, Task>? onToolActivity = null,
+        Func<string, Task>? onPendingAction = null)
+    {
+        var registrationId = Guid.NewGuid();
+        var connection = new ChatConnection
+        {
+            RegistrationId = registrationId,
+            SessionId = sessionId,
+            AgentId = agentId,
+            OnChatResponse = onChatResponse,
+            OnImageResponse = onImageResponse,
+            OnTypingIndicator = onTypingIndicator,
+            OnImageGenerationStatus = onImageGenerationStatus,
+            OnChatStreamChunk = onChatStreamChunk ?? ((_, _) => Task.CompletedTask),
+            OnChatStreamEnd = onChatStreamEnd ?? (_ => Task.CompletedTask),
+            OnToolActivity = onToolActivity ?? ((_, _) => Task.CompletedTask),
+            OnPendingAction = onPendingAction ?? (_ => Task.CompletedTask)
+        };
+
+        lock (_lockObject)
+        {
+            _sessions[GetKey(sessionId, agentId)] = connection;
+        }
+
+        return registrationId;
+    }
+
+    public void UnregisterSessionConnection(Guid sessionId, Guid agentId, Guid registrationId)
+    {
+        lock (_lockObject)
+        {
+            var key = GetKey(sessionId, agentId);
+
+            if (_sessions.TryGetValue(key, out var connection)
+                && connection.RegistrationId == registrationId)
+            {
+                _sessions.Remove(key);
+            }
+        }
+    }
+
+    public bool IsRegistered(Guid sessionId, Guid agentId)
+    {
+        lock (_lockObject)
+        {
+            return _sessions.ContainsKey(GetKey(sessionId, agentId));
+        }
+    }
+
+    public async Task<bool> SendChatMessageToSessionAsync(
+        Guid sessionId,
+        Guid agentId,
+        string message,
+        IReadOnlyList<string>? history = null,
+        ChatAttachmentPayload? attachment = null)
+    {
+        ChatConnection? connection;
+
+        lock (_lockObject)
+        {
+            if (!_sessions.TryGetValue(GetKey(sessionId, agentId), out connection))
+            {
+                return false;
+            }
+
+            if (DateTime.UtcNow - connection.LastActivity > _sessionTimeout)
+            {
+                _sessions.Remove(GetKey(sessionId, agentId));
+                return false;
+            }
+
+            connection.LastActivity = DateTime.UtcNow;
+        }
+
+        var connectionId = _connectionManager.GetConnectionId(connection.AgentId);
+        if (connectionId == null)
+        {
+            return false;
+        }
+
+        await SendToAgentAsync(connectionId, connection.SessionId, message, history, attachment);
+
+        return true;
+    }
+
+    public async Task<bool> SendChatMessageDirectToAgentAsync(
+        Guid agentId,
+        Guid sessionId,
+        string message,
+        IReadOnlyList<string>? history = null,
+        ChatAttachmentPayload? attachment = null)
+    {
+        var connectionId = _connectionManager.GetConnectionId(agentId);
+        if (connectionId == null)
+        {
+            return false;
+        }
+
+        await SendToAgentAsync(connectionId, sessionId, message, history, attachment);
+
+        return true;
+    }
+
+    public async Task<bool> CancelChatMessageToSessionAsync(Guid sessionId, Guid agentId)
+    {
+        var connectionId = _connectionManager.GetConnectionId(agentId);
+        if (connectionId == null)
+        {
+            return false;
+        }
+
+        await _hubContext.Clients.Client(connectionId).SendAsync("CancelChatMessage", sessionId.ToString());
+
+        return true;
+    }
+
+    public async Task ClearAgentChatSessionAsync(Guid sessionId, Guid agentId)
+    {
+        var connectionId = _connectionManager.GetConnectionId(agentId);
+        if (connectionId != null)
+        {
+            await _hubContext.Clients.Client(connectionId).SendAsync("ClearChatSession", sessionId.ToString());
+        }
+    }
+
+    public async Task<bool> SendChatResponseToUser(string agentId, string response, string sessionId)
+    {
+        var connection = GetConnection(agentId, sessionId);
+
+        if (connection == null)
+        {
+            _logger.LogWarning("Dropping chat response: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
+            return false;
+        }
+
+        await connection.OnChatResponse(agentId, response);
+
+        return true;
+    }
+
+    public async Task<bool> SendChatStreamChunkToUser(string agentId, string chunk, string sessionId)
+    {
+        var connection = GetConnection(agentId, sessionId);
+
+        if (connection == null)
+        {
+            _logger.LogWarning("Dropping chat stream chunk: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
+            return false;
+        }
+
+        await connection.OnChatStreamChunk(agentId, chunk);
+
+        return true;
+    }
+
+    public async Task<bool> SendChatStreamEndToUser(string agentId, string sessionId)
+    {
+        var connection = GetConnection(agentId, sessionId);
+
+        if (connection == null)
+        {
+            _logger.LogWarning("Dropping chat stream end: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
+            return false;
+        }
+
+        await connection.OnChatStreamEnd(agentId);
+
+        return true;
+    }
+
+    public async Task<bool> SendToolActivityToUser(string agentId, string sessionId, string payloadJson)
+    {
+        var connection = GetConnection(agentId, sessionId);
+
+        if (connection == null)
+        {
+            _logger.LogWarning("Dropping tool activity: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
+            return false;
+        }
+
+        await connection.OnToolActivity(agentId, payloadJson);
+
+        return true;
+    }
+
+    public async Task NotifyPendingActionAsync(Guid sessionId)
+    {
+        List<ChatConnection> connections;
+
+        lock (_lockObject)
+        {
+            connections = _sessions.Values.Where(x => x.SessionId == sessionId).ToList();
+        }
+
+        foreach (var connection in connections)
+        {
+            try
+            {
+                await connection.OnPendingAction(sessionId.ToString());
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+    }
+
+    public async Task<bool> SendImageResponseToUser(string agentId, string imageData, string sessionId)
+    {
+        var connection = GetConnection(agentId, sessionId);
+
+        if (connection == null)
+        {
+            _logger.LogWarning("Dropping chat image response: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
+            return false;
+        }
+
+        await connection.OnImageResponse(agentId, imageData);
+
+        return true;
+    }
+
+    public async Task<bool> SendTypingIndicatorToUser(string agentId, string sessionId)
+    {
+        var connection = GetConnection(agentId, sessionId);
+
+        if (connection == null)
+        {
+            _logger.LogWarning("Dropping typing indicator: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
+            return false;
+        }
+
+        await connection.OnTypingIndicator(agentId);
+
+        return true;
+    }
+
+    public async Task<bool> SendImageGenerationStatusToUser(string agentId, string status, string sessionId)
+    {
+        var connection = GetConnection(agentId, sessionId);
+
+        if (connection == null)
+        {
+            _logger.LogWarning("Dropping image generation status: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
+            return false;
+        }
+
+        await connection.OnImageGenerationStatus(agentId, status);
+
+        return true;
+    }
+
+    private static string GetKey(Guid sessionId, Guid agentId) => $"{sessionId:N}:{agentId:N}";
+
+    private async Task SendToAgentAsync(string connectionId, Guid sessionId, string message, IReadOnlyList<string>? history, ChatAttachmentPayload? attachment)
+    {
+        var client = _hubContext.Clients.Client(connectionId);
+
+        if (history is { Count: > 0 })
+        {
+            await client.SendAsync("SeedChatHistory", sessionId.ToString(), JsonSerializer.Serialize(history));
+        }
+
+        if (attachment != null)
+        {
+            await client.SendAsync("ReceiveChatAttachment", attachment.DataUrl, attachment.FileName, attachment.ContentType, sessionId.ToString());
+        }
+        else
+        {
+            await client.SendAsync("ReceiveChatMessage", message, sessionId.ToString());
+        }
+    }
+
+    private ChatConnection? GetConnection(string agentId, string sessionId)
+    {
+        if (!Guid.TryParse(sessionId, out var sessionGuid) || !Guid.TryParse(agentId, out var agentGuid))
+        {
+            return null;
+        }
+
+        lock (_lockObject)
+        {
+            if (!_sessions.TryGetValue(GetKey(sessionGuid, agentGuid), out var connection))
+            {
+                return null;
+            }
+
+            connection.LastActivity = DateTime.UtcNow;
+
+            return connection;
+        }
+    }
+
+    private Task CleanupExpiredSessionsAsync(AbpAsyncTimer timer)
+    {
+        lock (_lockObject)
+        {
+            var expiredKeys = _sessions
+                .Where(x => DateTime.UtcNow - x.Value.LastActivity > _sessionTimeout)
+                .Select(x => x.Key)
+                .ToList();
+
+            foreach (var key in expiredKeys)
+            {
+                _sessions.Remove(key);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        _sessionCleanupTimer.Stop();
+    }
+
+    private class ChatConnection
+    {
+        public Guid RegistrationId { get; set; }
+
+        public Guid SessionId { get; set; }
+
+        public Guid AgentId { get; set; }
+
+        public DateTime LastActivity { get; set; } = DateTime.UtcNow;
+
+        public Func<string, string, Task> OnChatResponse { get; set; } = null!;
+
+        public Func<string, string, Task> OnImageResponse { get; set; } = null!;
+
+        public Func<string, Task> OnTypingIndicator { get; set; } = null!;
+
+        public Func<string, string, Task> OnImageGenerationStatus { get; set; } = null!;
+
+        public Func<string, string, Task> OnChatStreamChunk { get; set; } = null!;
+
+        public Func<string, Task> OnChatStreamEnd { get; set; } = null!;
+
+        public Func<string, string, Task> OnToolActivity { get; set; } = null!;
+
+        public Func<string, Task> OnPendingAction { get; set; } = null!;
+    }
+}

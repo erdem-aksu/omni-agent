@@ -1,0 +1,60 @@
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <div class="flex flex-col gap-4">
+            <p class="m-0 text-sm text-muted">@L["ImportSkillDescription"]</p>
+
+            <div class="flex items-center gap-2">
+                <MudTextField T="string" @bind-Value="@Url" Label="@L["GitHubUrl"]" Placeholder="https://github.com/owner/repository/tree/main/skills" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                <MudButton Variant="Variant.Outlined" Disabled="@(Busy || string.IsNullOrWhiteSpace(Url))" OnClick="@FetchClick">@L["Fetch"]</MudButton>
+            </div>
+
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["ZipFile"]</label>
+                <InputFile OnChange="@OnZipSelected" accept=".zip" class="w-full"/>
+            </div>
+
+            <Loading IsLoading="@Busy"/>
+
+            @if (Packages != null)
+            {
+                @foreach (var package in Packages)
+                {
+                    <div class="oa-card p-4">
+                        <MudCheckBox T="bool" Value="@Selected.Contains(package)" ValueChanged="@(value => Toggle(package, value))" Disabled="@(package.Error != null)" Label="@package.Name" Color="Color.Primary" Dense="true"/>
+                        <p class="m-0 text-sm text-muted">@package.SourcePath</p>
+                        @if (package.Error != null)
+                        {
+                            <p class="m-0 oa-field-error">@package.Error</p>
+                        }
+                        else
+                        {
+                            <p class="m-0 text-sm">@package.Description</p>
+                            <details class="mt-2">
+                                <summary class="cursor-pointer text-sm font-medium">@AgentSkillContent.SkillFileName</summary>
+                                @if (package.ExtraFrontmatter != null)
+                                {
+                                    <pre class="overflow-auto whitespace-pre-wrap text-xs" style="max-height: 20vh">@package.ExtraFrontmatter</pre>
+                                }
+                                <pre class="overflow-auto whitespace-pre-wrap text-xs" style="max-height: 40vh">@package.Instructions</pre>
+                            </details>
+                            @foreach (var file in package.Files)
+                            {
+                                <details class="mt-1">
+                                    <summary class="cursor-pointer text-sm">@file.Path</summary>
+                                    <pre class="overflow-auto whitespace-pre-wrap text-xs" style="max-height: 40vh">@file.Content</pre>
+                                </details>
+                            }
+                        }
+                    </div>
+                }
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@(Busy || Selected.Count == 0)" OnClick="@ImportClick">@L["ImportSelected"]</MudButton>
+    </DialogActions>
+</MudDialog>

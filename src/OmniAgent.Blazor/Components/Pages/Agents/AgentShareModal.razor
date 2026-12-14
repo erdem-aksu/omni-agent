@@ -1,0 +1,31 @@
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <Loading IsLoading="@IsLoading"/>
+        <div class="flex flex-col gap-4">
+            <p class="m-0 text-sm text-muted">@L["ShareAgentHelp"]</p>
+            @if (BlockingPlugins.Count > 0)
+            {
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">@L["ShareAgentBlockedByPlugins", string.Join(", ", BlockingPlugins)]</MudAlert>
+            }
+            @if (!IsLoading && Roles.Count == 0)
+            {
+                <EmptyState Card="false" Icon="group" Title="@L["RolesEmptyTitle"]" Description="@L["NoRolesToShareWith"]"/>
+            }
+            else
+            {
+                <div class="flex flex-col">
+                    @foreach (var role in Roles)
+                    {
+                        <MudCheckBox T="bool" @bind-Value="@role.IsShared" Color="Color.Primary" Label="@role.Name"/>
+                    }
+                </div>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsLoading" OnClick="@SaveClick">@L["Save"]</MudButton>
+    </DialogActions>
+</MudDialog>

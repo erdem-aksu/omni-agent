@@ -1,0 +1,50 @@
+@inherits OmniAgentComponentBase
+
+@if (TotalItems > 0)
+{
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
+        <div class="flex items-center gap-2">
+            <span>@L["MudDataGridPager_RowsPerPage"]</span>
+            <div class="w-20">
+                <MudSelect T="int" Value="@PageSize" ValueChanged="@OnPageSizeChanged" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var option in PageSizeOptions)
+                    {
+                        <MudSelectItem T="int" Value="@option">@option</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+            <span class="tabular-nums">@($"{Page * PageSize + 1}-{Math.Min((Page + 1) * PageSize, TotalItems)} / {TotalItems}")</span>
+        </div>
+        @if (TotalItems > PageSize)
+        {
+            <MudPagination Count="@((TotalItems + PageSize - 1) / PageSize)" Selected="@(Page + 1)" SelectedChanged="@OnSelectedChanged" Size="Size.Small" Color="Color.Primary" BoundaryCount="1" MiddleCount="1"/>
+        }
+    </div>
+}
+
+@code {
+
+    [Parameter]
+    public int Page { get; set; }
+
+    [Parameter]
+    public EventCallback<int> PageChanged { get; set; }
+
+    [Parameter]
+    public int PageSize { get; set; }
+
+    [Parameter]
+    public EventCallback<int> PageSizeChanged { get; set; }
+
+    [Parameter, EditorRequired]
+    public int TotalItems { get; set; }
+
+    [Parameter]
+    public int[] PageSizeOptions { get; set; } = [10, 25, 50, 100];
+
+    private Task OnSelectedChanged(int selected) =>
+        selected - 1 == Page ? Task.CompletedTask : PageChanged.InvokeAsync(selected - 1);
+
+    private Task OnPageSizeChanged(int pageSize) => PageSizeChanged.InvokeAsync(pageSize);
+
+}

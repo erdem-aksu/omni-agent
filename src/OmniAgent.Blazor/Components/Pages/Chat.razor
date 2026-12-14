@@ -1,0 +1,394 @@
+@page "/chat"
+@page "/chat/{CurrentSessionId:guid}"
+@layout MainLayout
+@using OmniAgent.Agents
+@using OmniAgent.Blazor.Components.Layout
+@using OmniAgent.Chats
+@using OmniAgent.Extensions
+@inherits OmniAgentComponentBase
+@attribute [Authorize]
+
+<PageTitle>@L["Menu:Chat"]</PageTitle>
+
+<PageHeader Icon="chat" Title="@L["Menu:Chat"]" Subtitle="@L["ChatPageSubtitle"]">
+    @if (RateLimitInfo?.IsEnabled == true)
+    {
+        <span class="@($"oa-badge {GetRateLimitBadgeClass()}")">@GetRateLimitText()</span>
+    }
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Groups" Disabled="@(RunningChatableAgents.Count < 2)" OnClick="@(() => OpenMultiAgentDialogAsync())">@L["ChatNewMultiAgentChat"]</MudButton>
+    <MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+        <ActivatorContent Context="menuContext">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Chat" EndIcon="@Icons.Material.Filled.ArrowDropDown" OnClick="@(() => menuContext.ToggleAsync())">@L["NewChat"]</MudButton>
+        </ActivatorContent>
+        <ChildContent>
+            @foreach (var agent in RunningChatableAgents)
+            {
+                <MudMenuItem Icon="@Icons.Material.Filled.SmartToy" OnClick="@(() => CreateSessionAsync(agent))">@agent.Name</MudMenuItem>
+            }
+            @if (!RunningChatableAgents.Any())
+            {
+                <MudMenuItem Disabled="true">@L["ChatNoRunningAgents"]</MudMenuItem>
+            }
+        </ChildContent>
+    </MudMenu>
+</PageHeader>
+
+@if (IsLoading)
+{
+    <Loading IsLoading="true" Inline="true"/>
+}
+else if (!string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="oa-alert oa-alert-danger" role="alert">
+        @ErrorMessage
+    </div>
+}
+else
+{
+    <div class="chat-layout">
+        <aside class="chat-sidebar @(_isSidebarOpen ? "chat-sidebar-open" : "")">
+            <div class="chat-sidebar-search">
+                <MudTextField T="string" Value="@SearchText" ValueChanged="@OnChatSearchChanged" Placeholder="@L["Search"]" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"/>
+            </div>
+            <div class="chat-session-list">
+                @foreach (var group in SessionGroups)
+                {
+                    <div class="chat-session-group-title">@group.Key</div>
+                    @foreach (var session in group)
+                    {
+                        <div class="chat-session-item @(session.Id == ActiveSession?.Id ? "chat-session-item-active" : "")" @onclick="() => SelectSessionAsync(session)">
+                            <div class="chat-session-info">
+                                <span class="chat-session-title">
+                                    @GetSessionTitle(session)
+                                    @if (session.Mode == ChatSessionMode.Multi)
+                                    {
+                                        <span class="oa-badge oa-badge-info">@L["ChatMultiAgent"]</span>
+                                    }
+                                </span>
+                                <span class="chat-session-time">@FormatSessionTime(session)</span>
+                            </div>
+                            <MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                                <ActivatorContent Context="sessionMenuContext">
+                                    <span @onclick:stopPropagation="true">
+                                        <MudIconButton Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" OnClick="@(() => sessionMenuContext.ToggleAsync())"/>
+                                    </span>
+                                </ActivatorContent>
+                                <ChildContent>
+                                    <MudMenuItem Icon="@Icons.Material.Filled.Edit" OnClick="@(() => RenameSessionAsync(session))">@L["RenameChat"]</MudMenuItem>
+                                    <MudMenuItem Icon="@Icons.Material.Filled.Delete" OnClick="@(() => DeleteSessionAsync(session))">@L["Delete"]</MudMenuItem>
+                                </ChildContent>
+                            </MudMenu>
+                        </div>
+                    }
+                }
+                @if (!SessionGroups.Any())
+                {
+                    <div class="chat-session-empty">@L["ChatNoSessions"]</div>
+                }
+            </div>
+            <div class="chat-fleet-section">
+                <div class="chat-session-group-title">@L["ChatFleetAgents"]</div>
+                @foreach (var agent in ChatableAgents)
+                {
+                    <div class="chat-fleet-item" @onclick="() => OpenAgentFromFleetAsync(agent)">
+                        <span class="chat-fleet-dot" style="background-color: @GetFleetDotColor(agent)"></span>
+                        <span class="chat-fleet-text">
+                            <span class="chat-fleet-name">@agent.Name</span>
+                            <span class="chat-fleet-status">@GetFleetAgentText(agent)</span>
+                        </span>
+                    </div>
+                }
+                @if (!ChatableAgents.Any())
+                {
+                    <div class="chat-session-empty">@L["ChatNoRunningAgents"]</div>
+                }
+            </div>
+        </aside>
+
+        <section class="chat-main oa-card">
+            @if (ActiveSession == null)
+            {
+                <div class="chat-empty-state">
+                    <EmptyState Card="false" Icon="chat" Title="@L["ChatEmptyTitle"]" Description="@L["ChatSelectOrCreate"]"/>
+                </div>
+            }
+            else
+            {
+                <div class="chat-active-header">
+                    <MudIconButton Class="chat-sidebar-toggle" Icon="@Icons.Material.Filled.Menu" OnClick="@(() => _isSidebarOpen = !_isSidebarOpen)"/>
+                    <div class="chat-active-info">
+                        <span class="chat-active-agent">
+                            @ActiveSession.AgentName
+                            @if (ActiveSession.Mode == ChatSessionMode.Multi)
+                            {
+                                <span class="oa-badge oa-badge-info">@L["ChatMultiAgent"]</span>
+                            }
+                            @if (ActiveSession.SynthesizeWithCoordinator)
+                            {
+                                <span class="oa-badge oa-badge-light">@L["ChatSynthesisEnabled"]</span>
+                            }
+                        </span>
+                        <span class="chat-active-title">@GetSessionTitle(ActiveSession)</span>
+                    </div>
+                    @if (ActiveAgentStatus.HasValue)
+                    {
+                        <span class="@($"oa-badge {GetStatusBadgeClass(ActiveAgentStatus.Value)}")">@ActiveAgentStatus.Value.GetLocalizedName(L)</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(GetAgentActivityText(ActiveSession.AgentId)))
+                    {
+                        <span class="text-xs text-muted">@GetAgentActivityText(ActiveSession.AgentId)</span>
+                    }
+                </div>
+
+                <div class="chat-messages-container flex flex-col">
+                    @foreach (var message in ChatMessages)
+                    {
+                        @if (message.Role == ChatMessageRole.System)
+                        {
+                            <div class="chat-message-wrapper flex flex-row justify-center">
+                                <div class="chat-system-message">
+                                    <i class="material-icons" style="font-size: 14px">info</i>
+                                    <span style="white-space: pre-wrap">@message.Content</span>
+                                </div>
+                            </div>
+                        }
+                        else if (message.ContentType == ChatMessageContentType.ToolActivity)
+                        {
+                            <div class="chat-message-wrapper flex flex-row">
+                                <div class="chat-tool-row">
+                                    <div class="chat-tool-header">
+                                        @if (message.ToolStatus == "running")
+                                        {
+                                            <i class="material-icons animate-spin" style="font-size: 16px">sync</i>
+                                        }
+                                        else if (message.ToolStatus == "error")
+                                        {
+                                            <i class="material-icons" style="font-size: 16px; color: #ef4444">error</i>
+                                        }
+                                        else
+                                        {
+                                            <i class="material-icons" style="font-size: 16px; color: #22c55e">check_circle</i>
+                                        }
+                                        <span class="chat-tool-title">@message.ToolTitle</span>
+                                        @if (!string.IsNullOrEmpty(GetToolDurationText(message)))
+                                        {
+                                            <span class="text-muted">@GetToolDurationText(message)</span>
+                                        }
+                                        <span class="ml-auto text-muted">@message.Timestamp.ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture)</span>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(message.ToolDetail))
+                                    {
+                                        <div class="chat-tool-output">@message.ToolDetail</div>
+                                    }
+                                    @if (GetVisibleToolResultPreview(message) is { } toolResultPreview)
+                                    {
+                                        <div class="chat-tool-output">@toolResultPreview</div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                        <div class="chat-message-wrapper flex flex-row">
+                            <div class="flex flex-row items-start gap-2 @(message.IsFromUser ? "chat-message-user justify-end" : "chat-message-agent justify-start")">
+                                @if (!message.IsFromUser)
+                                {
+                                    <span class="chat-avatar flex items-center justify-center bg-primary/15 text-primary">
+                                        <i class="material-icons text-lg">smart_toy</i>
+                                    </span>
+                                }
+
+                                <div class="@(message.IsFromUser ? "chat-bubble-user" : $"chat-bubble-agent{(message.IsStreaming ? " streaming" : "")}")">
+                                    <div class="p-3">
+                                        @if (!message.IsFromUser && ActiveSession.Mode == ChatSessionMode.Multi && message.AgentId.HasValue)
+                                        {
+                                            <div class="chat-message-agent-name">@GetAgentName(message.AgentId)</div>
+                                        }
+                                        @if (message.ContentType == ChatMessageContentType.Image && !string.IsNullOrEmpty(message.Content))
+                                        {
+                                            <img src="@message.Content" class="chat-image" alt=""/>
+                                        }
+                                        else if (message.ContentType == ChatMessageContentType.File)
+                                        {
+                                            <a href="@message.Content" download="@(message.FileName ?? "file")" class="chat-file-link">
+                                                <i class="material-icons text-lg">insert_drive_file</i>
+                                                <span>@(string.IsNullOrWhiteSpace(message.FileName) ? "File" : message.FileName)</span>
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            <div class="chat-message-content">
+                                                @if (message.IsFromUser)
+                                                {
+                                                    <p>@message.Content</p>
+                                                }
+                                                else if (message.HtmlContent.HasValue)
+                                                {
+                                                    @message.HtmlContent
+                                                }
+                                            </div>
+                                            if (message.IsStreaming)
+                                            {
+                                                <span class="streaming-cursor">▋</span>
+                                            }
+                                        }
+                                        <div class="chat-message-footer flex flex-row items-center justify-end gap-1">
+                                            @if (message.ContentType == ChatMessageContentType.Text)
+                                            {
+                                                <button type="button" class="chat-msg-action" aria-label="@L["CopyMessage"]" @onclick="@(() => CopyMessageAsync(message))">
+                                                    <i class="material-icons">content_copy</i>
+                                                </button>
+                                            }
+                                            @if (message == LastUserMessage)
+                                            {
+                                                <button type="button" class="chat-msg-action" aria-label="@L["RetryMessage"]" disabled="@IsAgentTyping" @onclick="@(() => RetryMessageAsync(message))">
+                                                    <i class="material-icons">refresh</i>
+                                                </button>
+                                            }
+                                            @if (message.IsPending)
+                                            {
+                                                <span class="chat-msg-pending" role="img" aria-label="@L["ChatMessageQueuedTitle"]">
+                                                    <i class="material-icons">schedule</i>
+                                                </span>
+                                            }
+                                            <span class="chat-timestamp text-xs">
+                                                @message.Timestamp.ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture)
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                @if (message.IsFromUser)
+                                {
+                                    <span class="chat-avatar flex items-center justify-center bg-primary text-primary-on">
+                                        <i class="material-icons text-lg">person</i>
+                                    </span>
+                                }
+                            </div>
+                        </div>
+                        }
+                    }
+
+                    @if (IsAgentTyping)
+                    {
+                        <div class="chat-message-wrapper flex flex-row justify-start">
+                            <div class="chat-message-agent flex flex-row items-start gap-2">
+                                <span class="chat-avatar flex items-center justify-center bg-primary/15 text-primary">
+                                    <i class="material-icons text-lg">smart_toy</i>
+                                </span>
+                                <div class="chat-bubble-agent">
+                                    <div class="p-3">
+                                        <div class="typing-indicator">
+                                            <span></span>
+                                            <span></span>
+                                            <span></span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(ImageGenerationStatus))
+                    {
+                        <div class="chat-message-wrapper flex flex-row justify-start">
+                            <div class="chat-message-agent flex flex-row items-start gap-2">
+                                <span class="chat-avatar flex items-center justify-center bg-primary/15 text-primary">
+                                    <i class="material-icons text-lg">smart_toy</i>
+                                </span>
+                                <div class="chat-bubble-agent">
+                                    <div class="p-3">
+                                        <div class="flex flex-row items-center gap-2">
+                                            <i class="material-icons text-lg">image</i>
+                                            <span class="text-sm">
+                                                @ImageGenerationStatus
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                @if (ActiveAgentStatus != AgentStatus.Running)
+                {
+                    <div class="oa-alert oa-alert-info m-3 mb-0" role="alert">
+                        @L["ChatAgentNotRunning"]
+                    </div>
+                }
+
+                @foreach (var pendingAction in GetVisiblePendingActions())
+                {
+                    <div class="@($"chat-pending-card {(pendingAction.Status == ChatPendingActionStatus.Pending ? (ChatPendingActionTypes.IsDangerous(pendingAction.ActionType) ? "chat-pending-card-dangerous" : "chat-pending-card-pending") : string.Empty)}")" style="margin: 0.5rem 0.75rem 0">
+                        <div class="flex flex-row items-center gap-2">
+                            <i class="material-icons" style="font-size: 18px">@(pendingAction.Status == ChatPendingActionStatus.Pending ? "pending_actions" : pendingAction.Status == ChatPendingActionStatus.Executed ? "check_circle" : pendingAction.Status == ChatPendingActionStatus.Failed ? "error" : "cancel")</i>
+                            <span class="text-sm font-medium">@pendingAction.Title</span>
+                            <span class="@($"oa-badge {(pendingAction.Status == ChatPendingActionStatus.Pending ? "oa-badge-warning" : pendingAction.Status == ChatPendingActionStatus.Executed ? "oa-badge-success" : pendingAction.Status == ChatPendingActionStatus.Failed ? "oa-badge-danger" : "oa-badge-light")}")">@pendingAction.Status</span>
+                            <span class="ml-auto text-xs text-muted">@pendingAction.CreationTime.ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture)</span>
+                        </div>
+                        <div class="text-xs text-muted">
+                            @L["ChatPendingActionRequestedBy", pendingAction.RequestedByAgentName ?? string.Empty] • @pendingAction.ActionType
+                            @if (pendingAction.Status == ChatPendingActionStatus.Pending)
+                            {
+                                <span> • @GetPendingExpiryText(pendingAction)</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(FormatPendingParameters(pendingAction)))
+                        {
+                            <div class="text-xs text-muted" style="white-space: pre-wrap; word-break: break-all">@FormatPendingParameters(pendingAction)</div>
+                        }
+                        @if (pendingAction.Status == ChatPendingActionStatus.Executed && !string.IsNullOrWhiteSpace(pendingAction.ResultMessage))
+                        {
+                            <div class="text-xs">@pendingAction.ResultMessage</div>
+                        }
+                        @if (pendingAction.Status == ChatPendingActionStatus.Failed && !string.IsNullOrWhiteSpace(pendingAction.ErrorMessage))
+                        {
+                            <div class="text-xs" style="color: #ef4444">@pendingAction.ErrorMessage</div>
+                        }
+                        @if (pendingAction.Status == ChatPendingActionStatus.Pending)
+                        {
+                            <div class="flex flex-row items-center gap-2">
+                                <MudButton Variant="Variant.Filled" Color="@(ChatPendingActionTypes.IsDangerous(pendingAction.ActionType) ? Color.Error : Color.Primary)" Size="Size.Small" StartIcon="@Icons.Material.Filled.Check" Disabled="@_busyPendingActions.Contains(pendingAction.Id)" OnClick="@(() => ConfirmPendingActionAsync(pendingAction))">@L["ChatPendingActionConfirm"]</MudButton>
+                                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" StartIcon="@Icons.Material.Filled.Close" Disabled="@_busyPendingActions.Contains(pendingAction.Id)" OnClick="@(() => CancelPendingActionAsync(pendingAction))">@L["ChatPendingActionCancel"]</MudButton>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @if (_attachments.Any())
+                {
+                    <div class="chat-attachments-row">
+                        @foreach (var attachment in _attachments)
+                        {
+                            <span class="chat-attachment-chip">
+                                <i class="material-icons text-sm">@(attachment.ContentType == ChatMessageContentType.Image ? "image" : "insert_drive_file")</i>
+                                <span class="chat-attachment-name">@attachment.FileName</span>
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => RemoveAttachment(attachment))"/>
+                            </span>
+                        }
+                    </div>
+                }
+
+                <div class="chat-input-container flex flex-row items-center gap-2">
+                    <label for="chat-attachment-input" class="mud-icon-button mud-icon-button-color-default chat-attach-button" title="@L["ChatAttachFile"]">
+                        <i class="material-icons mud-icon-root">attach_file</i>
+                    </label>
+                    <InputFile id="chat-attachment-input" class="hidden" OnChange="OnAttachmentSelected"/>
+
+                    <textarea @bind="@CurrentMessage" @bind:event="oninput" @onkeydown="@(OnChatKey)" placeholder="@L["TypeYourMessage"]" class="oa-input chat-input flex-1" readonly="@IsAgentTyping"></textarea>
+
+                    @if (IsAgentTyping || CurrentStreamingMessage != null)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Stop" Color="Color.Error" OnClick="@(() => StopGenerationAsync())" Class="chat-send-button"/>
+                    }
+                    else
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Send" Color="Color.Primary" Disabled="@((string.IsNullOrWhiteSpace(CurrentMessage) && !_attachments.Any()) || IsRateLimited)" OnClick="@(() => SendChatMessage())" Class="chat-send-button"/>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+}

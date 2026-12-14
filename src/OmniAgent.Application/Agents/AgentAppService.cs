@@ -1,0 +1,998 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using OmniAgent.Agents.Jobs;
+using OmniAgent.Agents.Plugins;
+using OmniAgent.Agents.Providers;
+using OmniAgent.BackgroundJobs;
+using OmniAgent.Data;
+using OmniAgent.Extensions;
+using OmniAgent.Permissions;
+using OmniAgent.Nodes;
+using OmniAgent.Settings;
+using Volo.Abp;
+using Volo.Abp.Auditing;
+using Volo.Abp.Caching;
+using Volo.Abp.Data;
+using Volo.Abp.Domain.Entities;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Security.Encryption;
+using Volo.Abp.Users;
+
+namespace OmniAgent.Agents;
+
+public class AgentAppService : OmniAgentAppService, IAgentAppService
+{
+    private readonly IRepository<Agent, Guid> _agentRepository;
+    private readonly IRepository<Node, Guid> _nodeRepository;
+    private readonly IStringEncryptionService _stringEncryptionService;
+    private readonly IHangfireJobManager _hangfireJobManager;
+    private readonly AgentPluginManager _agentPluginManager;
+    private readonly IDistributedCache<string> _authCache;
+    private readonly AgentModelProviderValidator _agentModelProviderValidator;
+    private readonly LocalAgentLauncher _localAgentLauncher;
+    private readonly AgentHostAccessChecker _agentHostAccessChecker;
+    private readonly AgentShareAccessChecker _agentShareAccessChecker;
+    private readonly IRepository<AgentSkill, Guid> _agentSkillRepository;
+    private readonly IRepository<AgentSkillAttachment, Guid> _agentSkillAttachmentRepository;
+
+    private static readonly HashSet<string> RestrictedSharedProperties =
+    [
+        nameof(AgentListDto.UserEmail),
+        nameof(AgentListDto.ServerName),
+        nameof(AgentListDto.ModelConfigType),
+        nameof(AgentListDto.ModelConfigModel),
+        nameof(AgentListDto.PluginsCount),
+        nameof(AgentListDto.McpServersCount)
+    ];
+
+    public AgentAppService(
+        IRepository<Agent, Guid> agentRepository,
+        IRepository<Node, Guid> nodeRepository,
+        IStringEncryptionService stringEncryptionService,
+        IHangfireJobManager hangfireJobManager,
+        AgentPluginManager agentPluginManager,
+        IDistributedCache<string> authCache,
+        AgentModelProviderValidator agentModelProviderValidator,
+        LocalAgentLauncher localAgentLauncher,
+        AgentHostAccessChecker agentHostAccessChecker,
+        AgentShareAccessChecker agentShareAccessChecker,
+        IRepository<AgentSkill, Guid> agentSkillRepository,
+        IRepository<AgentSkillAttachment, Guid> agentSkillAttachmentRepository)
+    {
+        _agentSkillRepository = agentSkillRepository;
+        _agentSkillAttachmentRepository = agentSkillAttachmentRepository;
+        _agentShareAccessChecker = agentShareAccessChecker;
+        _agentRepository = agentRepository;
+        _nodeRepository = nodeRepository;
+        _stringEncryptionService = stringEncryptionService;
+        _hangfireJobManager = hangfireJobManager;
+        _agentPluginManager = agentPluginManager;
+        _authCache = authCache;
+        _agentModelProviderValidator = agentModelProviderValidator;
+        _localAgentLauncher = localAgentLauncher;
+        _agentHostAccessChecker = agentHostAccessChecker;
+    }
+
+    [Authorize]
+    public async Task<GridPagedResultDto<AgentListDto>> GetGridPagedListAsync(AgentGridPagedResultRequestDto input)
+    {
+        var includeAllUsers = input.IncludeAllUsers && await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
+        var userId = CurrentUser.GetId();
+
+        // Filtering or sorting on a hidden property would reveal its value, so shared agents are left out then.
+        var sharedAgentIds = !includeAllUsers && input.IncludeShared && !UsesRestrictedSharedProperty(input)
+            ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId)
+            : [];
+
+        var result = await _agentRepository.ToPagedResultAsync<Agent, AgentListDto>(
+            input,
+            AppObjectMapper,
+            query: q => includeAllUsers ? q : q.Where(x => x.UserId == userId || sharedAgentIds.Contains(x.Id))
+        );
+
+        await FillActiveCountsAsync(result.Data);
+
+        if (sharedAgentIds.Count > 0)
+        {
+            await RedactSharedAgentsAsync(result.Data, sharedAgentIds, userId);
+        }
+
+        return result;
+    }
+
+    private static bool UsesRestrictedSharedProperty(GridPagedResultRequestDto input) =>
+        (input.Filters?.Any(x => IsRestrictedSharedProperty(x.Property)) ?? false)
+        || (input.Sorts?.Any(x => IsRestrictedSharedProperty(x.Property)) ?? false);
+
+    private static bool IsRestrictedSharedProperty(string property) =>
+        RestrictedSharedProperties.Contains(property.Split('.')[0].Trim());
+
+    private async Task RedactSharedAgentsAsync(List<AgentListDto> agents, List<Guid> sharedAgentIds, Guid userId)
+    {
+        var sharedIds = (await _agentRepository.GetListAsync(x => sharedAgentIds.Contains(x.Id) && x.UserId != userId))
+            .Select(x => x.Id)
+            .ToHashSet();
+
+        foreach (var agent in agents.Where(x => sharedIds.Contains(x.Id)))
+        {
+            agent.IsShared = true;
+            agent.UserEmail = null!;
+            agent.ServerName = null!;
+            agent.ModelConfigType = null;
+            agent.ModelConfigModel = null;
+            agent.PluginsCount = 0;
+            agent.McpServersCount = 0;
+        }
+    }
+
+    private async Task FillActiveCountsAsync(List<AgentListDto> agents)
+    {
+        if (agents.Count == 0)
+        {
+            return;
+        }
+
+        var agentIds = agents.Select(x => x.Id).ToList();
+        var queryable = await _agentRepository.GetQueryableAsync();
+
+        var counts = await _agentRepository.AsyncExecuter.ToListAsync(
+            queryable
+                .Where(x => agentIds.Contains(x.Id))
+                .Select(x => new
+                {
+                    x.Id,
+                    Plugins = x.Plugins.Count(p => p.IsEnabled),
+                    McpServers = x.McpServers.Count(m => m.IsActive),
+                }));
+
+        foreach (var agent in agents)
+        {
+            var count = counts.FirstOrDefault(c => c.Id == agent.Id);
+            if (count != null)
+            {
+                agent.PluginsCount = count.Plugins;
+                agent.McpServersCount = count.McpServers;
+            }
+        }
+    }
+
+    [Authorize(OmniAgentPermissions.Agents.Default)]
+    public async Task<GridPagedResultDto<NameValueDto<Guid>>> GetSelectListAsync(GridPagedResultRequestDto input)
+    {
+        return await _agentRepository.ToPagedResultAsync<Agent, NameValueDto<Guid>>(input, AppObjectMapper);
+    }
+
+    [Authorize]
+    public async Task<AgentDto> GetAsync(Guid id)
+    {
+        var canViewAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
+        var userId = CurrentUser.GetId();
+
+        var dto = ObjectMapper.Map<Agent, AgentDto>(
+            await _agentRepository.GetAsync(
+                x => x.Id == id && (canViewAll || x.UserId == userId),
+                q => q.Include(x => x.ModelConfig)
+                    .Include(x => x.McpServers)
+                    .Include(x => x.Plugins)
+                    .Include(x => x.Automations)
+            )
+        );
+
+        await _agentModelProviderValidator.EnrichSnapshotAsync(dto.ModelConfig);
+
+        return dto;
+    }
+
+    [Authorize]
+    public async Task<AgentDto> UpsertAsync(AgentUpsertDto input)
+    {
+        await _agentModelProviderValidator.ValidateAsync(
+            input.ModelConfig.Type,
+            input.ModelConfig.ImageType,
+            input.ModelConfig.VideoType,
+            input.ModelConfig.AudioType,
+            input.ModelConfig.EmbeddingType
+        );
+        await _agentModelProviderValidator.ValidateExtraFieldsAsync(input.ModelConfig);
+
+        var canManageAgents = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
+        var userId = CurrentUser.GetId();
+
+        if (!canManageAgents && !CurrentUser.EmailVerified)
+        {
+            throw new UserFriendlyException(L["PleaseVerifyYourEmailForCreatingAgent"]);
+        }
+
+        var entity = input.Id.HasValue
+            ? await _agentRepository.GetAsync(
+                x => x.Id == input.Id && (canManageAgents || x.UserId == userId),
+                q => q.Include(x => x.ModelConfig)
+                    .Include(x => x.McpServers)
+                    .Include(x => x.Plugins)
+                    .Include(x => x.Automations)
+                    .Include(x => x.SkillAttachments)
+            )
+            : new Agent();
+
+        entity.SetConcurrencyStampIfNotNull(input.ConcurrencyStamp);
+
+        var oldStatus = entity.Status;
+        var oldNodeId = entity.NodeId;
+        var oldUserId = entity.UserId;
+        var oldRequiredTags = entity.RequiredTags;
+        var oldVersion = entity.Version;
+        var oldMemoryLimit = entity.ResourceLimits.MemoryLimit;
+        var oldCpuQuota = entity.ResourceLimits.CpuQuota;
+        var oldCpuShares = entity.ResourceLimits.CpuShares;
+        var oldBlkioWeight = entity.ResourceLimits.BlkioWeight;
+
+        var canUseHostAccess = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.AgentHostAccess);
+
+        if (!canUseHostAccess)
+        {
+            _agentHostAccessChecker.EnsureMcpServersAllowed(input.McpServers, entity.McpServers);
+        }
+        else if (canManageAgents && _agentHostAccessChecker.IntroducesHostAccess(input, entity))
+        {
+            var ownerId = input.UserId != Guid.Empty
+                ? input.UserId
+                : input.Id.HasValue
+                    ? entity.UserId
+                    : userId;
+
+            if (ownerId != userId && !await _agentHostAccessChecker.IsGrantedForUserAsync(ownerId))
+            {
+                throw new UserFriendlyException(L["AgentOwnerHostAccessRequired"]);
+            }
+        }
+
+        ObjectMapper.Map(input, entity);
+
+        MergeAgentCollections(input, entity);
+
+        entity.RequiredTags = NodeTags.Normalize(input.RequiredTags);
+
+        if (!NodeTags.AreValid(entity.RequiredTags))
+        {
+            throw new UserFriendlyException(L["NodeTagsInvalid"]);
+        }
+
+        if (!canManageAgents)
+        {
+            entity.RequiredTags = oldRequiredTags;
+            entity.NodeId = oldNodeId;
+            entity.UserId = oldUserId;
+            entity.Version = oldVersion;
+            entity.Status = oldStatus;
+
+            entity.ResourceLimits.MemoryLimit = oldMemoryLimit;
+            entity.ResourceLimits.CpuQuota = oldCpuQuota;
+            entity.ResourceLimits.CpuShares = oldCpuShares;
+            entity.ResourceLimits.BlkioWeight = oldBlkioWeight;
+        }
+
+        entity.ModelConfig.ApiKey = !input.ModelConfig.ApiKey.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.ApiKey) : entity.ModelConfig.ApiKey;
+        entity.ModelConfig.ApiSecret = !input.ModelConfig.ApiSecret.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.ApiSecret) : entity.ModelConfig.ApiSecret;
+        entity.ModelConfig.ImageApiKey = !input.ModelConfig.ImageApiKey.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.ImageApiKey) : entity.ModelConfig.ImageApiKey;
+        entity.ModelConfig.ImageApiSecret = !input.ModelConfig.ImageApiSecret.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.ImageApiSecret) : entity.ModelConfig.ImageApiSecret;
+        entity.ModelConfig.VideoApiKey = !input.ModelConfig.VideoApiKey.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.VideoApiKey) : entity.ModelConfig.VideoApiKey;
+        entity.ModelConfig.VideoApiSecret = !input.ModelConfig.VideoApiSecret.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.VideoApiSecret) : entity.ModelConfig.VideoApiSecret;
+        entity.ModelConfig.AudioApiKey = !input.ModelConfig.AudioApiKey.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.AudioApiKey) : entity.ModelConfig.AudioApiKey;
+        entity.ModelConfig.AudioApiSecret = !input.ModelConfig.AudioApiSecret.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.AudioApiSecret) : entity.ModelConfig.AudioApiSecret;
+        entity.ModelConfig.EmbeddingApiKey = !input.ModelConfig.EmbeddingApiKey.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.EmbeddingApiKey) : entity.ModelConfig.EmbeddingApiKey;
+        entity.ModelConfig.EmbeddingApiSecret = !input.ModelConfig.EmbeddingApiSecret.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.EmbeddingApiSecret) : entity.ModelConfig.EmbeddingApiSecret;
+
+        var canApprove = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Approve);
+
+        foreach (var pluginInput in input.Plugins)
+        {
+            var pluginDefinition = _agentPluginManager.GetPluginDefinition(pluginInput.PluginName);
+            if (pluginDefinition == null)
+            {
+                continue;
+            }
+
+            var pluginEntity = entity.Plugins.FirstOrDefault(p => p.PluginName == pluginInput.PluginName);
+
+            if (!canUseHostAccess && _agentHostAccessChecker.ApplyRestrictedPlugin(pluginDefinition, pluginInput, pluginEntity))
+            {
+                continue;
+            }
+
+            if (!canApprove && DisablesApproval(pluginDefinition, pluginInput, pluginEntity))
+            {
+                throw new UserFriendlyException(L["AgentDisableApprovalRequiresPermission"]);
+            }
+
+            if (pluginDefinition.Name == "Telegram"
+                && TelegramApprovalBotManager.IsSameBot(
+                    pluginInput.Configuration.GetValueOrDefaultAs<string>("BotToken"),
+                    await LazyServiceProvider.LazyGetRequiredService<TelegramApprovalBotManager>().GetTokenAsync()
+                ))
+            {
+                throw new UserFriendlyException(L["TelegramApprovalBotTokenInUse"]);
+            }
+
+            if (pluginEntity == null)
+            {
+                pluginEntity = new AgentPlugin(GuidGenerator.Create())
+                {
+                    AgentId = entity.Id,
+                    PluginName = pluginInput.PluginName
+                };
+                entity.Plugins.Add(pluginEntity);
+            }
+
+            foreach (var uiAction in pluginDefinition.UiActionDefinitions)
+            {
+                if (uiAction is { Type: PluginUiActionType.OnSave, ActionFactory: not null })
+                {
+                    var pluginInstance = (IAgentKernelPlugin) LazyServiceProvider.LazyGetRequiredService(pluginDefinition.PluginType);
+
+                    await pluginInstance.InitializeAsync(
+                        new AgentKernelPluginContext
+                        {
+                            Configuration = pluginInput.Configuration,
+                            Definition = pluginDefinition
+                        }
+                    );
+
+                    await uiAction.ActionFactory(pluginInstance);
+                }
+            }
+
+            pluginEntity.IsEnabled = pluginInput.IsEnabled;
+            pluginEntity.Configuration = _agentPluginManager.MapConfiguration(
+                pluginInput.Configuration,
+                pluginEntity.Configuration,
+                pluginDefinition.FieldDefinitions,
+                encrypt: true,
+                includeHidden: true
+            );
+        }
+
+        var pluginsToRemove = entity.Plugins
+            .Where(p => input.Plugins.All(ip => ip.PluginName != p.PluginName))
+            .ToList();
+
+        foreach (var pluginToRemove in pluginsToRemove)
+        {
+            entity.Plugins.Remove(pluginToRemove);
+        }
+
+        EnsureDefaultChatAutomation(entity);
+
+        foreach (var mcpServer in entity.McpServers)
+        {
+            var mcpInput = input.McpServers.FirstOrDefault(m => m.Id == mcpServer.Id || (m.Id == null && m.Endpoint == mcpServer.Endpoint));
+            if (mcpInput is not { OAuthStateKey: not null })
+            {
+                continue;
+            }
+
+            await CompleteMcpOAuthExchangeAsync(mcpServer, entity.Id, mcpInput.OAuthStateKey.Value);
+        }
+
+        if (input.Id.HasValue)
+        {
+            if (canManageAgents)
+            {
+                if (entity.UserId == Guid.Empty)
+                {
+                    entity.UserId = oldUserId;
+                }
+
+                if (entity.NodeId == Guid.Empty)
+                {
+                    entity.NodeId = oldNodeId;
+                }
+            }
+
+            if (oldStatus == AgentStatus.Draft)
+            {
+                entity.Status = AgentStatus.Creating;
+            }
+
+            if (entity.Status == AgentStatus.Running && oldStatus != AgentStatus.Restarting)
+            {
+                entity.Status = AgentStatus.Restarting;
+            }
+
+            if (canManageAgents && entity.NodeId != oldNodeId)
+            {
+                var candidates = await GetNodeCandidatesAsync();
+                var chosen = candidates.FirstOrDefault(x => x.Node.Id == entity.NodeId)
+                             ?? throw new UserFriendlyException(L["NoAvailableNode"]);
+
+                if (entity.ContainerId != null && chosen.Node.Kind != NodeKind.Docker)
+                {
+                    throw new UserFriendlyException(L["NodeKindMismatch"]);
+                }
+
+                CheckPlacement(chosen, GetRequiredPlugins(input), entity.RequiredTags);
+            }
+            else if (!entity.RequiredTags.ToHashSet().SetEquals(oldRequiredTags))
+            {
+                var node = await _nodeRepository.GetAsync(entity.NodeId);
+                CheckTags(node, entity.RequiredTags);
+            }
+
+            if (entity.UserId != oldUserId)
+            {
+                entity.SkillAttachments.Clear();
+                entity.AllowSkillProposals = false;
+            }
+
+            await ApplySkillsAsync(entity, input.SkillIds, userId);
+            ApplySkillProposalSetting(entity, input.AllowSkillProposals, userId);
+            await _agentRepository.UpdateAsync(entity);
+        }
+        else
+        {
+            var requiredPlugins = GetRequiredPlugins(input);
+            var candidates = await GetNodeCandidatesAsync();
+
+            Node selectedNode;
+
+            if (canManageAgents && input.NodeId != Guid.Empty)
+            {
+                var chosen = candidates.FirstOrDefault(x => x.Node.Id == input.NodeId)
+                             ?? throw new UserFriendlyException(L["NoAvailableNode"]);
+
+                CheckPlacement(chosen, requiredPlugins, entity.RequiredTags);
+
+                selectedNode = chosen.Node;
+            }
+            else
+            {
+                var preferredKind = _localAgentLauncher.IsEnabled
+                    ? NodeKind.LocalWorker
+                    : NodeKind.Docker;
+
+                // Enrolled nodes need their workers started by hand, so they are only the fallback.
+                selectedNode = candidates
+                                   .Where(
+                                       x => NodePlacement.IsAvailable(x.Node)
+                                            && NodePlacement.HasCapacity(x.Node, x.AgentCount)
+                                            && NodePlacement.GetMissingTags(x.Node, entity.RequiredTags).Count == 0
+                                            && NodePlacement.GetMissingPlugins(x.Node, requiredPlugins).Count == 0
+                                   )
+                                   .OrderBy(x => x.Node.IsEnrolled)
+                                   .ThenByDescending(x => x.Node.Kind == preferredKind)
+                                   .ThenBy(x => x.AgentCount)
+                                   .Select(x => x.Node)
+                                   .FirstOrDefault()
+                               ?? throw new UserFriendlyException(L["NoAvailableNode"]);
+            }
+
+            entity.NodeId = selectedNode.Id;
+            entity.UserId = canManageAgents && input.UserId != Guid.Empty ? input.UserId : userId;
+            entity.Status = selectedNode.Kind == NodeKind.LocalWorker
+                ? AgentStatus.Running
+                : AgentStatus.Creating;
+            entity.Version = await SettingProvider.GetOrNullAsync(OmniAgentSettings.Agent.LatestVersion) ?? "latest";
+
+            await ApplySkillsAsync(entity, input.SkillIds, userId);
+            ApplySkillProposalSetting(entity, input.AllowSkillProposals, userId);
+            await _agentRepository.InsertAsync(entity);
+        }
+
+        await CurrentUnitOfWork!.SaveChangesAsync();
+
+        if (entity.Status == AgentStatus.Creating)
+        {
+            var node = await _nodeRepository.GetAsync(entity.NodeId);
+
+            if (node.Kind == NodeKind.LocalWorker)
+            {
+                entity.Status = AgentStatus.Running;
+                await _agentRepository.UpdateAsync(entity);
+                await CurrentUnitOfWork!.SaveChangesAsync();
+            }
+        }
+
+        switch (entity.Status)
+        {
+            case AgentStatus.Restarting:
+                await _hangfireJobManager.EnqueueAsync<IAgentUpdateJob>(
+                    new AgentUpdateJobArgs(entity.Id)
+                    {
+                        NewStatus = AgentStatus.Restarting
+                    }
+                );
+                break;
+            case AgentStatus.Creating:
+                await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(entity.Id));
+                break;
+        }
+
+        var resultDto = ObjectMapper.Map<Agent, AgentDto>(entity);
+
+        await _agentModelProviderValidator.EnrichSnapshotAsync(resultDto.ModelConfig);
+
+        return resultDto;
+    }
+
+    private static void ApplySkillProposalSetting(Agent entity, bool? allow, Guid userId)
+    {
+        // Ignored rather than rejected for others, as the setting is sent with every agent save.
+        if (allow.HasValue && entity.UserId == userId)
+        {
+            entity.AllowSkillProposals = allow.Value;
+        }
+    }
+
+    private async Task ApplySkillsAsync(Agent entity, List<Guid>? skillIds, Guid userId)
+    {
+        if (skillIds == null)
+        {
+            return;
+        }
+
+        var ids = skillIds.ToHashSet();
+
+        // Only the owner may choose skills, and only their own; administrators cannot do it for them.
+        if (entity.UserId != userId
+            || await _agentSkillRepository.CountAsync(x => ids.Contains(x.Id) && x.UserId == userId) != ids.Count)
+        {
+            throw new EntityNotFoundException(typeof(AgentSkill));
+        }
+
+        var removed = entity.SkillAttachments.Where(x => !ids.Contains(x.SkillId)).ToList();
+
+        foreach (var attachment in removed)
+        {
+            entity.SkillAttachments.Remove(attachment);
+        }
+
+        ids.ExceptWith(entity.SkillAttachments.Select(x => x.SkillId));
+
+        foreach (var skillId in ids)
+        {
+            entity.SkillAttachments.Add(
+                new AgentSkillAttachment()
+                {
+                    AgentId = entity.Id,
+                    SkillId = skillId
+                }
+            );
+        }
+    }
+
+    private sealed record NodeCandidate(Node Node, int AgentCount);
+
+    private void CheckPlacement(NodeCandidate candidate, List<string> requiredPlugins, List<string> requiredTags)
+    {
+        var node = candidate.Node;
+
+        if (node.IsDisabled)
+        {
+            throw new UserFriendlyException(L["NodeDisabledError", node.Name]);
+        }
+
+        if (node.OfflineSinceUtc != null)
+        {
+            throw new UserFriendlyException(L["NodeOfflineError", node.Name]);
+        }
+
+        if (!NodePlacement.HasCapacity(node, candidate.AgentCount))
+        {
+            throw new UserFriendlyException(L["NodeCapacityReached", node.Name]);
+        }
+
+        CheckTags(node, requiredTags);
+
+        var missingPlugins = NodePlacement.GetMissingPlugins(node, requiredPlugins);
+
+        if (missingPlugins.Count > 0)
+        {
+            throw new UserFriendlyException(L["NodeMissingCapabilities", node.Name, string.Join(", ", missingPlugins)]);
+        }
+    }
+
+    private void CheckTags(Node node, List<string> requiredTags)
+    {
+        var missingTags = NodePlacement.GetMissingTags(node, requiredTags);
+
+        if (missingTags.Count > 0)
+        {
+            throw new UserFriendlyException(L["NodeMissingTags", node.Name, string.Join(", ", missingTags)]);
+        }
+    }
+
+    private static bool DisablesApproval(AgentPluginDefinition definition, AgentPluginUpsertDto input, AgentPlugin? existing) =>
+        input.IsEnabled &&
+        definition.FieldDefinitions.Any(x => x.Name == "RequireApproval") &&
+        !LocalAccessGuard.IsApprovalRequired(input.Configuration) &&
+        (existing is not { IsEnabled: true } || LocalAccessGuard.IsApprovalRequired(existing.Configuration));
+
+    private static List<string> GetRequiredPlugins(AgentUpsertDto input) =>
+        input.Plugins
+            .Where(x => x.IsEnabled)
+            .Select(x => x.PluginName.ToLowerInvariant())
+            .Distinct()
+            .ToList();
+
+    private async Task<List<NodeCandidate>> GetNodeCandidatesAsync()
+    {
+        var nodes = await AsyncExecuter.ToListAsync(
+            (await _nodeRepository.GetQueryableAsync()).Include(x => x.Agents).AsNoTracking()
+        );
+
+        return nodes
+            .Select(node => new NodeCandidate(node, node.Agents.Count(a => a.Status != AgentStatus.Suspended)))
+            .ToList();
+    }
+
+    private void MergeAgentCollections(AgentUpsertDto input, Agent entity)
+    {
+        CollectionMerger.MergeByKey(
+            entity.McpServers,
+            input.McpServers,
+            x => x.Id ?? Guid.Empty,
+            x => x.Id,
+            (source, destination) => ObjectMapper.Map(source, destination),
+            source => ObjectMapper.Map<AgentMcpServerUpsertDto, AgentMcpServer>(source)
+        );
+        CollectionMerger.MergeByKey(
+            entity.Automations,
+            input.Automations,
+            x => x.Id ?? Guid.Empty,
+            x => x.Id,
+            (source, destination) => AutomationMerger.MapToExisting(ObjectMapper, source, destination),
+            source => AutomationMerger.Create(ObjectMapper, source)
+        );
+    }
+
+    private void EnsureDefaultChatAutomation(Agent entity)
+    {
+        var webChatEnabled = entity.Plugins.Any(
+            x => x.IsEnabled && string.Equals(x.PluginName, "WebChat", StringComparison.OrdinalIgnoreCase)
+        );
+
+        if (!webChatEnabled)
+        {
+            return;
+        }
+
+        var hasChatAutomation = entity.Automations.Any(
+            x => x.Type == AutomationType.EventTriggered &&
+                 string.Equals(x.TriggerEventName, "ChatMessageReceived", StringComparison.OrdinalIgnoreCase)
+        );
+
+        if (hasChatAutomation)
+        {
+            return;
+        }
+
+        entity.Automations.Add(
+            new Automation(GuidGenerator.Create())
+            {
+                AgentId = entity.Id,
+                Name = L["DefaultChatAutomationName"],
+                Description = L["DefaultChatAutomationDescription"],
+                Type = AutomationType.EventTriggered,
+                TriggerEventName = "ChatMessageReceived",
+                IsActive = true,
+                IsSystem = true,
+                Status = AutomationStatus.Pending,
+                StepMode = StepExecutionMode.Sequential,
+                Steps =
+                [
+                    new AutomationStep
+                    {
+                        Order = 1,
+                        Name = L["DefaultChatAutomationName"],
+                        Description = "Reply to the user's chat message in plain text. The incoming message text is available in the event data as MessageText.",
+                        ExecutionType = AutomationStepExecutionType.AIAssisted
+                    }
+                ]
+            }
+        );
+    }
+
+    [Authorize]
+    public async Task DeleteAsync(Guid id)
+    {
+        var canDeleteAny = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Delete);
+        var userId = CurrentUser.GetId();
+
+        var entity = canDeleteAny
+            ? await _agentRepository.GetAsync(id)
+            : await _agentRepository.GetAsync(x => x.Id == id && x.UserId == userId);
+
+        await _agentRepository.DeleteAsync(entity);
+
+        await CurrentUnitOfWork!.SaveChangesAsync();
+
+        await _hangfireJobManager.EnqueueAsync<IAgentDeleteJob>(new AgentDeleteJobArgs(id));
+    }
+
+    [Authorize(OmniAgentPermissions.Agents.Upsert)]
+    public async Task UpgradeAllAgentVersionsAsync()
+    {
+        var latestVersion = await SettingProvider.GetOrNullAsync(OmniAgentSettings.Agent.LatestVersion);
+
+        if (string.IsNullOrEmpty(latestVersion))
+        {
+            return;
+        }
+
+        using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
+
+        var entities = await _agentRepository.GetListAsync(
+            x => x.Status != AgentStatus.Suspended
+                 && x.Status != AgentStatus.Draft
+                 && x.Version != latestVersion
+        );
+
+        var shouldStarts = new Dictionary<Guid, bool>();
+        foreach (var entity in entities)
+        {
+            shouldStarts[entity.Id] = entity.Status != AgentStatus.Stopped;
+            entity.Version = latestVersion;
+            entity.Status = AgentStatus.Creating;
+
+            await _agentRepository.UpdateAsync(entity);
+        }
+
+        await CurrentUnitOfWork!.SaveChangesAsync();
+
+        foreach (var entity in entities)
+        {
+            await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(entity.Id, shouldStarts[entity.Id]));
+        }
+    }
+
+    [Authorize]
+    [RemoteService(AllowedNames = [OmniAgentRemoteServiceConsts.RemoteServiceName, OmniAgentRemoteServiceConsts.RemotePublicServiceName])]
+    public async Task UpgradeAgentVersionAsync(Guid id)
+    {
+        using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
+
+        var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
+        var userId = CurrentUser.GetId();
+
+        var entity = await _agentRepository.GetAsync(
+            x => x.Id == id
+                 && (hasPermission || x.UserId == userId)
+                 && x.Status != AgentStatus.Suspended && x.Status != AgentStatus.Draft
+        );
+
+        var latestVersion = await SettingProvider.GetOrNullAsync(OmniAgentSettings.Agent.LatestVersion);
+
+        if (string.IsNullOrEmpty(latestVersion) || entity.Version == latestVersion)
+        {
+            throw new UserFriendlyException(L["AgentAlreadyUpToDate"]);
+        }
+
+        var shouldStart = entity.Status != AgentStatus.Stopped;
+
+        entity.Version = latestVersion;
+        entity.Status = AgentStatus.Creating;
+
+        await _agentRepository.UpdateAsync(entity);
+
+        await CurrentUnitOfWork!.SaveChangesAsync();
+
+        await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(entity.Id, shouldStart));
+    }
+
+    [Authorize]
+    [RemoteService(AllowedNames = [OmniAgentRemoteServiceConsts.RemoteServiceName, OmniAgentRemoteServiceConsts.RemotePublicServiceName])]
+    public async Task StartAgentAsync(Guid id)
+    {
+        var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
+        var userId = CurrentUser.GetId();
+
+        var entity = await _agentRepository.GetAsync(
+            x => x.Id == id
+                 && (hasPermission || x.UserId == userId)
+                 && (x.Status == AgentStatus.Stopped || x.Status == AgentStatus.Error)
+        );
+
+        await _hangfireJobManager.EnqueueAsync<IAgentUpdateJob>(
+            new AgentUpdateJobArgs(entity.Id)
+            {
+                NewStatus = AgentStatus.Running
+            }
+        );
+    }
+
+    [Authorize]
+    [RemoteService(AllowedNames = [OmniAgentRemoteServiceConsts.RemoteServiceName, OmniAgentRemoteServiceConsts.RemotePublicServiceName])]
+    public async Task StopAgentAsync(Guid id)
+    {
+        var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
+        var userId = CurrentUser.GetId();
+
+        var entity = await _agentRepository.GetAsync(
+            x => x.Id == id
+                 && (hasPermission || x.UserId == userId)
+                 && x.Status == AgentStatus.Running
+        );
+
+        await _hangfireJobManager.EnqueueAsync<IAgentUpdateJob>(
+            new AgentUpdateJobArgs(entity.Id)
+            {
+                NewStatus = AgentStatus.Stopped
+            }
+        );
+    }
+
+    [Authorize(OmniAgentPermissions.AgentApp.Default)]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemoteClientServiceName)]
+    [DisableAuditing]
+    public async Task<AgentDto> GetForClientAsync(Guid id)
+    {
+        CheckCallerAgent(id);
+
+        var entity = await _agentRepository.GetAsync(
+            id,
+            q => q.Include(x => x.ModelConfig)
+                .Include(x => x.McpServers)
+                .Include(x => x.Plugins)
+                .Include(x => x.Automations)
+        );
+
+        var dto = ObjectMapper.Map<Agent, AgentDto>(entity);
+        dto.Skills = await AsyncExecuter.ToListAsync(
+            (await _agentSkillAttachmentRepository.GetQueryableAsync()).ToSkillDtos(entity.Id, entity.UserId)
+        );
+        dto.ModelConfig.ApiKey = _stringEncryptionService.Decrypt(entity.ModelConfig.ApiKey);
+        dto.ModelConfig.ApiSecret = _stringEncryptionService.Decrypt(entity.ModelConfig.ApiSecret);
+        dto.ModelConfig.ImageApiKey = _stringEncryptionService.Decrypt(entity.ModelConfig.ImageApiKey);
+        dto.ModelConfig.ImageApiSecret = _stringEncryptionService.Decrypt(entity.ModelConfig.ImageApiSecret);
+        dto.ModelConfig.VideoApiKey = _stringEncryptionService.Decrypt(entity.ModelConfig.VideoApiKey);
+        dto.ModelConfig.VideoApiSecret = _stringEncryptionService.Decrypt(entity.ModelConfig.VideoApiSecret);
+        dto.ModelConfig.AudioApiKey = _stringEncryptionService.Decrypt(entity.ModelConfig.AudioApiKey);
+        dto.ModelConfig.AudioApiSecret = _stringEncryptionService.Decrypt(entity.ModelConfig.AudioApiSecret);
+        dto.ModelConfig.EmbeddingApiKey = _stringEncryptionService.Decrypt(entity.ModelConfig.EmbeddingApiKey);
+        dto.ModelConfig.EmbeddingApiSecret = _stringEncryptionService.Decrypt(entity.ModelConfig.EmbeddingApiSecret);
+
+        foreach (var plugin in entity.Plugins)
+        {
+            var pluginDefinition = _agentPluginManager.GetPluginDefinition(plugin.PluginName);
+            if (pluginDefinition == null)
+            {
+                continue;
+            }
+
+            var pluginDto = dto.Plugins.First(p => p.PluginName == plugin.PluginName);
+            pluginDto.Configuration = _agentPluginManager.DecryptConfiguration(
+                plugin.Configuration,
+                pluginDefinition.FieldDefinitions
+            );
+        }
+
+        foreach (var mcpServer in entity.McpServers)
+        {
+            var mcpServerDto = dto.McpServers.First(s => s.Id == mcpServer.Id);
+
+            if (mcpServer.GetProperty<string>("OAuthAccessToken") is { } accessToken && !string.IsNullOrEmpty(accessToken))
+            {
+                mcpServerDto.SetProperty("OAuthAccessToken", _stringEncryptionService.Decrypt(accessToken));
+            }
+
+            if (mcpServer.GetProperty<string>("OAuthRefreshToken") is { } refreshToken && !string.IsNullOrEmpty(refreshToken))
+            {
+                mcpServerDto.SetProperty("OAuthRefreshToken", _stringEncryptionService.Decrypt(refreshToken));
+            }
+
+            if (mcpServer.GetProperty<string>("OAuthClientId") is { } clientId && !string.IsNullOrEmpty(clientId))
+            {
+                mcpServerDto.SetProperty("OAuthClientId", _stringEncryptionService.Decrypt(clientId));
+            }
+
+            if (mcpServer.GetProperty<DateTime>("OAuthExpiresAt") is var expiresAt)
+            {
+                mcpServerDto.SetProperty("OAuthExpiresAt", expiresAt);
+            }
+
+            if (mcpServer.GetProperty<string>("OAuthTokenEndpoint") is { } tokenEndpoint && !string.IsNullOrEmpty(tokenEndpoint))
+            {
+                mcpServerDto.SetProperty("OAuthTokenEndpoint", tokenEndpoint);
+            }
+        }
+
+        await _agentModelProviderValidator.EnrichSnapshotAsync(dto.ModelConfig);
+
+        if (!await _agentHostAccessChecker.IsGrantedForUserAsync(entity.UserId))
+        {
+            _agentHostAccessChecker.RemoveHostAccess(dto);
+        }
+
+        return dto;
+    }
+
+    [Authorize(OmniAgentPermissions.Agents.Upsert)]
+    public async Task<string> RegenerateClientTokenAsync(Guid id)
+    {
+        using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
+
+        var entity = await _agentRepository.GetAsync(x => x.Id == id, q => q.Include(x => x.Node));
+
+        if (entity.Node.Kind == NodeKind.Docker || _localAgentLauncher.Manages(entity.Node))
+        {
+            throw new UserFriendlyException(L["AgentClientTokenManagedAutomatically"]);
+        }
+
+        var token = AgentClientTokens.Issue(entity);
+
+        await _agentRepository.UpdateAsync(entity);
+        await CurrentUnitOfWork!.SaveChangesAsync();
+
+        return token;
+    }
+
+    private async Task CompleteMcpOAuthExchangeAsync(AgentMcpServer mcpServer, Guid agentId, Guid authId)
+    {
+        var tokensJson = await _authCache.GetAsync($"McpOAuth:{authId}:tokens");
+        if (string.IsNullOrEmpty(tokensJson))
+        {
+            return;
+        }
+
+        var tokenResponse = JsonConvert.DeserializeObject<JObject>(tokensJson);
+        if (tokenResponse == null || string.IsNullOrEmpty(tokenResponse.Value<string>("access_token")))
+        {
+            return;
+        }
+
+        var dataJson = await _authCache.GetAsync($"McpOAuth:{authId}");
+        if (string.IsNullOrEmpty(dataJson))
+        {
+            return;
+        }
+
+        var data = JsonConvert.DeserializeObject<JObject>(dataJson);
+        if (data == null)
+        {
+            return;
+        }
+
+        var storedAgentId = data.Value<string>("agentId") is { } agentIdStr && Guid.TryParse(agentIdStr, out var parsedAgentId)
+            ? parsedAgentId
+            : (Guid?) null;
+        var endpoint = data.Value<string>("endpoint");
+        var clientId = data.Value<string>("clientId");
+        var tokenEndpoint = data.Value<string>("tokenEndpoint");
+        if (string.IsNullOrEmpty(endpoint) || (agentId != Guid.Empty && agentId != storedAgentId))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(clientId))
+        {
+            mcpServer.SetProperty("OAuthClientId", _stringEncryptionService.Encrypt(clientId));
+        }
+
+        if (!string.IsNullOrEmpty(tokenEndpoint))
+        {
+            mcpServer.SetProperty("OAuthTokenEndpoint", tokenEndpoint);
+        }
+
+        if (tokenResponse.Value<string>("access_token") is { } accessToken && !string.IsNullOrEmpty(accessToken))
+        {
+            mcpServer.SetProperty("OAuthAccessToken", _stringEncryptionService.Encrypt(accessToken));
+        }
+
+        if (tokenResponse.Value<string>("refresh_token") is { } refreshToken && !string.IsNullOrEmpty(refreshToken))
+        {
+            mcpServer.SetProperty("OAuthRefreshToken", _stringEncryptionService.Encrypt(refreshToken));
+        }
+
+        if (tokenResponse.Value<long?>("expires_in") is { } expiresIn)
+        {
+            mcpServer.SetProperty("OAuthExpiresAt", DateTime.UtcNow.AddSeconds(expiresIn));
+        }
+
+        await _authCache.RemoveAsync($"McpOAuth:{authId}");
+        await _authCache.RemoveAsync($"McpOAuth:{authId}:tokens");
+    }
+}

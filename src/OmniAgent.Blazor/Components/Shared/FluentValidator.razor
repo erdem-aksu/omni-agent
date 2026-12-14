@@ -1,0 +1,36 @@
+@typeparam TItem
+@using Microsoft.Extensions.Localization
+@using OmniAgent.Localization
+@inject IStringLocalizer<OmniAgentResource> L
+
+@if (IsValid)
+{
+    return;
+}
+
+@if (!string.IsNullOrEmpty(Name))
+{
+    <div class="oa-field-error" @attributes="Attributes">
+        @Text
+    </div>
+}
+else if (ShowSummary && ValidatedFieldIdentifier == null && IsAlertVisible)
+{
+    <div class="oa-alert oa-alert-danger mb-3" role="alert">
+        <ul class="mb-0 flex-1 list-disc pl-4">
+            @foreach (var (_, message) in ValidationMessages)
+            {
+                <li>@message.Message</li>
+            }
+        </ul>
+        <button type="button" class="material-icons text-base leading-none" @onclick="CloseAlert" aria-label="@L["Close"]">close</button>
+    </div>
+}
+
+@code {
+
+    private void CloseAlert()
+    {
+        IsAlertVisible = false;
+    }
+}

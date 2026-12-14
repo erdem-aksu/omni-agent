@@ -1,0 +1,77 @@
+@page "/event-logs"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using OmniAgent.EventLogs
+@using OmniAgent.Permissions
+@inherits OmniAgentComponentBase
+@attribute [Authorize(OmniAgentPermissions.EventLogs)]
+
+<PageTitle>@L["EventLogs"]</PageTitle>
+
+<PageHeader Icon="history" Title="@L["EventLogs"]" Subtitle="@L["EventLogsPageSubtitle"]"/>
+
+<section class="oa-table">
+    <MudDataGrid @ref="Grid" T="EventLogDto" ServerData="ServerReload" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true" ShowColumnOptions="true" Class="row-pointer" ExpandSingleRow="true" RowClick="@OnRowClick">
+        <Columns>
+            <HierarchyColumn T="EventLogDto"/>
+            <PropertyColumn Property="@(x => x.Fields.Application)" Title="@L["Application"]"/>
+            <PropertyColumn Property="@(x => x.Fields.RequestId)" Title="@L["RequestId"]" Hidden="true"/>
+            <PropertyColumn Property="@(x => x.Fields.RequestPath)" Title="@L["RequestPath"]"/>
+            <PropertyColumn Property="@(x => x.Fields.UserId)" Title="@L["User"]">
+                <CellTemplate Context="ctx">
+                    @if (!ctx.Item.Fields.UserId.HasValue)
+                    {
+                        <p class="m-0 text-sm">@L["System"]</p>
+                    }
+                    else
+                    {
+                        <div class="flex flex-col gap-0">
+                            <p class="m-0 text-sm">@ctx.Item.Fields.UserId</p>
+                        </div>
+                    }
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.Fields.SourceContext)" Title="@L["SourceContext"]" Sortable="false" CellStyle="max-width:340px">
+                <CellTemplate Context="ctx">
+                    <span class="block text-sm">@((ctx.Item.Fields.SourceContext ?? string.Empty).Replace(".", ".\u200B"))</span>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.Message)" Title="@L["Message"]" Sortable="false" HeaderStyle="min-width:300px" CellStyle="max-width:420px;overflow-wrap:anywhere">
+                <CellTemplate Context="ctx">
+                    <OverflowText Text="@ctx.Item.Message" Title="@L["Message"]" Lines="2"/>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.Level)" Title="@L["EventLevel"]" Sortable="false"/>
+            <PropertyColumn Property="@(x => x.TimeStamp)" Title="@L["EventDate"]" Format="g" InitialSortDirection="SortDirection.Descending"/>
+        </Columns>
+        <ChildRowContent Context="ctx">
+            <div class="m-4 flex flex-col gap-4">
+                @if (!string.IsNullOrEmpty(ctx.Item.Message))
+                {
+                    <MudExpansionPanels Elevation="0" Outlined="true">
+                        <MudExpansionPanel Text="@L["Message"]">
+                            <pre class="mt-3 max-h-72 overflow-auto">@ctx.Item.Message</pre>
+                        </MudExpansionPanel>
+                    </MudExpansionPanels>
+                }
+                @if (!string.IsNullOrEmpty(ctx.Item.Exception))
+                {
+                    <MudExpansionPanels Elevation="0" Outlined="true">
+                        <MudExpansionPanel Text="@L["ErrorMessage"]">
+                            <pre class="mt-3 max-h-72 overflow-auto">@ctx.Item.Exception</pre>
+                        </MudExpansionPanel>
+                    </MudExpansionPanels>
+                }
+            </div>
+        </ChildRowContent>
+            <NoRecordsContent>
+                <EmptyState Card="false" Icon="history" Title="@L["EventLogsEmptyTitle"]" Description="@L["EventLogsEmptyText"]" Filtered="@(Grid?.FilterDefinitions.Count > 0)" OnClearFilters="@(() => Grid!.ClearFiltersAsync())"/>
+            </NoRecordsContent>
+            <LoadingContent>
+                <Loading IsLoading="true" Inline="true"/>
+            </LoadingContent>
+            <PagerContent>
+            <MudDataGridPager T="EventLogDto" PageSizeOptions="@([10, 25, 50, 100])"/>
+        </PagerContent>
+    </MudDataGrid>
+</section>

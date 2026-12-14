@@ -1,0 +1,87 @@
+@using Microsoft.AspNetCore.Http
+@using OmniAgent.Blazor.Services
+@using OmniAgent.Blazor.Theme
+@implements IDisposable
+@inject AppThemeService AppThemeService
+@inject PersistentComponentState PersistentComponentState
+@inject IJSRuntime JSRuntime
+
+<MudThemeProvider Theme="@OmniAgentMudTheme.Theme" IsDarkMode="@AppThemeService.IsDarkMode"/>
+<MudDialogProvider/>
+<MudSnackbarProvider/>
+<MudPopoverProvider/>
+
+@code {
+
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    private PersistingComponentStateSubscription persistingSubscription;
+
+    protected override void OnInitialized()
+    {
+        persistingSubscription = PersistentComponentState.RegisterOnPersisting(PersistTheme);
+
+        if (PersistentComponentState.TryTakeFromJson<bool>(nameof(AppThemeService.IsDarkMode), out var persistedIsDarkMode))
+        {
+            AppThemeService.SetDarkMode(persistedIsDarkMode);
+        }
+        else if (HttpContext?.Request.Cookies.TryGetValue("OA.Theme", out var theme) == true)
+        {
+            AppThemeService.SetDarkMode(theme == "dark");
+        }
+        else
+        {
+            AppThemeService.SetDarkMode(false);
+        }
+
+        AppThemeService.ThemeChanged += OnThemeChanged;
+    }
+
+    private Task PersistTheme()
+    {
+        PersistentComponentState.PersistAsJson(nameof(AppThemeService.IsDarkMode), AppThemeService.IsDarkMode);
+        return Task.CompletedTask;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await ApplyDarkClassAsync();
+        }
+    }
+
+    private void OnThemeChanged()
+    {
+        _ = InvokeAsync(
+            async () =>
+            {
+                StateHasChanged();
+                await ApplyDarkClassAsync();
+            }
+        );
+    }
+
+    private async Task ApplyDarkClassAsync()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync(
+                "eval",
+                $"document.documentElement.classList.toggle('dark', {(AppThemeService.IsDarkMode ? "true" : "false")});"
+            );
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    public void Dispose()
+    {
+        AppThemeService.ThemeChanged -= OnThemeChanged;
+        persistingSubscription.Dispose();
+    }
+
+}

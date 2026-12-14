@@ -1,0 +1,40 @@
+version: '3.7'
+
+services:
+
+  cms:
+    image: '${DOCKER_IMAGE_PREFIX}/cms:${DOCKER_IMAGE_TAG:-latest}'
+    restart: always
+    build:
+      context: ../../
+      cache_from:
+        - '${DOCKER_IMAGE_PREFIX}/cms:${DOCKER_IMAGE_TAG:-latest}'
+      dockerfile: etc/docker/aspnet/Dockerfile
+      args:
+        - project=OmniAgent.Blazor
+        - signalr=true
+    environment:
+      - DOTNET_APP=OmniAgent.Blazor
+    profiles:
+      - app
+
+  internal-api:
+    image: '${DOCKER_IMAGE_PREFIX}/internal-api:${DOCKER_IMAGE_TAG:-latest}'
+    restart: always
+    build:
+      context: ../../
+      cache_from:
+        - '${DOCKER_IMAGE_PREFIX}/internal-api:${DOCKER_IMAGE_TAG:-latest}'
+      dockerfile: etc/docker/aspnet/Dockerfile
+      args:
+        - project=OmniAgent.HttpApi.Internal.Host
+    environment:
+      - DOTNET_APP=OmniAgent.HttpApi.Internal.Host
+    profiles:
+      - app
+
+networks:
+  proxy:
+    name: proxy
+  overlay:
+    driver: bridge

@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OmniAgent.Agent/OmniAgent.Agent.csproj" />
+    <Project Path="src/OmniAgent.Application.Common/OmniAgent.Application.Common.csproj" />
+    <Project Path="src/OmniAgent.Application.Contracts/OmniAgent.Application.Contracts.csproj" />
+    <Project Path="src/OmniAgent.Application/OmniAgent.Application.csproj" />
+    <Project Path="src/OmniAgent.Blazor/OmniAgent.Blazor.csproj" />
+    <Project Path="src/OmniAgent.Domain.Common/OmniAgent.Domain.Common.csproj" />
+    <Project Path="src/OmniAgent.Domain.Shared/OmniAgent.Domain.Shared.csproj" />
+    <Project Path="src/OmniAgent.Domain/OmniAgent.Domain.csproj" />
+    <Project Path="src/OmniAgent.EntityFrameworkCore/OmniAgent.EntityFrameworkCore.csproj" />
+    <Project Path="src/OmniAgent.HttpApi.Client/OmniAgent.HttpApi.Client.csproj" />
+    <Project Path="src/OmniAgent.HttpApi.Internal.Host/OmniAgent.HttpApi.Internal.Host.csproj" />
+    <Project Path="src/OmniAgent.TranslationExtractor/OmniAgent.TranslationExtractor.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/OmniAgent.Application.Tests/OmniAgent.Application.Tests.csproj" />
+    <Project Path="test/OmniAgent.Domain.Tests/OmniAgent.Domain.Tests.csproj" />
+    <Project Path="test/OmniAgent.EntityFrameworkCore.Tests/OmniAgent.EntityFrameworkCore.Tests.csproj" />
+    <Project Path="test/OmniAgent.HttpApi.Client.ConsoleTestApp/OmniAgent.HttpApi.Client.ConsoleTestApp.csproj" />
+    <Project Path="test/OmniAgent.TestBase/OmniAgent.TestBase.csproj" />
+  </Folder>
+</Solution>

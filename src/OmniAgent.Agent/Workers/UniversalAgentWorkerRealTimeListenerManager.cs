@@ -1,0 +1,446 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+using OmniAgent.Agents;
+using OmniAgent.Agents.Execution;
+using OmniAgent.Agents.Plugins;
+using OmniAgent.ObjectExtending;
+using Volo.Abp.IdentityModel;
+using Volo.Abp.Localization;
+using Volo.Abp.Timing;
+using Volo.Abp.DependencyInjection;
+
+namespace OmniAgent.Workers;
+
+public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
+{
+    public IAbpLazyServiceProvider LazyServiceProvider { get; set; } = null!;
+
+    private readonly IConfiguration _configuration;
+    private readonly IIdentityModelAuthenticationService _authenticationService;
+    private readonly AbpIdentityClientOptions _identityClientOptions;
+    private readonly IClock _clock;
+
+    private HubConnection? _hubConnection;
+    private readonly Dictionary<string, List<AutomationDto>> _eventTriggeredAutomations = new();
+    private readonly List<AutomationDto> _manualAutomations = [];
+    private readonly List<AutomationDto> _apiAutomations = [];
+    private readonly List<IAgentEventSourcePlugin> _eventSourcePlugins = [];
+
+    public UniversalAgentWorkerRealTimeListenerManager(
+        IConfiguration configuration,
+        IIdentityModelAuthenticationService authenticationService,
+        IOptions<AbpIdentityClientOptions> identityClientOptions,
+        IClock clock,
+        IAbpLazyServiceProvider lazyServiceProvider)
+    {
+        _configuration = configuration;
+        _authenticationService = authenticationService;
+        _identityClientOptions = identityClientOptions.Value;
+        _clock = clock;
+        LazyServiceProvider = lazyServiceProvider;
+    }
+
+    internal CancellationToken StoppingToken { get; set; }
+
+    private UniversalAgentWorker Worker => LazyServiceProvider.LazyGetRequiredService<UniversalAgentWorker>();
+
+    public Dictionary<string, List<AutomationDto>> EventTriggeredAutomations => _eventTriggeredAutomations;
+
+    public List<AutomationDto> ManualAutomations => _manualAutomations;
+
+    public List<AutomationDto> ApiAutomations => _apiAutomations;
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (_hubConnection != null)
+        {
+            try
+            {
+                await _hubConnection.StopAsync(cancellationToken);
+            }
+            catch
+            {
+                // ignored
+            }
+        }
+
+        foreach (var plugin in _eventSourcePlugins)
+        {
+            try
+            {
+                await plugin.StopListeningAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                await Worker.CreateAgentLogAsync(
+                    L("AgentLog.ErrorStoppingPluginEventListener"),
+                    p => p.AddProperty("PluginName", plugin.Definition.Name)
+                        .AddProperty("Exception", ex.Message)
+                );
+            }
+        }
+    }
+
+    public async Task StopPluginEventListenersAsync(CancellationToken cancellationToken)
+    {
+        foreach (var plugin in _eventSourcePlugins.ToList())
+        {
+            try
+            {
+                await plugin.StopListeningAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                await Worker.CreateAgentLogAsync(
+                    L("AgentLog.ErrorStoppingPluginEventListener"),
+                    p => p.AddProperty("PluginName", plugin.Definition.Name)
+                        .AddProperty("Exception", ex.Message)
+                );
+            }
+        }
+
+        _eventSourcePlugins.Clear();
+    }
+
+    public async Task StartPluginEventListenersAsync(CancellationToken cancellationToken)
+    {
+        if (_hubConnection == null || _eventTriggeredAutomations.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var hubPublisher = new AgentHubEventPublisher(_hubConnection);
+
+            var plugins = Worker.Kernel.Data.TryGetValue("Plugins", out var pluginsObj) && pluginsObj is List<IAgentKernelPlugin> pluginList
+                ? pluginList
+                : [];
+
+            foreach (var plugin in plugins.OfType<IAgentEventSourcePlugin>())
+            {
+                try
+                {
+                    await plugin.StartListeningAsync(hubPublisher, cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    await Worker.CreateAgentLogAsync(
+                        L("AgentLog.ErrorStartingPluginEventListener"),
+                        p => p.AddProperty("PluginName", plugin.Definition.Name)
+                            .AddProperty("Exception", ex.Message)
+                    );
+                    continue;
+                }
+
+                _eventSourcePlugins.Add(plugin);
+
+                await Worker.CreateAgentLogAsync(
+                    L("AgentLog.PluginEventListenerStarted"),
+                    p => p.AddProperty("PluginName", plugin.Definition.Name)
+                );
+            }
+        }
+        catch (Exception ex)
+        {
+            await Worker.CreateAgentLogAsync(
+                L("AgentLog.ErrorStartingPluginEventListeners"),
+                p => p.AddProperty("Exception", ex.Message)
+            );
+        }
+    }
+
+    public async Task InitializeRealTimeListenersAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var webAccessToken = await _authenticationService.GetAccessTokenAsync(_identityClientOptions.IdentityClients.GetOrDefault("Web")!);
+
+            _hubConnection = new HubConnectionBuilder()
+                .WithUrl(
+                    _configuration["App:WebUrl"]?.RemovePostFix("/") + _configuration["App:AgentHubPath"]?.EnsureStartsWith('/') + $"?agentId={Worker.Agent.Id}",
+                    options =>
+                    {
+                        options.AccessTokenProvider = () => Task.FromResult(webAccessToken)!;
+                        options.Headers[AgentClientConsts.HeaderName] = _configuration["Agent:ClientToken"] ?? string.Empty;
+                    }
+                )
+                .WithAutomaticReconnect([TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10)])
+                .Build();
+
+            _hubConnection.Closed += async error =>
+            {
+                await Worker.CreateAgentLogAsync(
+                    L("AgentLog.ConnectionClosed"),
+                    p => p.AddProperty("Exception", error?.Message ?? "No error")
+                );
+
+                Environment.Exit(1);
+            };
+
+            _hubConnection.On<Guid, Dictionary<string, string>?>(
+                "ProcessManualAutomation",
+                (automationId, parameters) =>
+                {
+                    Task.Run(
+                        async () =>
+                        {
+                            var automation = _manualAutomations.FirstOrDefault(g => g.Id == automationId);
+
+                            try
+                            {
+                                if (automation == null)
+                                {
+                                    await Worker.CreateAgentLogAsync(
+                                        L("AgentLog.ManualAutomationNotFound"),
+                                        p => p.AddProperty("AutomationId", automationId)
+                                    );
+                                    return;
+                                }
+
+                                var context = new AutomationExecutionContext
+                                {
+                                    Kernel = Worker.Kernel,
+                                    Automation = automation,
+                                    Agent = Worker.Agent,
+                                    IsDryRun = automation.DryRun,
+                                    ExecutionStartTime = _clock.Now
+                                };
+
+                                if (parameters is { Count: > 0 })
+                                {
+                                    foreach (var kvp in parameters)
+                                    {
+                                        context.UserContext[kvp.Key] = kvp.Value;
+                                    }
+                                }
+
+                                await Worker.EnqueueAutomationAsync(context, StoppingToken);
+                            }
+                            catch (Exception ex)
+                            {
+                                await Worker.CreateAgentLogAsync(
+                                    L("AgentLog.ErrorProcessingManualAutomation"),
+                                    p => p.AddProperty("AutomationName", automation?.Name ?? automationId.ToString())
+                                        .AddProperty("Exception", ex.Message)
+                                );
+                            }
+                        },
+                        StoppingToken
+                    );
+                }
+            );
+
+            _hubConnection.On<Guid, Dictionary<string, string>?, Dictionary<string, object?>>(
+                "ProcessApiAutomation",
+                (automationId, parameters) =>
+                {
+                    return Task.Run(
+                        async () =>
+                        {
+                            var automation = _apiAutomations.FirstOrDefault(g => g.Id == automationId);
+
+                            try
+                            {
+                                if (automation == null)
+                                {
+                                    return new Dictionary<string, object?>
+                                    {
+                                        ["Success"] = false,
+                                        ["Error"] = "API automation not found",
+                                        ["AutomationId"] = automationId
+                                    };
+                                }
+
+                                var context = new AutomationExecutionContext
+                                {
+                                    Kernel = Worker.Kernel,
+                                    Automation = automation,
+                                    Agent = Worker.Agent,
+                                    IsDryRun = automation.DryRun,
+                                    ExecutionStartTime = _clock.Now
+                                };
+
+                                if (parameters is { Count: > 0 })
+                                {
+                                    foreach (var param in parameters)
+                                    {
+                                        context.UserContext[param.Key] = param.Value;
+                                    }
+                                }
+
+                                var executionResult = await Worker.EnqueueAutomationAsync(context, StoppingToken);
+
+                                return new Dictionary<string, object?>
+                                {
+                                    ["success"] = executionResult.Success,
+                                    ["result"] = executionResult.Success ? executionResult.StepResults.LastOrDefault(r => r.Success && !string.IsNullOrWhiteSpace(r.Result))?.Result : null
+                                };
+                            }
+                            catch (Exception ex)
+                            {
+                                await Worker.CreateAgentLogAsync(
+                                    L("AgentLog.ErrorProcessingApiAutomation"),
+                                    p => p.AddProperty("AutomationName", automation?.Name ?? automationId.ToString())
+                                        .AddProperty("Exception", ex.Message)
+                                );
+
+                                return new Dictionary<string, object?>
+                                {
+                                    ["success"] = false,
+                                    ["error"] = ex.Message,
+                                    ["automationId"] = automationId,
+                                    ["automationName"] = automation?.Name
+                                };
+                            }
+                        },
+                        StoppingToken
+                    );
+                }
+            );
+
+            _hubConnection.On<string, Dictionary<string, string?>, List<Dictionary<string, object?>>?>(
+                "ProcessEventTriggeredAutomations",
+                (eventName, eventData) =>
+                {
+                    return Task.Run(
+                        async () =>
+                        {
+                            if (!_eventTriggeredAutomations.TryGetValue(eventName, out var automationsForEvent))
+                            {
+                                return null;
+                            }
+
+                            try
+                            {
+                                if (eventData.TryGetValue("TaskId", out var markTaskId) && !string.IsNullOrWhiteSpace(markTaskId))
+                                {
+                                    try
+                                    {
+                                        await _hubConnection!.SendAsync("MarkAgentTaskRunning", markTaskId, StoppingToken);
+                                    }
+                                    catch
+                                    {
+                                        // ignore
+                                    }
+                                }
+
+                                var automationResults = new List<AutomationExecutionResult>();
+
+                                foreach (var automation in automationsForEvent)
+                                {
+                                    var context = new AutomationExecutionContext
+                                    {
+                                        Kernel = Worker.Kernel,
+                                        Automation = automation,
+                                        Agent = Worker.Agent,
+                                        IsDryRun = automation.DryRun,
+                                        ExecutionStartTime = _clock.Now,
+                                        GlobalContext =
+                                        {
+                                            ["EventName"] = eventName,
+                                            ["EventData"] = eventData
+                                        }
+                                    };
+
+                                    var automationResult = await Worker.EnqueueAutomationAsync(context, StoppingToken);
+                                    automationResults.Add(automationResult);
+                                }
+
+                                if (eventData.TryGetValue("TaskId", out var completeTaskId)
+                                    && !string.IsNullOrWhiteSpace(completeTaskId)
+                                    && eventData.TryGetValue("NotifyOnComplete", out var notifyValue)
+                                    && bool.TryParse(notifyValue, out var notifyOnComplete) && notifyOnComplete)
+                                {
+                                    try
+                                    {
+                                        var completedSuccess = automationResults.Count > 0 && automationResults.All(r => r.Success);
+                                        var completedResult = automationResults.LastOrDefault(r => r.Success)?.StepResults.LastOrDefault(s => s.Success && !string.IsNullOrWhiteSpace(s.Result))?.Result;
+                                        var completedError = automationResults.FirstOrDefault(r => !r.Success)?.Message;
+
+                                        await _hubConnection!.SendAsync("CompleteAgentTask", completeTaskId, completedSuccess, completedResult, completedError, StoppingToken);
+                                    }
+                                    catch
+                                    {
+                                        // ignore
+                                    }
+                                }
+
+                                return automationResults.Select(
+                                        r => new Dictionary<string, object?>
+                                        {
+                                            ["success"] = r.Success,
+                                            ["result"] = r.Success ? r.StepResults.LastOrDefault(s => s.Success && !string.IsNullOrWhiteSpace(s.Result))?.Result : null,
+                                            ["message"] = r.Message
+                                        }
+                                    )
+                                    .ToList();
+                            }
+                            catch (Exception ex)
+                            {
+                                await Worker.CreateAgentLogAsync(
+                                    L("AgentLog.ErrorProcessingEventTriggeredAutomations"),
+                                    p => p.AddProperty("EventName", eventName)
+                                        .AddProperty("Exception", ex.Message)
+                                );
+                            }
+
+                            return null;
+                        },
+                        StoppingToken
+                    );
+                }
+            );
+
+            _hubConnection.On<McpStdioTestDto, McpServerTestResultDto>(
+                "TestMcpServer",
+                input => LazyServiceProvider.LazyGetRequiredService<McpConnectionTester>().TestStdioAsync(input)
+            );
+
+            await _hubConnection.StartAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            await Worker.CreateAgentLogAsync(
+                L("AgentLog.FailedToInitializeRealTimeListeners"),
+                p => p.AddProperty("Exception", ex.Message)
+            );
+        }
+    }
+
+    public async Task ReportActivityAsync(AgentActivityDto activity)
+    {
+        if (_hubConnection is not { State: HubConnectionState.Connected })
+        {
+            return;
+        }
+
+        try
+        {
+            activity.LastSeenUtc = DateTime.UtcNow;
+
+            if (activity.SinceUtc == default)
+            {
+                activity.SinceUtc = activity.LastSeenUtc;
+            }
+
+            await _hubConnection.SendAsync("ReportAgentActivity", JsonSerializer.Serialize(activity));
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    private string L(string name)
+    {
+        return new FixedLocalizableString(name).Value;
+    }
+}

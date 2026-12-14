@@ -1,0 +1,48 @@
+@using Microsoft.Extensions.Localization
+@using OmniAgent.Blazor.Services
+@using OmniAgent.Localization
+@implements IDisposable
+@inject AppThemeService AppThemeService
+@inject IJSRuntime JSRuntime
+@inject IStringLocalizer<OmniAgentResource> L
+
+<button type="button" class="oa-icon-btn" aria-label="@L["ToggleTheme"]" @onclick="ToggleAsync">
+    <span class="material-icons text-xl">@(AppThemeService.IsDarkMode ? "light_mode" : "dark_mode")</span>
+</button>
+
+@code {
+
+    protected override void OnInitialized()
+    {
+        AppThemeService.ThemeChanged += OnThemeChanged;
+    }
+
+    private async Task ToggleAsync()
+    {
+        var isDarkMode = !AppThemeService.IsDarkMode;
+
+        AppThemeService.SetDarkMode(isDarkMode);
+
+        var theme = isDarkMode ? "dark" : "light";
+        try
+        {
+            await JSRuntime.InvokeVoidAsync(
+                "eval",
+                $"document.cookie = \"OA.Theme={theme}; expires={DateTime.UtcNow.Add(TimeSpan.FromDays(365)):R}; path=/\"");
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    private void OnThemeChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        AppThemeService.ThemeChanged -= OnThemeChanged;
+    }
+}

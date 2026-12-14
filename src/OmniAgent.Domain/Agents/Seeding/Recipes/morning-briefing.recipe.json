@@ -1,0 +1,77 @@
+{
+  "Format": "OmniAgent.Recipe",
+  "Version": 1,
+  "ExportedAt": "2026-12-10T08:00:00Z",
+  "Agent": {
+    "Name": "Morning Briefing",
+    "Description": "Every morning, search the news, summarize what matters, and send it to you on Telegram. After importing, set your model API key (or Ollama model) and the Telegram bot token.",
+    "Version": "latest",
+    "ModelConfig": {
+      "Type": "Ollama",
+      "Model": "llama3.1",
+      "MaxInputTokens": 128000,
+      "MaxOutputTokens": 8192,
+      "ChatSystemPrompt": "You are a concise morning-briefing assistant. Summarize the day's important news in a short, scannable message.",
+      "Temperature": 0.7,
+      "TopP": 1.0,
+      "Endpoint": "http://localhost:11434"
+    },
+    "Plugins": [
+      {
+        "PluginName": "WebSearch",
+        "IsEnabled": true,
+        "Configuration": {}
+      },
+      {
+        "PluginName": "Telegram",
+        "IsEnabled": false,
+        "Configuration": {
+          "AllowPrivateMessages": true
+        }
+      }
+    ],
+    "Automations": [
+      {
+        "Name": "Send the daily briefing",
+        "Description": "Search for today's top technology and world news, summarize the five most important items, and send the briefing on Telegram.",
+        "Type": "Scheduled",
+        "Priority": "Normal",
+        "Cron": "0 8 * * *",
+        "StepMode": "Sequential",
+        "ContinueOnStepFailure": false,
+        "MaxRetries": 1,
+        "IsActive": true,
+        "Steps": [
+          {
+            "Order": 1,
+            "ExecutionType": "AIAssisted",
+            "Name": "Search today's news",
+            "Description": "Use web search to find the top technology and world news from the last 24 hours.",
+            "Parameters": [],
+            "Dependencies": []
+          },
+          {
+            "Order": 2,
+            "ExecutionType": "AIAssisted",
+            "Name": "Summarize the briefing",
+            "Description": "Summarize the five most important items into a short morning briefing.",
+            "Parameters": [],
+            "Dependencies": [
+              1
+            ]
+          },
+          {
+            "Order": 3,
+            "ExecutionType": "AIAssisted",
+            "Name": "Send briefing",
+            "Description": "Send the briefing to the owner on Telegram.",
+            "Parameters": [],
+            "Dependencies": [
+              2
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

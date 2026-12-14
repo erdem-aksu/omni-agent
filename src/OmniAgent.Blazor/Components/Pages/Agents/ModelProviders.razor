@@ -1,0 +1,63 @@
+@page "/model-providers"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using OmniAgent.Permissions
+@attribute [Authorize(OmniAgentPermissions.Agents.Default)]
+@inherits OmniAgentComponentBase
+
+<PageTitle>@L["ModelProviders"]</PageTitle>
+
+<PageHeader Icon="api" Title="@L["ModelProviders"]" Subtitle="@L["ModelProvidersPageSubtitle"]">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewModelProviderClick">@L["NewModelProvider"]</MudButton>
+</PageHeader>
+
+<Loading IsLoading="@(_providers == null)"/>
+
+@if (_providers is { Count: 0 })
+{
+    <EmptyState Icon="api" Title="@L["ModelProvidersEmptyTitle"]" Description="@L["ModelProvidersEmptyText"]">
+        <Actions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewModelProviderClick">@L["NewModelProvider"]</MudButton>
+        </Actions>
+    </EmptyState>
+}
+else if (_providers != null)
+{
+    <div class="oa-item-grid">
+        @foreach (var provider in _providers)
+        {
+            <ItemCard @key="provider.Id" Icon="api" Title="@provider.DisplayName" Highlighted="@provider.IsEnabled" OnClick="@(provider.IsDbDefined ? EventCallback.Factory.Create(this, () => OpenUpsertModalAsync(provider)) : default)">
+                <Badges>
+                    <span class="@($"oa-badge {(provider.IsEnabled ? "oa-badge-success" : "oa-badge-dark")}")">@(provider.IsEnabled ? L["Enabled"] : L["Disabled"])</span>
+                    <span class="oa-badge oa-badge-light">@(provider.IsDbDefined ? L["ModelProviderCustom"] : L["ModelProviderBuiltIn"])</span>
+                </Badges>
+                <Actions>
+                    @if (provider.IsDbDefined)
+                    {
+                        <ItemActionsMenu OnEdit="@(() => OpenUpsertModalAsync(provider))" OnDelete="@(() => DeleteEntityAsync(provider))"/>
+                    }
+                </Actions>
+                <ChildContent>
+                    <dl class="oa-meta">
+                        <div class="min-w-0">
+                            <dt>@L["ModelProviderSlug"]</dt>
+                            <dd class="[overflow-wrap:anywhere]">@provider.Id</dd>
+                        </div>
+                        <div>
+                            <dt>@L["ModelProviderProtocol"]</dt>
+                            <dd>@(provider.ProtocolKind ?? "-")</dd>
+                        </div>
+                        <div class="min-w-0 basis-full">
+                            <dt>@L["ModelProviderModalities"]</dt>
+                            <dd>@FormatModalities(provider.Modalities)</dd>
+                        </div>
+                        <div class="min-w-0 basis-full">
+                            <dt>@L["ModelProviderDefaultEndpoint"]</dt>
+                            <dd class="truncate" title="@provider.DefaultEndpoint">@(provider.DefaultEndpoint ?? "-")</dd>
+                        </div>
+                    </dl>
+                </ChildContent>
+            </ItemCard>
+        }
+    </div>
+}

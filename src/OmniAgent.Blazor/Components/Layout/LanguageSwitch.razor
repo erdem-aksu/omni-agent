@@ -1,0 +1,24 @@
+@using Microsoft.AspNetCore.RequestLocalization
+@using Volo.Abp.Localization
+@inject ILanguageProvider LanguageProvider
+@inject NavigationManager NavigationManager
+@inject IAbpRequestLocalizationOptionsProvider RequestLocalizationOptionsProvider
+
+@if (Languages.Any())
+{
+    <MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+        <ActivatorContent Context="menuContext">
+            <button type="button" @onclick="@(() => menuContext.ToggleAsync())" class="@($"flex select-none items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-neutral-900/5 dark:hover:bg-white/5 {Class}")">
+                <span class="material-icons text-lg leading-none">language</span>
+                <span>@CurrentLanguage.DisplayName</span>
+                <span class="material-icons text-base leading-none text-muted">expand_more</span>
+            </button>
+        </ActivatorContent>
+        <ChildContent>
+            @foreach (var language in Languages.Where(l => l.CultureName != CurrentLanguage.CultureName))
+            {
+                <MudMenuItem OnClick="@(() => ChangeLanguage(language.CultureName))">@language.DisplayName</MudMenuItem>
+            }
+        </ChildContent>
+    </MudMenu>
+}

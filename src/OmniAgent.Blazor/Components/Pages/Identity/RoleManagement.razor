@@ -1,0 +1,73 @@
+@page "/identity/roles"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@attribute [Authorize(OmniAgentPermissions.Identity.Roles.Default)]
+@using OmniAgent.Permissions
+@using Volo.Abp.Identity
+@inherits OmniAgentComponentBase
+
+<PageTitle>@L["Roles"]</PageTitle>
+
+<PageHeader Icon="admin_panel_settings" Title="@L["Roles"]" Subtitle="@L["RolesPageSubtitle"]">
+    @if (HasCreatePermission)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewRoleClick">@L["NewRole"]</MudButton>
+    }
+</PageHeader>
+
+<section class="oa-table">
+    <MudDataGrid @ref="Grid" T="IdentityRoleDto" ServerData="ServerReload" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true" ShowColumnOptions="true" RowClick="@(args => OnRowClick(args))">
+        <Columns>
+            <PropertyColumn Property="@(x => x.Name)" Title="@L["RoleName"]"/>
+            <PropertyColumn Property="@(x => x.IsDefault)" Title="@L["Default"]" Filterable="false" HeaderClass="text-center" CellClass="text-center">
+                <CellTemplate Context="ctx">
+                    <div class="flex justify-center"><MudCheckBox T="bool" Value="@ctx.Item.IsDefault" Disabled="true" Color="Color.Primary"/></div>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.IsPublic)" Title="@L["RoleIsPublic"]" Filterable="false" HeaderClass="text-center" CellClass="text-center">
+                <CellTemplate Context="ctx">
+                    <div class="flex justify-center"><MudCheckBox T="bool" Value="@ctx.Item.IsPublic" Disabled="true" Color="Color.Primary"/></div>
+                </CellTemplate>
+            </PropertyColumn>
+            <TemplateColumn Sortable="false" Filterable="false" HeaderClass="text-right" CellClass="text-right">
+                <CellTemplate Context="ctx">
+                    <MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <ActivatorContent Context="menuContext">
+                            <span @onclick:stopPropagation="true"><MudButton Variant="Variant.Outlined" Size="Size.Small" EndIcon="@Icons.Material.Filled.ArrowDropDown" OnClick="@(() => menuContext.ToggleAsync())">@L["Actions"]</MudButton></span>
+                        </ActivatorContent>
+                        <ChildContent>
+                            @if (HasUpdatePermission)
+                            {
+                                <MudMenuItem OnClick="@(() => OpenUpsertModalAsync(ctx.Item))">@L["Edit"]</MudMenuItem>
+                            }
+                            @if (HasManagePermissionsPermission)
+                            {
+                                <MudMenuItem OnClick="@(() => OpenPermissionsModalAsync(ctx.Item))">@L["Permissions"]</MudMenuItem>
+                            }
+                            @if (HasDeletePermission)
+                            {
+                                <MudMenuItem OnClick="@(() => DeleteEntityAsync(ctx.Item))">@L["Delete"]</MudMenuItem>
+                            }
+                        </ChildContent>
+                    </MudMenu>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+            <NoRecordsContent>
+                <EmptyState Card="false" Icon="admin_panel_settings" Title="@L["RolesEmptyTitle"]" Description="@L["RolesEmptyText"]" Filtered="@(Grid?.FilterDefinitions.Count > 0)" OnClearFilters="@(() => Grid!.ClearFiltersAsync())">
+                    <Actions>
+                        @if (HasCreatePermission)
+                        {
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewRoleClick">@L["NewRole"]</MudButton>
+                        }
+                    </Actions>
+                </EmptyState>
+            </NoRecordsContent>
+            <LoadingContent>
+                <Loading IsLoading="true" Inline="true"/>
+            </LoadingContent>
+            <PagerContent>
+            <MudDataGridPager T="IdentityRoleDto" PageSizeOptions="@([10, 25, 50, 100])"/>
+        </PagerContent>
+    </MudDataGrid>
+</section>

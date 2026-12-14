@@ -1,0 +1,77 @@
+{
+  "Format": "OmniAgent.Recipe",
+  "Version": 1,
+  "ExportedAt": "2026-12-10T08:00:00Z",
+  "Agent": {
+    "Name": "RSS Digest",
+    "Description": "Once a day, reads your RSS/Atom feed, summarizes new articles, and sends a digest on Telegram. After importing, replace the example feed URL in the automation steps with your own feed and set your Telegram bot token.",
+    "Version": "latest",
+    "ModelConfig": {
+      "Type": "Ollama",
+      "Model": "llama3.1",
+      "MaxInputTokens": 128000,
+      "MaxOutputTokens": 8192,
+      "ChatSystemPrompt": "You summarize articles into a compact daily digest.",
+      "Temperature": 0.4,
+      "TopP": 1.0,
+      "Endpoint": "http://localhost:11434"
+    },
+    "Plugins": [
+      {
+        "PluginName": "WebExtract",
+        "IsEnabled": true,
+        "Configuration": {}
+      },
+      {
+        "PluginName": "Telegram",
+        "IsEnabled": false,
+        "Configuration": {
+          "AllowPrivateMessages": true
+        }
+      }
+    ],
+    "Automations": [
+      {
+        "Name": "Send the daily RSS digest",
+        "Description": "Fetch https://example.com/feed.xml, summarize the newest articles, and send the digest on Telegram.",
+        "Type": "Scheduled",
+        "Priority": "Normal",
+        "Cron": "0 9 * * *",
+        "StepMode": "Sequential",
+        "ContinueOnStepFailure": false,
+        "MaxRetries": 1,
+        "IsActive": true,
+        "Steps": [
+          {
+            "Order": 1,
+            "ExecutionType": "AIAssisted",
+            "Name": "Fetch feed",
+            "Description": "Extract the contents of https://example.com/feed.xml.",
+            "Parameters": [],
+            "Dependencies": []
+          },
+          {
+            "Order": 2,
+            "ExecutionType": "AIAssisted",
+            "Name": "Summarize articles",
+            "Description": "Summarize each new article in one or two sentences.",
+            "Parameters": [],
+            "Dependencies": [
+              1
+            ]
+          },
+          {
+            "Order": 3,
+            "ExecutionType": "AIAssisted",
+            "Name": "Send digest",
+            "Description": "Send the digest to the owner on Telegram.",
+            "Parameters": [],
+            "Dependencies": [
+              2
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

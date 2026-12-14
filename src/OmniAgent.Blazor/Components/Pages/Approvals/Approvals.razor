@@ -1,0 +1,52 @@
+@page "/approvals"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using OmniAgent.Permissions
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+@attribute [Authorize(OmniAgentPermissions.Agents.Default)]
+
+<PageTitle>@L["Approvals"]</PageTitle>
+
+<PageHeader Icon="how_to_reg" Title="@L["Approvals"]" Subtitle="@L["ApprovalsDescription"]">
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Disabled="@Refreshing" OnClick="@RefreshClick">@L["Refresh"]</MudButton>
+</PageHeader>
+
+<section class="oa-table">
+    <MudDataGrid @ref="Grid" T="ApprovalRequestDto" Items="@PendingApprovals" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true">
+        <Columns>
+            <PropertyColumn Property="@(x => x.RequestedAtUtc)" Title="@L["CreationDate"]" Format="g" InitialSortDirection="SortDirection.Ascending"/>
+            <PropertyColumn Property="@(x => x.Action)" Title="@L["Action"]" CellStyle="max-width:420px;overflow-wrap:anywhere">
+                <CellTemplate Context="ctx">
+                    <OverflowText Text="@ctx.Item.Action" Title="@L["Action"]" Lines="2"/>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.AgentName)" Title="@L["AgentName"]"/>
+            <PropertyColumn Property="@(x => x.PluginName)" Title="@L["PluginName"]"/>
+            <TemplateColumn Title="@L["ApprovalSource"]" Sortable="false" Filterable="false">
+                <CellTemplate Context="ctx">
+                    <span class="@($"oa-badge {GetSourceBadgeClass(ctx.Item)}")">@(ctx.Item.Source == "database" ? L["ApprovalSourceDatabase"] : L["ApprovalSourceFile"])</span>
+                </CellTemplate>
+            </TemplateColumn>
+            <PropertyColumn Property="@(x => x.DirectoryPath)" Title="@L["Plugin.Approval.ApprovalDirectory"]" CellStyle="max-width:320px">
+                <CellTemplate Context="ctx">
+                    <OverflowText Text="@GetFolderDisplay(ctx.Item)" Title="@L["Plugin.Approval.ApprovalDirectory"]" Lines="1"/>
+                </CellTemplate>
+            </PropertyColumn>
+            <TemplateColumn Title="@L["Actions"]" Sortable="false" Filterable="false" HeaderClass="text-right" CellClass="text-right">
+                <CellTemplate Context="ctx">
+                    <div class="flex flex-row items-center justify-end gap-2">
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Check" Disabled="@IsDeciding(ctx.Item)" OnClick="@(() => DecideClick(ctx.Item, true))">@L["Approve"]</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Close" Disabled="@IsDeciding(ctx.Item)" OnClick="@(() => DecideClick(ctx.Item, false))">@L["Reject"]</MudButton>
+                    </div>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+        <NoRecordsContent>
+            <EmptyState Card="false" Icon="how_to_reg" Title="@L["ApprovalsEmptyTitle"]" Description="@L["ApprovalsEmptyText"]" Filtered="@(Grid?.FilterDefinitions.Count > 0)" OnClearFilters="@(() => Grid!.ClearFiltersAsync())"/>
+        </NoRecordsContent>
+        <PagerContent>
+            <MudDataGridPager T="ApprovalRequestDto" PageSizeOptions="@([10, 25, 50, 100])"/>
+        </PagerContent>
+    </MudDataGrid>
+</section>

@@ -1,0 +1,74 @@
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <Loading IsLoading="@(EditingEntity == null)"/>
+
+        @if (EditingEntity != null)
+        {
+            <CascadingValue Value="@_editContext">
+                <div class="flex flex-col gap-4">
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["Name"]</label>
+                        <MudTextField T="string" @bind-Value="@EditingEntity.Name" MaxLength="AgentSkillLimits.MaxNameLength" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <ValidationMessage For="@(() => EditingEntity.Name)" class="oa-field-error"/>
+                    </div>
+
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["Description"]</label>
+                        <MudTextField T="string" @bind-Value="@EditingEntity.Description" MaxLength="AgentSkillLimits.MaxDescriptionLength" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2"/>
+                        <ValidationMessage For="@(() => EditingEntity.Description)" class="oa-field-error"/>
+                    </div>
+
+                    <div class="flex flex-wrap gap-4">
+                        <div class="w-full md:w-64 flex flex-col gap-1">
+                            <label class="block text-sm font-medium">@L["Files"]</label>
+                            <MudButton Variant="@(SelectedFile == null ? Variant.Filled : Variant.Text)" Style="justify-content: flex-start; text-transform: none" OnClick="@(() => Select(null))">@AgentSkillContent.SkillFileName</MudButton>
+                            @foreach (var file in EditingEntity.Files!)
+                            {
+                                <MudButton Variant="@(SelectedFile == file ? Variant.Filled : Variant.Text)" Style="justify-content: flex-start; text-transform: none" OnClick="@(() => Select(file))">@file.Path</MudButton>
+                            }
+                            <MudTextField T="string" @bind-Value="@NewFilePath" Placeholder="references/notes.md" MaxLength="AgentSkillLimits.MaxPathLength" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="@AddFileClick">@L["AddFile"]</MudButton>
+                            <ValidationMessage For="@(() => EditingEntity.Files)" class="oa-field-error"/>
+                        </div>
+
+                        <div class="flex-1 min-w-0 flex flex-col gap-2">
+                            @if (SelectedFile != null)
+                            {
+                                <div class="flex items-center gap-2">
+                                    <MudTextField @key="SelectedFile" T="string" @bind-Value="@SelectedFile.Path" Label="@L["FilePath"]" MaxLength="AgentSkillLimits.MaxPathLength" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="@DeleteFileClick">@L["Delete"]</MudButton>
+                                </div>
+                            }
+
+                            <MudSwitch T="bool" @bind-Value="@Preview" Label="@L["Preview"]" Color="Color.Primary"/>
+
+                            @if (Preview)
+                            {
+                                <div class="chat-message-content oa-card p-4 overflow-auto" style="max-height: 50vh">@RenderPreview()</div>
+                            }
+                            else if (SelectedFile == null)
+                            {
+                                <MudTextField T="string" @bind-Value="@EditingEntity.Instructions" Label="@L["Instructions"]" MaxLength="AgentSkillLimits.MaxInstructionsLength" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="16"/>
+                                <ValidationMessage For="@(() => EditingEntity.Instructions)" class="oa-field-error"/>
+                                <MudTextField T="string" @bind-Value="@EditingEntity.ExtraFrontmatter" Label="@L["ExtraFrontmatter"]" MaxLength="AgentSkillLimits.MaxExtraFrontmatterLength" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2"/>
+                            }
+                            else
+                            {
+                                <MudTextField @key="SelectedFile" T="string" Value="@SelectedFile.Content" ValueChanged="@SetContent(SelectedFile)" MaxLength="AgentSkillLimits.MaxFileLength" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="16"/>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <FluentValidator Validator="@Validator"/>
+            </CascadingValue>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+    </DialogActions>
+</MudDialog>

@@ -1,0 +1,30 @@
+@inject NavigationManager NavigationManager
+
+@code {
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authenticationState = AuthenticationState != null ? await AuthenticationState : null;
+
+        if (authenticationState?.User.Identity?.IsAuthenticated != true)
+        {
+            var redirectUrl = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+            if (!string.IsNullOrEmpty(redirectUrl))
+            {
+                NavigationManager.NavigateTo($"/login?redirectUrl={Uri.EscapeDataString(redirectUrl)}", false);
+            }
+            else
+            {
+                NavigationManager.NavigateTo("/login", false);
+            }
+        }
+        else
+        {
+            NavigationManager.NavigateTo("/unauthorized");
+        }
+    }
+
+}

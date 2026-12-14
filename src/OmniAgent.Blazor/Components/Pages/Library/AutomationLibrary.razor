@@ -1,0 +1,378 @@
+@page "/library"
+@page "/library/mine"
+@page "/library/starters"
+@page "/templates"
+@page "/my-created-templates"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using OmniAgent.Agents
+@using OmniAgent.Extensions
+@inherits OmniAgentComponentBase
+@attribute [Authorize]
+
+<PageTitle>@L["AutomationLibrary"]</PageTitle>
+
+<Loading IsLoading="IsLoading"/>
+
+<PageHeader Icon="storefront" Title="@L["AutomationLibrary"]" Subtitle="@L["DiscoverLibraryAutomations"]">
+        <div class="flex items-center gap-1 rounded-full bg-slate-100 p-1 dark:bg-white/5">
+            <MudButton Variant="@(!_isMineMode && !_isManageMode ? Variant.Filled : Variant.Text)" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Storefront" OnClick="@(() => SwitchTabAsync(false))">@L["AutomationLibrary"]</MudButton>
+            <MudButton Variant="@(_isMineMode ? Variant.Filled : Variant.Text)" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.DashboardCustomize" OnClick="@(() => SwitchTabAsync(true))">@L["MyLibrary"]</MudButton>
+            @if (CanManage)
+            {
+                <MudButton Variant="@(_isManageMode ? Variant.Filled : Variant.Text)" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.AdminPanelSettings" OnClick="@SwitchToManageAsync">@L["LibraryManagement"]</MudButton>
+            }
+        </div>
+        <label for="library-recipe-import-input" class="mud-button-root mud-button mud-button-filled mud-button-filled-primary mud-ripple">
+            <span class="mud-button-label flex items-center gap-2">
+                <i class="material-icons text-lg">file_upload</i>
+                @L["ImportRecipe"]
+            </span>
+        </label>
+        <InputFile id="library-recipe-import-input" class="hidden" accept=".json" OnChange="@(args => ImportRecipeAsync(args.File))"/>
+    </PageHeader>
+
+<div class="oa-toolbar">
+    @if (_isManageMode)
+    {
+        <ListSearch Value="@(_manageSearch ?? string.Empty)" ValueChanged="@OnManageSearchChanged" Placeholder="@L["Search"]"/>
+    }
+    else if (_isMineMode)
+    {
+        <ListSearch Value="@(_mySearch ?? string.Empty)" ValueChanged="@OnMySearchChanged" Placeholder="@L["Search"]"/>
+    }
+    else
+    {
+        <ListSearch Value="@(Filter.Search ?? string.Empty)" ValueChanged="@OnSearchTextChanged" Placeholder="@L["Search"]"/>
+        <div class="oa-filter">
+            <MudSelect T="LibraryAutomationSortBy" Value="@Filter.SortBy" ValueChanged="@OnSortByChanged" Placeholder="@L["SortBy"]" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var sortBy in GetEnumSelectList<LibraryAutomationSortBy>())
+                {
+                    <MudSelectItem Value="@sortBy.Value">@sortBy.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+    }
+    <div class="ml-auto flex h-10 items-center gap-0.5 rounded-full bg-slate-100 p-1 dark:bg-white/5">
+        <MudTooltip Text="@L["GridView"]">
+            <MudIconButton Icon="@Icons.Material.Filled.GridView" Size="Size.Small" Color="@(_isListView ? Color.Default : Color.Primary)" OnClick="@(() => SetViewMode(false))"/>
+        </MudTooltip>
+        <MudTooltip Text="@L["ListView"]">
+            <MudIconButton Icon="@Icons.Material.Filled.List" Size="Size.Small" Color="@(_isListView ? Color.Primary : Color.Default)" OnClick="@(() => SetViewMode(true))"/>
+        </MudTooltip>
+    </div>
+    <div class="oa-chips">
+        @if (_isManageMode)
+        {
+            <FilterChip Text="@L["All"]" Icon="apps" Selected="@(SelectedManageStatus == null)" OnClick="@(() => OnManageStatusChanged(null))"/>
+            @foreach (var status in GetEnumSelectList<LibraryAutomationStatus>())
+            {
+                <FilterChip Text="@status.Name" Selected="@(SelectedManageStatus == status.Value)" OnClick="@(() => OnManageStatusChanged(status.Value))"/>
+            }
+        }
+        else if (_isMineMode)
+        {
+            <FilterChip Text="@L["All"]" Icon="apps" Selected="@(SelectedStatus == null)" OnClick="@(() => OnStatusChanged(null))"/>
+            @foreach (var status in GetEnumSelectList<LibraryAutomationStatus>())
+            {
+                <FilterChip Text="@status.Name" Selected="@(SelectedStatus == status.Value)" OnClick="@(() => OnStatusChanged(status.Value))"/>
+            }
+        }
+        else
+        {
+            <FilterChip Text="@L["AllCategories"]" Icon="apps" Selected="@(Filter.CategoryId == null)" OnClick="@(() => OnCategoryChanged(null))"/>
+            @foreach (var category in Categories.OrderBy(x => x.DisplayOrder).ThenBy(x => x.Name))
+            {
+                <FilterChip Text="@category.Name" Icon="@GetCategoryIcon(category.Icon)" IconClass="@GetCategoryIconClass(category.Color)" Selected="@(Filter.CategoryId == category.Id)" OnClick="@(() => OnCategoryChanged(category.Id))"/>
+            }
+        }
+    </div>
+</div>
+
+@if (_isManageMode)
+{
+    @if (ManageData.Data.Count > 0)
+    {
+        @if (_isListView)
+        {
+            <div class="oa-card mb-8 divide-y divide-slate-200/70 overflow-hidden dark:divide-white/10">
+                @foreach (var template in ManageData.Data)
+                {
+                    <a href="/library/@template.Id/edit" class="group flex items-center gap-4 p-4 transition-colors hover:bg-slate-50 dark:hover:bg-white/5">
+                        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl @GetCategoryTileClass(GetCategoryColor(template.CategoryId))">
+                            <i class="material-icons text-2xl leading-none @GetCategoryIconClass(GetCategoryColor(template.CategoryId))">@GetCategoryIcon(GetCategoryIconName(template.CategoryId))</i>
+                        </span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate font-semibold text-card-foreground">@template.Name</span>
+                            @if (!string.IsNullOrEmpty(template.Description))
+                            {
+                                <span class="mt-0.5 hidden truncate text-sm text-muted-foreground sm:block">@template.Description</span>
+                            }
+                            <span class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                                <span class="@($"oa-badge {GetStatusBadgeClass(template.Status)}")">@template.Status.GetLocalizedName(L)</span>
+                                <span class="flex items-center gap-1.5">
+                                    <span class="truncate">@template.CategoryName</span>
+                                </span>
+                                @if (!string.IsNullOrEmpty(template.UserName))
+                                {
+                                    <span class="hidden items-center gap-1 md:flex">
+                                        <i class="material-icons text-sm leading-none">person</i>
+                                        <span class="max-w-[130px] truncate">@template.UserName</span>
+                                    </span>
+                                }
+                            </span>
+                        </span>
+                        <span class="hidden shrink-0 items-center gap-1 text-xs text-muted-foreground sm:flex">
+                            <i class="material-icons text-sm leading-none">calendar_today</i>@((template.LastModificationTime ?? template.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))
+                        </span>
+                        <i class="material-icons shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5">chevron_right</i>
+                    </a>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="oa-item-grid mb-8">
+                @foreach (var template in ManageData.Data)
+                {
+                    <a href="/library/@template.Id/edit" class="oa-card group flex h-full flex-col gap-3 p-5 transition duration-300 hover:-translate-y-0.5 hover:border-emerald-400/50 hover:shadow-xl">
+                        <span class="flex items-start gap-3">
+                            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl @GetCategoryTileClass(GetCategoryColor(template.CategoryId))">
+                                <i class="material-icons text-2xl leading-none @GetCategoryIconClass(GetCategoryColor(template.CategoryId))">@GetCategoryIcon(GetCategoryIconName(template.CategoryId))</i>
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate font-semibold leading-snug text-card-foreground">@template.Name</span>
+                                @if (!string.IsNullOrEmpty(template.CategoryName))
+                                {
+                                    <span class="mt-0.5 block truncate text-xs text-muted-foreground">@template.CategoryName</span>
+                                }
+                            </span>
+                            <span @onclick:preventDefault="true" class="shrink-0">
+                                <MudTooltip Text="@L["Preview"]">
+                                    <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" OnClick="@(() => NavigationManager.NavigateTo($"/library/{template.Id}"))"/>
+                                </MudTooltip>
+                            </span>
+                        </span>
+                        <span class="line-clamp-2 min-h-[2.5rem] text-sm text-muted-foreground">@template.Description</span>
+                        <span class="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200/70 pt-3 text-xs text-muted-foreground dark:border-white/10">
+                            <span class="@($"oa-badge {GetStatusBadgeClass(template.Status)}")">@template.Status.GetLocalizedName(L)</span>
+                            @if (!string.IsNullOrEmpty(template.UserName))
+                            {
+                                <span class="flex min-w-0 items-center gap-1">
+                                    <i class="material-icons text-sm leading-none">person</i>
+                                    <span class="max-w-[110px] truncate">@template.UserName</span>
+                                </span>
+                            }
+                            <span class="ml-auto flex shrink-0 items-center gap-1">
+                                <i class="material-icons text-sm leading-none">calendar_today</i>@((template.LastModificationTime ?? template.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))
+                            </span>
+                        </span>
+                    </a>
+                }
+            </div>
+        }
+    }
+    else if (!IsLoading)
+    {
+        <EmptyState Class="mb-8" Icon="storefront" Title="@L["NoLibraryAutomationsYet"]" Description="@L["LibraryEmptyText"]" Filtered="@HasFilters" OnClearFilters="@ClearFiltersAsync"/>
+    }
+}
+else if (_isMineMode)
+{
+    @if (MyLibraryAutomationData.Items.Count > 0)
+    {
+        @if (_isListView)
+        {
+            <div class="oa-card mb-8 divide-y divide-slate-200/70 overflow-hidden dark:divide-white/10">
+                @foreach (var template in MyLibraryAutomationData.Items)
+                {
+                    <div class="group flex items-center gap-4 p-4 transition-colors hover:bg-slate-50 dark:hover:bg-white/5">
+                        <a href="@($"/library/{template.Id}/edit")" class="flex min-w-0 flex-1 items-center gap-4">
+                            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl @GetCategoryTileClass(template.CategoryColor)">
+                                <i class="material-icons text-2xl leading-none @GetCategoryIconClass(template.CategoryColor)">@GetCategoryIcon(template.CategoryIcon)</i>
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate font-semibold text-card-foreground">@template.Name</span>
+                                @if (!string.IsNullOrEmpty(template.Description))
+                                {
+                                    <span class="mt-0.5 hidden truncate text-sm text-muted-foreground sm:block">@template.Description</span>
+                                }
+                                <span class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                                    <span class="@($"oa-badge {GetStatusBadgeClass(template.Status)}")">@template.Status.GetLocalizedName(L)</span>
+                                    <span class="flex items-center gap-1.5">
+                                        <span class="truncate">@template.CategoryName</span>
+                                    </span>
+                                    @if (template.AgentId.HasValue && !string.IsNullOrEmpty(template.AgentName))
+                                    {
+                                        <span class="flex items-center gap-1">
+                                            <i class="material-icons text-sm leading-none">smart_toy</i>
+                                            <span class="max-w-[140px] truncate">@template.AgentName</span>
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="flex items-center gap-1 text-info">
+                                            <i class="material-icons text-sm leading-none">link_off</i>@L["NoLinkedAgent"]
+                                        </span>
+                                    }
+                                    <span class="flex items-center gap-1">
+                                        <i class="material-icons text-sm leading-none">flag</i>@L["AutomationCountFormat", template.AutomationsCount]
+                                    </span>
+                                </span>
+                            </span>
+                        </a>
+                        <span @onclick:preventDefault="true" class="shrink-0">
+                            <MudTooltip Text="@L["Preview"]">
+                                <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Medium" OnClick="@(() => NavigationManager.NavigateTo($"/library/{template.Id}"))"/>
+                            </MudTooltip>
+                        </span>
+                        <i class="material-icons shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5">chevron_right</i>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="oa-item-grid mb-8">
+                @foreach (var template in MyLibraryAutomationData.Items)
+                {
+                    <a href="@($"/library/{template.Id}/edit")" class="oa-card group flex h-full flex-col gap-3 p-5 transition duration-300 hover:-translate-y-0.5 hover:border-emerald-400/50 hover:shadow-xl">
+                        <span class="flex items-start gap-3">
+                            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl @GetCategoryTileClass(template.CategoryColor)">
+                                <i class="material-icons text-2xl leading-none @GetCategoryIconClass(template.CategoryColor)">@GetCategoryIcon(template.CategoryIcon)</i>
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate font-semibold leading-snug text-card-foreground">@template.Name</span>
+                                @if (!string.IsNullOrEmpty(template.CategoryName))
+                                {
+                                    <span class="mt-0.5 block truncate text-xs text-muted-foreground">@template.CategoryName</span>
+                                }
+                            </span>
+                            <span @onclick:preventDefault="true" class="shrink-0">
+                                <MudTooltip Text="@L["Preview"]">
+                                    <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" OnClick="@(() => NavigationManager.NavigateTo($"/library/{template.Id}"))"/>
+                                </MudTooltip>
+                            </span>
+                        </span>
+                        <span class="line-clamp-2 min-h-[2.5rem] text-sm text-muted-foreground">@template.Description</span>
+                        <span class="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200/70 pt-3 text-xs text-muted-foreground dark:border-white/10">
+                            <span class="@($"oa-badge {GetStatusBadgeClass(template.Status)}")">@template.Status.GetLocalizedName(L)</span>
+                            @if (template.AgentId.HasValue && !string.IsNullOrEmpty(template.AgentName))
+                            {
+                                <span class="flex min-w-0 items-center gap-1">
+                                    <i class="material-icons text-sm leading-none">smart_toy</i>
+                                    <span class="max-w-[120px] truncate">@template.AgentName</span>
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="flex items-center gap-1 text-info">
+                                    <i class="material-icons text-sm leading-none">link_off</i>@L["NoLinkedAgent"]
+                                </span>
+                            }
+                            <span class="ml-auto flex items-center gap-1">
+                                <i class="material-icons text-sm leading-none">flag</i>@L["AutomationCountFormat", template.AutomationsCount]
+                            </span>
+                        </span>
+                    </a>
+                }
+            </div>
+        }
+    }
+    else if (!IsLoading)
+    {
+        <EmptyState Class="mb-8" Icon="dashboard_customize" Title="@L["NoLibraryAutomationsYet"]" Description="@L["CreateLibraryAutomationFromAgentHint"]" Filtered="@HasFilters" OnClearFilters="@ClearFiltersAsync">
+            <Actions>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Hub" Href="/agents">@L["GoToAgents"]</MudButton>
+            </Actions>
+        </EmptyState>
+    }
+}
+else if (LibraryAutomationData.Items.Count > 0)
+{
+    @if (_isListView)
+    {
+        <div class="oa-card mb-8 divide-y divide-slate-200/70 overflow-hidden dark:divide-white/10">
+            @foreach (var template in LibraryAutomationData.Items)
+            {
+                <a href="/library/@template.Id" class="group flex items-center gap-4 p-4 transition-colors hover:bg-slate-50 dark:hover:bg-white/5">
+                    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl @GetCategoryTileClass(template.CategoryColor)">
+                        <i class="material-icons text-2xl leading-none @GetCategoryIconClass(template.CategoryColor)">@GetCategoryIcon(template.CategoryIcon)</i>
+                    </span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block truncate font-semibold text-card-foreground">@template.Name</span>
+                        @if (!string.IsNullOrEmpty(template.Description))
+                        {
+                            <span class="mt-0.5 hidden truncate text-sm text-muted-foreground sm:block">@template.Description</span>
+                        }
+                        <span class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                            <span class="flex items-center gap-1.5">
+                                <span class="truncate">@template.CategoryName</span>
+                            </span>
+                            @if (!string.IsNullOrEmpty(template.UserName))
+                            {
+                                <span class="hidden items-center gap-1 md:flex">
+                                    <i class="material-icons text-sm leading-none">person</i>
+                                    <span class="max-w-[130px] truncate">@template.UserName</span>
+                                </span>
+                            }
+                            <span class="hidden items-center gap-1 sm:flex">
+                                <i class="material-icons text-sm leading-none">calendar_today</i>@((template.LastModificationTime ?? template.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))
+                            </span>
+                        </span>
+                    </span>
+                    <i class="material-icons shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5">chevron_right</i>
+                </a>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="oa-item-grid mb-8">
+            @foreach (var template in LibraryAutomationData.Items)
+            {
+                <a href="/library/@template.Id" class="oa-card group flex h-full flex-col gap-3 p-5 transition duration-300 hover:-translate-y-0.5 hover:border-emerald-400/50 hover:shadow-xl">
+                    <span class="flex items-start gap-3">
+                        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl @GetCategoryTileClass(template.CategoryColor)">
+                            <i class="material-icons text-2xl leading-none @GetCategoryIconClass(template.CategoryColor)">@GetCategoryIcon(template.CategoryIcon)</i>
+                        </span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate font-semibold leading-snug text-card-foreground">@template.Name</span>
+                            @if (!string.IsNullOrEmpty(template.CategoryName))
+                            {
+                                <span class="mt-0.5 block truncate text-xs text-muted-foreground">@template.CategoryName</span>
+                            }
+                        </span>
+                    </span>
+                    <span class="line-clamp-2 min-h-[2.5rem] text-sm text-muted-foreground">@template.Description</span>
+                    <span class="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200/70 pt-3 text-xs text-muted-foreground dark:border-white/10">
+                        @if (!string.IsNullOrEmpty(template.UserName))
+                        {
+                            <span class="flex min-w-0 items-center gap-1">
+                                <i class="material-icons text-sm leading-none">person</i>
+                                <span class="max-w-[110px] truncate">@template.UserName</span>
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="flex items-center gap-1">
+                                <i class="material-icons text-sm leading-none">public</i>@L["AppName"]
+                            </span>
+                        }
+                        <span class="ml-auto flex shrink-0 items-center gap-1">
+                            <i class="material-icons text-sm leading-none">calendar_today</i>@((template.LastModificationTime ?? template.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))
+                        </span>
+                    </span>
+                </a>
+            }
+        </div>
+    }
+}
+else if (!IsLoading)
+{
+    <EmptyState Class="mb-8" Icon="storefront" Title="@L["NoLibraryAutomationsYet"]" Description="@L["LibraryEmptyText"]" Filtered="@HasFilters" OnClearFilters="@ClearFiltersAsync"/>
+}
+
+<div class="mb-8">
+    <ListPager Page="@_currentPage" PageChanged="@(value => OnPageChanged(value + 1))" PageSize="@PageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@TotalItems" PageSizeOptions="@([6, 12, 24, 48])"/>
+</div>

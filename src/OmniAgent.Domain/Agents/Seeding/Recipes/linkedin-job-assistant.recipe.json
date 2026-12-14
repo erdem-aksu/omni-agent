@@ -1,0 +1,157 @@
+{
+  "Format": "OmniAgent.Recipe",
+  "Version": 1,
+  "ExportedAt": "2026-12-10T08:00:00Z",
+  "Agent": {
+    "Name": "Job Application Assistant",
+    "Description": "Semi-automated by design: finds matching LinkedIn jobs, reads the job description, tailors your CV and cover letter, and prepares everything for your review. The final Apply click is always yours — full auto-applying risks LinkedIn account restrictions and errors you didn't approve. After importing: replace the example folder paths, log in to LinkedIn once in the headed browser profile, and attach your CV documents to the agent's knowledge base.",
+    "Version": "latest",
+    "ModelConfig": {
+      "Type": "Ollama",
+      "Model": "llama3.1",
+      "MaxInputTokens": 128000,
+      "MaxOutputTokens": 8192,
+      "ChatSystemPrompt": "You are a careful job-application assistant. You tailor CVs and cover letters to job descriptions using only truthful information from the user's CV — never invent experience, skills, employers or dates. You prepare applications; a human always makes the final submit decision.",
+      "Temperature": 0.3,
+      "TopP": 1.0,
+      "Endpoint": "http://localhost:11434"
+    },
+    "Plugins": [
+      {
+        "PluginName": "Browser",
+        "IsEnabled": true,
+        "Configuration": {
+          "Headless": false,
+          "AllowedDomains": [
+            "linkedin.com"
+          ],
+          "AllowedRoots": [
+            "C:\\Users\\you\\Documents\\JobApplications"
+          ],
+          "ProfileDirectory": "C:\\Users\\you\\Documents\\JobApplications\\browser-profile"
+        }
+      },
+      {
+        "PluginName": "FileSystem",
+        "IsEnabled": true,
+        "Configuration": {
+          "AllowedRoots": [
+            "C:\\Users\\you\\Documents\\JobApplications"
+          ],
+          "AllowDelete": false,
+          "RequireApproval": true,
+          "ApprovalDirectory": "C:\\Users\\you\\Documents\\JobApplications\\approvals",
+          "ApprovalTimeoutSeconds": 300
+        }
+      },
+      {
+        "PluginName": "KnowledgeBase",
+        "IsEnabled": true,
+        "Configuration": {}
+      }
+    ],
+    "Automations": [
+      {
+        "Name": "Search matching jobs",
+        "Description": "Open LinkedIn job search in the headed browser (already logged in via the persistent profile), search for roles matching the user's target titles and location, and save a shortlist (title, company, location, link, posted date) to JobApplications\\shortlist.txt. Do not apply to anything in this automation.",
+        "Type": "Scheduled",
+        "Priority": "Normal",
+        "Cron": "30 9 * * 1-5",
+        "StepMode": "Sequential",
+        "ContinueOnStepFailure": false,
+        "MaxRetries": 1,
+        "IsActive": true,
+        "Steps": [
+          {
+            "Order": 1,
+            "ExecutionType": "AIAssisted",
+            "Name": "Open LinkedIn jobs search",
+            "Description": "Navigate to LinkedIn's job search page with the user's target keywords and filters.",
+            "Parameters": [],
+            "Dependencies": []
+          },
+          {
+            "Order": 2,
+            "ExecutionType": "AIAssisted",
+            "Name": "Collect matching listings",
+            "Description": "Read the listings and keep only roles matching the user's criteria (title, seniority, location/remote, posted within the last 7 days).",
+            "Parameters": [],
+            "Dependencies": [
+              1
+            ]
+          },
+          {
+            "Order": 3,
+            "ExecutionType": "AIAssisted",
+            "Name": "Save shortlist",
+            "Description": "Write the shortlist with links to JobApplications\\shortlist.txt.",
+            "Parameters": [],
+            "Dependencies": [
+              2
+            ]
+          }
+        ]
+      },
+      {
+        "Name": "Tailor CV for a job",
+        "Description": "For one job posting URL: open it, read the full job description, compare it with the user's CV from the knowledge base, then produce a tailored CV, a cover letter, and draft answers to screening questions — truthful, based only on the real CV. Save everything under JobApplications\\<company>-<role>\\, take a screenshot of the posting, and stop for human review before anything is submitted.",
+        "Type": "Manual",
+        "Priority": "Normal",
+        "StepMode": "Sequential",
+        "ContinueOnStepFailure": false,
+        "MaxRetries": 1,
+        "IsActive": true,
+        "Steps": [
+          {
+            "Order": 1,
+            "ExecutionType": "AIAssisted",
+            "Name": "Read job description",
+            "Description": "Open the job posting URL in the browser and read the full description.",
+            "Parameters": [],
+            "Dependencies": []
+          },
+          {
+            "Order": 2,
+            "ExecutionType": "AIAssisted",
+            "Name": "Analyze fit against CV",
+            "Description": "Search the knowledge base for the user's CV and compare requirements against real experience. List gaps honestly.",
+            "Parameters": [],
+            "Dependencies": [
+              1
+            ]
+          },
+          {
+            "Order": 3,
+            "ExecutionType": "AIAssisted",
+            "Name": "Tailor CV and cover letter",
+            "Description": "Rewrite the CV sections to match the job (truthful wording only) and draft a concise cover letter. Save both files in the job's folder.",
+            "Parameters": [],
+            "Dependencies": [
+              2
+            ]
+          },
+          {
+            "Order": 4,
+            "ExecutionType": "AIAssisted",
+            "Name": "Draft screening answers",
+            "Description": "Draft answers to common screening questions from the real CV facts. Flag any question you cannot answer truthfully.",
+            "Parameters": [],
+            "Dependencies": [
+              3
+            ]
+          },
+          {
+            "Order": 5,
+            "ExecutionType": "AIAssisted",
+            "Name": "Prepare for human review",
+            "Description": "Screenshot the job page, save a summary of fit + gaps, and stop. Do not click Apply — the human reviews and submits.",
+            "Parameters": [],
+            "Dependencies": [
+              4
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

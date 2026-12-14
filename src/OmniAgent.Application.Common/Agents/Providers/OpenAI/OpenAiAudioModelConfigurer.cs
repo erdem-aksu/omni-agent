@@ -1,0 +1,37 @@
+using System;
+using System.Net.Http;
+using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.Connectors.OpenAI;
+using Volo.Abp.Data;
+
+#pragma warning disable SKEXP0070
+#pragma warning disable SKEXP0001
+#pragma warning disable SKEXP0010
+
+namespace OmniAgent.Agents.Providers.OpenAI;
+
+public class OpenAiAudioModelConfigurer : AgentKernelConfigurerBase, IAgentAudioModelConfigurer
+{
+    public string ProviderId => AgentModelProviderIds.OpenAI;
+
+    public PromptExecutionSettings Configure(IKernelBuilder builder, AgentModelConfigDto config, HttpClient httpClient)
+    {
+        ValidateApiKey(config.AudioApiKey, "AudioModelApiKey");
+
+        if (Uri.TryCreate(config.AudioEndpoint, UriKind.Absolute, out var endpointUri))
+        {
+            httpClient.BaseAddress = endpointUri;
+        }
+
+        builder.AddOpenAITextToAudio(config.AudioModel!, config.AudioApiKey!, httpClient: httpClient);
+        PromptExecutionSettings promptExecutionSettings = new OpenAITextToAudioExecutionSettings
+        {
+            ModelId = config.AudioModel,
+            Voice = config.GetProperty<string>(AgentModelExtraKeys.AudioVoice) ?? "alloy",
+            ResponseFormat = config.GetProperty<string>(AgentModelExtraKeys.AudioResponseFormat) ?? "mp3",
+            Speed = config.GetProperty<float?>(AgentModelExtraKeys.AudioSpeed) ?? 1.0f
+        };
+
+        return promptExecutionSettings;
+    }
+}

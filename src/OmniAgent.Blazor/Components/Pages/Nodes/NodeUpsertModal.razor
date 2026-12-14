@@ -1,0 +1,95 @@
+@using OmniAgent.Nodes
+@using OmniAgent.Permissions
+@inherits OmniAgentComponentBase
+@attribute [Authorize(OmniAgentPermissions.Nodes.Upsert)]
+
+<MudDialog>
+    <DialogContent>
+        <Loading IsLoading="@(EditingEntity == null)"/>
+
+        @if (EditingEntity != null)
+        {
+            <CascadingValue Value="@_editContext">
+                <div>
+                    <div class="flex flex-col gap-4">
+                        <div class="grid gap-4 md:grid-cols-2">
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["NodeName"]</label>
+                                <MudTextField T="string" @bind-Value="@EditingEntity.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                <ValidationMessage For="@(() => EditingEntity.Name)" class="oa-field-error"/>
+                            </div>
+
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["NodeKind"]</label>
+                                <MudSelect T="NodeKind" @bind-Value="@EditingEntity.Kind" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var kind in GetEnumSelectList<NodeKind>())
+                                    {
+                                        <MudSelectItem Value="@kind.Value">@kind.Name</MudSelectItem>
+                                    }
+                                </MudSelect>
+                                <ValidationMessage For="@(() => EditingEntity.Kind)" class="oa-field-error"/>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["NodeHost"]</label>
+                            <MudTextField T="string" @bind-Value="@EditingEntity.Host" Placeholder="@(EditingEntity.Kind == NodeKind.Docker ? "npipe://./pipe/docker_engine" : null)" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            @if (EditingEntity.Kind == NodeKind.LocalWorker)
+                            {
+                                <p class="mt-1 text-xs text-muted">@L["NodeHostOptionalHelp"]</p>
+                            }
+                            else
+                            {
+                                <p class="mt-1 text-xs text-muted">@L["NodeHostDockerHelp"]</p>
+                            }
+                            <ValidationMessage For="@(() => EditingEntity.Host)" class="oa-field-error"/>
+                        </div>
+
+                        @if (EditingEntity.Kind == NodeKind.Docker && IsHttpsEndpoint(EditingEntity.Host))
+                        {
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["NodeConfig"]</label>
+                                <div class="flex w-full flex-row items-center justify-between rounded p-2">
+                                    <InputFile OnChange="@(args => SaveCertFromFile(args.File))" accept=".pfx" class="w-full"/>
+                                    @if (!string.IsNullOrEmpty(EditingEntity.Config))
+                                    {
+                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@ResetConfigClick"/>
+                                    }
+                                </div>
+                                <ValidationMessage For="@(() => EditingEntity.Config)" class="oa-field-error"/>
+                            </div>
+                        }
+
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["NodeTags"]</label>
+                            <MudTextField T="string" @bind-Value="TagsText" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            <p class="mt-1 text-xs text-muted">@L["NodeTagsHelp"]</p>
+                            <ValidationMessage For="@(() => EditingEntity.Tags)" class="oa-field-error"/>
+                        </div>
+
+                        @if (EditingEntity.Kind == NodeKind.Docker)
+                        {
+                            <div>
+                                <MudCheckBox T="bool" @bind-Value="@EditingEntity.ReassignAgents" Color="Color.Primary" Label="@L["NodeReassignAgents"]"/>
+                                <p class="m-0 text-xs text-muted">@L["NodeReassignAgentsHelp"]</p>
+                            </div>
+                        }
+
+                        <div class="md:w-1/2">
+                            <label class="mb-1.5 block text-sm font-medium">@L["NodeMaxAgents"]</label>
+                            <MudNumericField T="int" @bind-Value="@EditingEntity.MaxAgents" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            <p class="mt-1 text-xs text-muted">@L["NodeMaxAgentsHelp"]</p>
+                            <ValidationMessage For="@(() => EditingEntity.MaxAgents)" class="oa-field-error"/>
+                        </div>
+                    </div>
+
+                    <FluentValidator Validator="@Validator"/>
+                </div>
+            </CascadingValue>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+    </DialogActions>
+</MudDialog>

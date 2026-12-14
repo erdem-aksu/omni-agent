@@ -1,0 +1,65 @@
+version: '3.7'
+
+services:
+
+  cms:
+    volumes:
+      - ${APP_CERTIFICATES_DIR:-../../certificates}:/app/certificates:ro
+    depends_on:
+      - postgresql
+      - redis
+      - minio
+    networks:
+      - default
+      - proxy
+    environment:
+      - ConnectionStrings__Default=Host=postgresql;Port=5432;Database=OmniAgent;User ID=postgres;Password=${APP_SQL_PASSWORD}
+      - Redis__Configuration=redis:6379,password=${APP_REDIS_PASSWORD:-${APP_SQL_PASSWORD}}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - App__SelfUrl=https://${APP_CMS_DOMAIN}
+      - App__CorsOrigins=https://${APP_CMS_DOMAIN}
+      - App__RedirectAllowedUrls=https://${APP_CMS_DOMAIN}
+      - AuthServer__Authority=https://${APP_CMS_DOMAIN}
+      - OpenIddict__Applications__OmniAgent_BlazorServer__RootUrl=https://${APP_CMS_DOMAIN}
+      - BlobStoring__PublicUrl=https://${APP_MINIO_PUBLIC_DOMAIN}
+      - BlobStoring__Minio__EndPoint=minio:9000
+      - BlobStoring__Minio__AccessKey=${APP_MINIO_USER}
+      - BlobStoring__Minio__SecretKey=${APP_MINIO_PASSWORD}
+      - BlobStoring__Minio__WithSSL=false
+      - Qdrant__Endpoint=http://qdrant:6334
+    labels:
+      - traefik.docker.network=proxy
+      - traefik.enable=true
+      - traefik.http.middlewares.${COMPOSE_PROJECT_NAME}-cms-redirectscheme.redirectscheme.scheme=https
+      - traefik.http.middlewares.${COMPOSE_PROJECT_NAME}-cms-redirectscheme.redirectscheme.permanent=true
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-cms-insecure.rule=Host(`${APP_CMS_DOMAIN}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-cms-insecure.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-cms-insecure.middlewares=${COMPOSE_PROJECT_NAME}-cms-redirectscheme@docker
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-cms.rule=Host(`${APP_CMS_DOMAIN}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-cms.entrypoints=web-secure
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-cms.tls=true
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-cms.tls.certresolver=le
+
+  internal-api:
+    volumes:
+      - ${APP_CERTIFICATES_DIR:-../../certificates}:/app/certificates:ro
+    depends_on:
+      - postgresql
+      - redis
+      - minio
+    networks:
+      - default
+      - overlay
+    environment:
+      - ConnectionStrings__Default=Host=postgresql;Port=5432;Database=OmniAgent;User ID=postgres;Password=${APP_SQL_PASSWORD}
+      - Redis__Configuration=redis:6379,password=${APP_REDIS_PASSWORD:-${APP_SQL_PASSWORD}}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - App__SelfUrl=http://internal-api
+      - App__RedirectAllowedUrls=https://${APP_CMS_DOMAIN}
+      - AuthServer__Authority=http://internal-api
+      - BlobStoring__PublicUrl=https://${APP_MINIO_PUBLIC_DOMAIN}
+      - BlobStoring__Minio__EndPoint=minio:9000
+      - BlobStoring__Minio__AccessKey=${APP_MINIO_USER}
+      - BlobStoring__Minio__SecretKey=${APP_MINIO_PASSWORD}
+      - BlobStoring__Minio__WithSSL=false
+      - Qdrant__Endpoint=http://qdrant:6334

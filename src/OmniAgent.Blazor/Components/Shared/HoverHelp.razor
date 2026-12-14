@@ -1,0 +1,40 @@
+@inherits OmniAgentComponentBase
+
+<MudTooltip Text="@Description" Duration="0">
+    <span class="@GetClass()">
+        @if (!string.IsNullOrEmpty(Icon))
+        {
+            @Icon
+        }
+        else
+        {
+            @ChildContent
+        }
+    </span>
+</MudTooltip>
+
+@code {
+
+    [Parameter]
+    public string? Description { get; set; }
+
+    [Parameter]
+    public string? TooltipStyle { get; set; }
+
+    [Parameter]
+    public string? TooltipClass { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    [Parameter]
+    public string? Icon { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private string GetClass()
+    {
+        return string.IsNullOrEmpty(Icon) ? Class ?? string.Empty : $"material-icons {Class}".Trim();
+    }
+}

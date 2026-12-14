@@ -1,0 +1,41 @@
+@using Microsoft.Extensions.Localization
+@using OmniAgent.Localization
+@using Volo.Abp.Users
+@namespace OmniAgent.Blazor.Components.Layout
+@inject ICurrentUser CurrentUser
+@inject IStringLocalizer<OmniAgentResource> L
+
+<AuthorizeView>
+    <Authorized Context="authContext">
+        @if (Menu != null)
+        {
+            <MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                <ActivatorContent Context="menuContext">
+                    <button type="button" @onclick="@(() => menuContext.ToggleAsync())" class="flex items-center gap-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-slate-900/5 dark:hover:bg-white/5">
+                        <span class="material-icons text-xl leading-none">account_circle</span>
+                        <span class="hidden text-sm font-medium md:block">@GetDisplayUserName()</span>
+                        <span class="material-icons hidden text-base leading-none text-muted md:block">expand_more</span>
+                    </button>
+                </ActivatorContent>
+                <ChildContent>
+                    @foreach (var menuItem in Menu.Items)
+                    {
+                        <MudMenuItem Href="@menuItem.Url?.TrimStart('~')">
+                            @if (!string.IsNullOrWhiteSpace(menuItem.Icon))
+                            {
+                                <span class="material-icons mr-2 align-middle text-[18px] leading-none">@menuItem.Icon</span>
+                            }
+                            @menuItem.DisplayName
+                        </MudMenuItem>
+                    }
+                </ChildContent>
+            </MudMenu>
+        }
+    </Authorized>
+    <NotAuthorized>
+        <button type="button" class="oa-btn-secondary mr-2" @onclick="@(() => NavigationManager.NavigateTo("/login"))">
+            <span class="material-icons text-lg leading-none">account_circle</span>
+            @L["LoginButton"]
+        </button>
+    </NotAuthorized>
+</AuthorizeView>

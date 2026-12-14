@@ -1,0 +1,39 @@
+@inherits OmniAgentComponentBase
+
+@if (VisibleFields.Count > 0)
+{
+    <details class="oa-card p-4">
+        <summary class="cursor-pointer text-base font-semibold tracking-tight">@L["AdvancedSettings"]</summary>
+        <div class="mt-4 grid gap-4 md:grid-cols-12">
+            @foreach (var field in VisibleFields)
+            {
+                <div class="@GetFieldColumnClass(field)">
+                    <label class="mb-1.5 block text-sm font-medium">@field.Label</label>
+                    @switch (field.Type)
+                    {
+                        case "bool":
+                            <MudSwitch T="bool" Value="@GetBool(field.Name)" ValueChanged="@BoolChanged(field.Name)" Color="Color.Primary"/>
+                            break;
+                        case "int":
+                            <MudNumericField T="int?" Value="@GetInt(field.Name)" ValueChanged="@IntChanged(field.Name)" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            break;
+                        case "double":
+                            <MudNumericField T="double?" Value="@GetDouble(field.Name)" ValueChanged="@DoubleChanged(field.Name)" Step="0.1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            break;
+                        case "select":
+                            <MudSelect T="string" Value="@GetString(field.Name)" ValueChanged="@StringChanged(field.Name)" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                                @foreach (var option in field.Options ?? [])
+                                {
+                                    <MudSelectItem Value="@option">@option</MudSelectItem>
+                                }
+                            </MudSelect>
+                            break;
+                        default:
+                            <MudTextField T="string" Value="@GetString(field.Name)" ValueChanged="@StringChanged(field.Name)" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                            break;
+                    }
+                </div>
+            }
+        </div>
+    </details>
+}

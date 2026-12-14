@@ -1,0 +1,16 @@
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <div class="flex flex-col gap-4">
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@(TokenLabel ?? L["NodeToken"].Value)</label>
+                <MudTextField T="string" Value="@Token" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+            </div>
+            <p class="m-0 text-sm text-muted">@(HelpText ?? L["NodeTokenHelp"].Value)</p>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@CloseButtonClick">@L["Close"]</MudButton>
+    </DialogActions>
+</MudDialog>

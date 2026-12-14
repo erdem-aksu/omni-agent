@@ -1,0 +1,11 @@
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="Title" Label="@L["Title"]" Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true"/>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@string.IsNullOrWhiteSpace(Title)" OnClick="@SaveClick">@L["Save"]</MudButton>
+    </DialogActions>
+</MudDialog>

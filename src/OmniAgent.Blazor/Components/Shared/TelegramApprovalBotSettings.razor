@@ -1,0 +1,14 @@
+@inherits OmniAgentComponentBase
+
+<section class="oa-card flex flex-col gap-4 p-5 sm:p-6">
+    <p class="m-0 text-sm text-muted">@L["TelegramApprovalsHelp"]</p>
+    <p class="m-0 text-sm font-medium">@(IsConfigured ? L["TelegramBotConfigured"] : L["TelegramBotNotConfigured"])</p>
+    <MudTextField T="string" @bind-Value="Token" InputType="InputType.Password" Label="@L["TelegramBotToken"]" Variant="Variant.Outlined" Margin="Margin.Dense" autocomplete="off"/>
+    <div class="flex flex-wrap justify-end gap-3">
+        @if (IsConfigured)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="@RemoveClick">@L["Remove"]</MudButton>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@string.IsNullOrWhiteSpace(Token)" OnClick="@SaveTokenClick">@L["Save"]</MudButton>
+    </div>
+</section>

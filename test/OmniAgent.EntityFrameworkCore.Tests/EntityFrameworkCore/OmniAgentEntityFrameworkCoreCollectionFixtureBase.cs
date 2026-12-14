@@ -1,0 +1,5 @@
+using Xunit;
+
+namespace OmniAgent.EntityFrameworkCore;
+
+public class OmniAgentEntityFrameworkCoreCollectionFixtureBase : ICollectionFixture<OmniAgentEntityFrameworkCoreFixture>;

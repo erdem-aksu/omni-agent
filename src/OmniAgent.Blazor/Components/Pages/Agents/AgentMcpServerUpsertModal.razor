@@ -1,0 +1,128 @@
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <CascadingValue Value="@_editContext">
+            <div class="flex flex-col gap-4">
+                @if (!EditingEntity.Id.HasValue)
+                {
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["McpServerCatalog"]</label>
+                        <MudSelect T="McpServerCatalogItem" Value="@_catalogItem" ValueChanged="@ApplyCatalogItem" ToStringFunc="@(x => x?.Title ?? string.Empty)" Placeholder="@L["McpServerCatalogPlaceholder"]" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var item in McpServerCatalog.Items.Where(x => _canUseHostAccess || x.TransportType != AgentMcpTransportType.Stdio))
+                            {
+                                <MudSelectItem T="McpServerCatalogItem" Value="@item">@item.Title</MudSelectItem>
+                            }
+                        </MudSelect>
+                        @if (_catalogItem != null)
+                        {
+                            <p class="mt-1 block text-xs text-muted">@L[_catalogItem.DescriptionKey]</p>
+                        }
+                    </div>
+                }
+
+                <div class="grid gap-4 md:grid-cols-2">
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["McpServerName"]</label>
+                        <MudTextField T="string" @bind-Value="@EditingEntity.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <ValidationMessage For="@(() => EditingEntity.Name)" class="oa-field-error"/>
+                    </div>
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["TransportType"]</label>
+                        <MudSelect T="AgentMcpTransportType" @bind-Value="@EditingEntity.TransportType" Disabled="@_isLockedStdio" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var transportType in _canUseHostAccess || _isLockedStdio ? GetEnumSelectList<AgentMcpTransportType>() : GetEnumSelectListWithout(AgentMcpTransportType.Stdio))
+                            {
+                                <MudSelectItem Value="@transportType.Value">@transportType.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                        @if (_isLockedStdio)
+                        {
+                            <p class="mt-1 block text-xs text-muted">@L["HostAccessPluginLocked"]</p>
+                        }
+                        <ValidationMessage For="@(() => EditingEntity.TransportType)" class="oa-field-error"/>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="mb-1.5 block text-sm font-medium">@L["McpServerEndpoint"]</label>
+                    <div class="flex items-start gap-2">
+                        <MudTextField T="string" @bind-Value="@EditingEntity.Endpoint" ReadOnly="@_isLockedStdio" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-1"/>
+                        @if (EditingEntity.TransportType == AgentMcpTransportType.Http)
+                        {
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@string.IsNullOrEmpty(EditingEntity.Endpoint)" OnClick="@AuthorizeClick">@L["Authorize"]</MudButton>
+                        }
+                    </div>
+                    <ValidationMessage For="@(() => EditingEntity.Endpoint)" class="oa-field-error"/>
+                    @if (EditingEntity.TransportType == AgentMcpTransportType.Stdio)
+                    {
+                        <p class="mt-1 block text-xs text-muted">@L["McpStdioTestHint"]</p>
+                    }
+                </div>
+
+                <section class="oa-card w-full p-4">
+                    <div class="mb-3 flex w-full flex-row items-center justify-between gap-3">
+                        <h4 class="m-0 text-sm font-semibold">@L["McpServerHeaders"]</h4>
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddHeaderClick">@L["Add"]</MudButton>
+                    </div>
+                    @if (EditingEntity.Headers != null)
+                    {
+                        <div class="flex flex-col gap-3">
+                            @foreach (var header in EditingEntity.Headers)
+                            {
+                                <div class="flex w-full flex-row items-center justify-between gap-3">
+                                    <div class="w-full flex-1">
+                                        <label class="mb-1.5 block text-sm font-medium">@L["HeaderName"]</label>
+                                        <MudTextField T="string" @bind-Value="header.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    </div>
+                                    <div class="w-full flex-1">
+                                        <label class="mb-1.5 block text-sm font-medium">@L["HeaderValue"]</label>
+                                        <MudTextField T="string" @bind-Value="header.Value" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    </div>
+                                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => RemoveHeader(header))"/>
+                                </div>
+                            }
+                        </div>
+                    }
+                </section>
+
+                <div class="grid gap-4 md:grid-cols-2">
+                    <div>
+                        <MudCheckBox T="bool" @bind-Value="@EditingEntity.IsActive" Color="Color.Primary" Label="@L["Active"]"/>
+                    </div>
+                </div>
+
+                @if (_testResult != null)
+                {
+                    <section class="oa-card w-full p-4">
+                        @if (_testResult.Success)
+                        {
+                            <span class="oa-badge oa-badge-success">@L["McpTestSucceeded", _testResult.Tools.Count]</span>
+                            <ul class="mb-0 mt-3 max-h-64 overflow-y-auto">
+                                @foreach (var tool in _testResult.Tools)
+                                {
+                                    <li class="text-sm">
+                                        <span class="font-medium">@tool.Name</span>
+                                        <span class="text-muted">@tool.Description</span>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        else
+                        {
+                            <span class="oa-badge oa-badge-danger">@L[$"McpTestError:{_testResult.Error}"]@(_testResult.StatusCode.HasValue ? $" (HTTP {_testResult.StatusCode})" : null)</span>
+                        }
+                    </section>
+                }
+            </div>
+
+            <FluentValidator Validator="@Validator"/>
+        </CascadingValue>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.NetworkCheck" Disabled="@(_isTesting || (_isLockedStdio && EditingEntity.TransportType == AgentMcpTransportType.Stdio))" OnClick="@TestClick">@(_isTesting ? L["McpTesting"] : L["McpTestConnection"])</MudButton>
+        <MudSpacer/>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="@SaveClick">@L["Save"]</MudButton>
+    </DialogActions>
+</MudDialog>

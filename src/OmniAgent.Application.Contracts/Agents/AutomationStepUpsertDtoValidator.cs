@@ -1,0 +1,34 @@
+using System.Linq;
+using FluentValidation;
+using OmniAgent.Validation;
+using Volo.Abp.DependencyInjection;
+
+namespace OmniAgent.Agents;
+
+public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationStepUpsertDto>
+{
+    public AutomationStepUpsertDtoValidator(IAbpLazyServiceProvider lazyServiceProvider) : base(lazyServiceProvider)
+    {
+        RuleFor(t => t.Name).NotEmpty().WithName(L["StepName"]);
+        RuleFor(t => t.Description).NotEmpty().When(t => t.ExecutionType == AutomationStepExecutionType.AIAssisted).WithName(L["StepDescription"]);
+        RuleFor(t => t.Action).NotEmpty().When(t => t.ExecutionType == AutomationStepExecutionType.Direct).WithName(L["StepAction"]);
+        RuleFor(t => t.Order).GreaterThan(0).WithName(L["StepOrder"]);
+        RuleFor(t => t.ExecutionType).IsInEnum().WithName(L["StepExecutionType"]);
+        RuleFor(t => t.Dependencies).Must((step, dependencies) => dependencies == null || dependencies.All(d => d > 0 && d < step.Order)).WithMessage(L["Validation:InvalidValue"]).WithName(L["Dependencies"]);
+
+        RuleFor(t => t.Parameters)
+            .Must(x => x.DistinctBy(s => s.Name).Count() == x.Count)
+            .WithMessage(L["Validation:MustBeUnique", L["ActionParameters"]])
+            .Must(m => m is not { Count: > 30 })
+            .WithMessage(L["Validation:ListCountExceedsLimit", 30])
+            .WithName(L["ActionParameters"])
+            .ForEach(
+                x => x.ChildRules(
+                    r =>
+                    {
+                        r.RuleFor(p => p.Name).NotEmpty().WithName(L["ParameterName"]);
+                    }
+                )
+            );
+    }
+}

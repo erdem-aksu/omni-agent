@@ -1,0 +1,22 @@
+@typeparam T
+@inherits OmniAgentComponentBase
+@implements IDisposable
+
+<div id="@_containerId" class="relative" @onfocusin="@OnInputFocusAsync" @onfocusout="@OnFocusOutAsync">
+    <MudTextField T="string" Value="@_text" ValueChanged="@OnTextChangedAsync" Immediate="true" Placeholder="@Placeholder" Disabled="@Disabled" Clearable="@Clearable" OnClearButtonClick="@ClearClickAsync" OnKeyDown="@OnInputKeyDownAsync" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ArrowDropDown" OnAdornmentClick="@ToggleOpenAsync"/>
+    <MudPopover Open="@_isOpen" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Fixed="true" Style="@PopoverStyle">
+        <div id="@_listId" style="height:@(ListHeight)px;overflow-y:auto;overflow-x:hidden;">
+            <Virtualize @ref="_virtualize" @key="_virtualizeKey" Context="item" ItemsProvider="@LoadItemsAsync" ItemSize="@ItemSize" OverscanCount="5" ItemComparer="@(ItemComparer ?? EqualityComparer<T>.Default)">
+                <ChildContent>
+                    <div style="@ItemStyle(item)" @onmousedown="@(() => _itemMouseDown = true)" @onmouseup="@(() => _itemMouseDown = false)" @onmouseenter="@(() => SetActiveForItem(item))" @onclick="@(() => SelectItemAsync(item))">@DisplayOf(item)</div>
+                </ChildContent>
+                <Placeholder>
+                    <div class="pa-4 text-sm text-muted">@L["Loading"]</div>
+                </Placeholder>
+                <EmptyContent>
+                    <div class="pa-4 text-center text-sm text-muted">@L["NoRecordsFound"]</div>
+                </EmptyContent>
+            </Virtualize>
+        </div>
+    </MudPopover>
+</div>

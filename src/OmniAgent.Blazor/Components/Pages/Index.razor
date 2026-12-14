@@ -1,0 +1,267 @@
+@page "/"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using OmniAgent.Agents
+@using OmniAgent.Extensions
+@inherits OmniAgentComponentBase
+@attribute [Authorize]
+
+<PageTitle>@L["Home"]</PageTitle>
+
+<PageHeader Icon="dashboard" Title="@L["Home"]" Subtitle="@L["QuickActionsDescription"]">
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@RefreshClick">@L["Refresh"]</MudButton>
+</PageHeader>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+    <a href="/agents/new" class="oa-card flex items-center gap-3 p-4 transition hover:border-primary/40 hover:bg-card-flat hover:shadow-md">
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-primary/10">
+            <i class="material-icons text-lg text-primary">add_circle</i>
+        </span>
+        <span class="text-sm font-medium">@L["CreateAgent"]</span>
+    </a>
+    <a href="/agents" class="oa-card flex items-center gap-3 p-4 transition hover:border-primary/40 hover:bg-card-flat hover:shadow-md">
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-primary/10">
+            <i class="material-icons text-lg text-primary">smart_toy</i>
+        </span>
+        <span class="text-sm font-medium">@L["ViewAgents"]</span>
+    </a>
+    <a href="/library" class="oa-card flex items-center gap-3 p-4 transition hover:border-primary/40 hover:bg-card-flat hover:shadow-md">
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-primary/10">
+            <i class="material-icons text-lg text-primary">file_upload</i>
+        </span>
+        <span class="text-sm font-medium">@L["ImportRecipe"]</span>
+    </a>
+    <a href="/chat" class="oa-card flex items-center gap-3 p-4 transition hover:border-primary/40 hover:bg-card-flat hover:shadow-md">
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-primary/10">
+            <i class="material-icons text-lg text-primary">chat</i>
+        </span>
+        <span class="text-sm font-medium">@L["Menu:Chat"]</span>
+    </a>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
+    <div class="oa-card p-5">
+        <div class="flex items-center justify-between">
+            <span class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-muted">
+                <i class="material-icons text-sm text-primary">smart_toy</i>
+                @L["TotalAgents"]
+            </span>
+            <a href="/agents" class="text-muted hover:text-muted-foreground">
+                <i class="material-icons text-base">open_in_new</i>
+            </a>
+        </div>
+        <p class="mt-2 text-3xl font-semibold tracking-tight tabular-nums">@AgentStatistics.TotalAgents.ToString()</p>
+    </div>
+    <div class="oa-card p-5">
+        <div class="flex items-center justify-between">
+            <span class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-muted">
+                <i class="material-icons text-sm text-amber-600 dark:text-amber-400">published_with_changes</i>
+                @L["DraftAgents"]
+            </span>
+            <a href="/agents" class="text-muted hover:text-muted-foreground">
+                <i class="material-icons text-base">open_in_new</i>
+            </a>
+        </div>
+        <p class="mt-2 text-3xl font-semibold tracking-tight tabular-nums">@AgentStatistics.DraftAgents.ToString()</p>
+    </div>
+    <div class="oa-card p-5">
+        <div class="flex items-center justify-between">
+            <span class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-muted">
+                <i class="material-icons text-sm text-emerald-600 dark:text-emerald-400">play_circle</i>
+                @L["RunningAgents"]
+            </span>
+            <a href="/agents" class="text-muted hover:text-muted-foreground">
+                <i class="material-icons text-base">open_in_new</i>
+            </a>
+        </div>
+        <p class="mt-2 text-3xl font-semibold tracking-tight tabular-nums">@AgentStatistics.RunningAgents.ToString()</p>
+    </div>
+    <div class="oa-card p-5">
+        <div class="flex items-center justify-between">
+            <span class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-muted">
+                <i class="material-icons text-sm text-red-600 dark:text-red-400">running_with_errors</i>
+                @L["ErrorAgents"]
+            </span>
+            <a href="/agents" class="text-muted hover:text-muted-foreground">
+                <i class="material-icons text-base">open_in_new</i>
+            </a>
+        </div>
+        <p class="mt-2 text-3xl font-semibold tracking-tight tabular-nums">@AgentStatistics.ErrorAgents.ToString()</p>
+    </div>
+    <div class="oa-card p-5">
+        <div class="flex h-6 items-center">
+            <span class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-muted">
+                <i class="material-icons text-sm text-primary">toll</i>
+                @L["TokensThisMonth"]
+            </span>
+        </div>
+        <p class="mt-2 text-3xl font-semibold tracking-tight tabular-nums">@TokenUsage.Used.ToString("N0")</p>
+        @if (TokenUsage.Limit > 0)
+        {
+            <p class="text-xs text-muted">/ @TokenUsage.Limit.ToString("N0")</p>
+        }
+    </div>
+</div>
+
+<div class="grid grid-cols-1 gap-3 mb-3 @(CanViewApprovals ? "lg:grid-cols-2" : null)">
+    @if (CanViewApprovals)
+    {
+        <div class="oa-card p-5">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="flex items-center gap-2 text-base font-semibold tracking-tight">
+                    <i class="material-icons text-lg text-muted">how_to_reg</i>
+                    @L["PendingApprovals"]
+                    @if (PendingApprovalCount > 0)
+                    {
+                        <span class="oa-badge oa-badge-warning">@PendingApprovalCount.ToString()</span>
+                    }
+                </h3>
+                <a href="/approvals" class="flex items-center gap-1 text-sm font-medium text-primary hover:text-primary/80">
+                    @L["ViewAll"]
+                    <i class="material-icons text-base">chevron_right</i>
+                </a>
+            </div>
+            @if (PendingApprovals.Count > 0)
+            {
+                <div>
+                    @foreach (var approval in PendingApprovals)
+                    {
+                        <a href="/approvals" class="flex items-center gap-3 rounded-lg p-3 transition-colors hover:bg-card-flat">
+                            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-primary/10">
+                                <i class="material-icons text-lg text-amber-600 dark:text-amber-400">pending</i>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p class="line-clamp-1 text-sm font-medium">@approval.Action</p>
+                                <p class="line-clamp-1 text-xs text-muted">@approval.AgentName · @approval.PluginName</p>
+                            </div>
+                            <span class="shrink-0 text-xs text-muted">@FormatTime(approval.RequestedAtUtc.UtcDateTime)</span>
+                        </a>
+                    }
+                </div>
+            }
+            else
+            {
+                <EmptyState Card="false" Icon="how_to_reg" Title="@L["ApprovalsEmptyTitle"]" Description="@L["ApprovalsEmptyText"]"/>
+            }
+        </div>
+    }
+
+    <div class="oa-card p-5">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="flex items-center gap-2 text-base font-semibold tracking-tight">
+                <i class="material-icons text-lg text-muted">history</i>
+                @L["RecentRuns"]
+            </h3>
+            <a href="/automations" class="flex items-center gap-1 text-sm font-medium text-primary hover:text-primary/80">
+                @L["ViewAll"]
+                <i class="material-icons text-base">chevron_right</i>
+            </a>
+        </div>
+        @if (RecentRuns.Count > 0)
+        {
+            <div>
+                @foreach (var run in RecentRuns)
+                {
+                    <a href="/automations/@run.Id" class="flex items-center gap-3 rounded-lg p-3 transition-colors hover:bg-card-flat">
+                        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-primary/10">
+                            <i class="material-icons text-lg text-primary">bolt</i>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <p class="line-clamp-1 text-sm font-medium">@run.Name</p>
+                            <p class="line-clamp-1 text-xs text-muted">@run.AgentName · @FormatTime(run.LastExecution!.Value)</p>
+                        </div>
+                        <span class="@($"oa-badge {GetRunBadgeClass(run.Status)}")">@L[GetRunStateKey(run.Status)]</span>
+                    </a>
+                }
+            </div>
+        }
+        else
+        {
+            <EmptyState Card="false" Icon="history" Title="@L["NoRecentRuns"]"/>
+        }
+    </div>
+</div>
+
+<div class="grid grid-cols-1 gap-3 @(CanViewBackgroundJobs ? "lg:grid-cols-2" : null)">
+    <div class="oa-card p-5">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="flex items-center gap-2 text-base font-semibold tracking-tight">
+                <i class="material-icons text-lg text-muted">smart_toy</i>
+                @L["RecentAgents"]
+            </h3>
+            <a href="/agents" class="flex items-center gap-1 text-sm font-medium text-primary hover:text-primary/80">
+                @L["ViewAll"]
+                <i class="material-icons text-base">chevron_right</i>
+            </a>
+        </div>
+        @if (RecentAgents.Count > 0)
+        {
+            <div>
+                @foreach (var agent in RecentAgents)
+                {
+                    var badgeClass = agent.Status switch
+                    {
+                        AgentStatus.Draft => "oa-badge-light",
+                        AgentStatus.Creating => "oa-badge-info",
+                        AgentStatus.Running => "oa-badge-success",
+                        AgentStatus.Stopped => "oa-badge-dark",
+                        AgentStatus.Error => "oa-badge-danger",
+                        AgentStatus.Suspended => "oa-badge-warning",
+                        _ => "oa-badge-light"
+                    };
+                    <a href="/agents/@agent.Id" class="flex items-center gap-3 rounded-lg p-3 transition-colors hover:bg-card-flat">
+                        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-primary/10">
+                            <i class="material-icons text-lg text-primary">smart_toy</i>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <p class="line-clamp-1 text-sm font-medium">@agent.Name</p>
+                        </div>
+                        <span class="@($"oa-badge {badgeClass}")">@agent.Status.GetLocalizedName(L)</span>
+                    </a>
+                }
+            </div>
+        }
+        else
+        {
+            <EmptyState Card="false" Icon="smart_toy" Title="@L["AgentsEmptyTitle"]" Description="@L["AgentsEmptyText"]">
+                <Actions>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" Href="/agents/new">@L["CreateAgent"]</MudButton>
+                </Actions>
+            </EmptyState>
+        }
+    </div>
+
+    @if (CanViewBackgroundJobs)
+    {
+        <div class="oa-card p-5">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="flex items-center gap-2 text-base font-semibold tracking-tight">
+                    <i class="material-icons text-lg text-muted">pending_actions</i>
+                    @L["Menu:BackgroundJobs"]
+                </h3>
+                <a href="/background-jobs" class="flex items-center gap-1 text-sm font-medium text-primary hover:text-primary/80">
+                    @L["ViewDetails"]
+                    <i class="material-icons text-base">chevron_right</i>
+                </a>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div class="rounded-lg bg-card-flat p-3 text-center">
+                    <p class="mb-1 text-xs text-muted">@L["QueuedJobs"]</p>
+                    <p class="text-xl font-semibold tabular-nums">@BackgroundJobStatistics.Enqueued.ToString()</p>
+                </div>
+                <div class="rounded-lg bg-card-flat p-3 text-center">
+                    <p class="mb-1 text-xs text-muted">@L["ScheduledJobs"]</p>
+                    <p class="text-xl font-semibold tabular-nums">@BackgroundJobStatistics.Recurring.ToString()</p>
+                </div>
+                <div class="rounded-lg bg-card-flat p-3 text-center">
+                    <p class="mb-1 text-xs text-muted">@L["TodaysSuccessfulJobs"]</p>
+                    <p class="text-xl font-semibold tabular-nums">@BackgroundJobStatistics.TodaySucceeded.ToString()</p>
+                </div>
+                <div class="rounded-lg bg-card-flat p-3 text-center">
+                    <p class="mb-1 text-xs text-muted">@L["TodaysFailedJobs"]</p>
+                    <p class="text-xl font-semibold tabular-nums">@BackgroundJobStatistics.TodayFailed.ToString()</p>
+                </div>
+            </div>
+        </div>
+    }
+</div>

@@ -1,0 +1,8 @@
+@* The complete text with removed and added lines marked, so nothing is hidden from the reviewer. *@
+
+<div class="overflow-auto rounded border p-2 font-mono text-xs" style="max-height: 40vh">
+    @foreach (var line in Lines)
+    {
+        <div class="whitespace-pre-wrap" style="@line.Style">@line.Marker @line.Text</div>
+    }
+</div>

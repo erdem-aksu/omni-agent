@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "OmniAgent.TranslationExtractor": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}

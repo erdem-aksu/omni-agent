@@ -1,0 +1,272 @@
+using System;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using OmniAgent.Agents;
+using OmniAgent.Agents.Plugins;
+using OmniAgent.EntityFrameworkCore;
+using OmniAgent.Nodes;
+using Shouldly;
+using Volo.Abp;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Identity;
+using Xunit;
+
+namespace OmniAgent.Chats;
+
+[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
+public class ChatControlCenterAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
+{
+    private static readonly Guid CurrentUserId = Guid.Parse("2e701e62-0953-4dd3-910b-dc6cc93ccb0d");
+
+    private IChatAgentManagementAppService ManagementService =>
+        ServiceProvider.GetRequiredService<IChatAgentManagementAppService>();
+
+    private IAgentTaskAppService AgentTaskAppService =>
+        ServiceProvider.GetRequiredService<IAgentTaskAppService>();
+
+    private IChatPendingActionAppService PendingActionAppService =>
+        ServiceProvider.GetRequiredService<IChatPendingActionAppService>();
+
+    private IChatSessionAppService ChatSessionAppService =>
+        ServiceProvider.GetRequiredService<IChatSessionAppService>();
+
+    private async Task EnsureUserAsync(Guid userId)
+    {
+        var userRepository = ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>();
+
+        if (!await userRepository.AnyAsync(x => x.Id == userId))
+        {
+            await userRepository.InsertAsync(new IdentityUser(userId, $"user-{userId:N}", $"{userId:N}@test.local"), autoSave: true);
+        }
+    }
+
+    private async Task<Agent> CreateAgentAsync(string name, AgentStatus status = AgentStatus.Stopped)
+    {
+        await EnsureUserAsync(CurrentUserId);
+
+        var nodeRepository = ServiceProvider.GetRequiredService<IRepository<Node, Guid>>();
+        var agentRepository = ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>();
+        var agentPluginRepository = ServiceProvider.GetRequiredService<IRepository<AgentPlugin, Guid>>();
+
+        var node = new Node
+        {
+            Name = $"node-{Guid.NewGuid():N}",
+            Host = "localhost",
+            Config = "{}",
+            MaxAgents = 10
+        };
+
+        await nodeRepository.InsertAsync(node, autoSave: true);
+
+        var agent = new Agent
+        {
+            Name = name,
+            Version = "latest",
+            Status = status,
+            UserId = CurrentUserId,
+            NodeId = node.Id,
+            ModelConfig = new AgentModelConfig
+            {
+                Type = AgentModelProviderIds.OpenAI,
+                Model = "gpt-test",
+                MaxInputTokens = 128000,
+                MaxOutputTokens = 8192,
+                Temperature = 1,
+                TopP = 1
+            }
+        };
+
+        await agentRepository.InsertAsync(agent, autoSave: true);
+
+        await agentPluginRepository.InsertAsync(new AgentPlugin
+        {
+            AgentId = agent.Id,
+            PluginName = "WebChat",
+            IsEnabled = true,
+            Configuration = new AgentPluginConfigurationDictionary()
+        }, autoSave: true);
+
+        return agent;
+    }
+
+    [Fact]
+    public async Task Management_List_And_Resolve_Should_Work_And_Reject_Ambiguous()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var suffix = Guid.NewGuid().ToString("N")[..8];
+            var first = await CreateAgentAsync($"DupAgent{suffix}A");
+            await CreateAgentAsync($"DupAgent{suffix}B");
+
+            var agents = await ManagementService.ListAgentsAsync(CurrentUserId);
+            agents.ShouldContain(x => x.Id == first.Id && x.WebChatEnabled);
+
+            var resolvedId = await ManagementService.ResolveAgentIdAsync(CurrentUserId, first.Name);
+            resolvedId.ShouldBe(first.Id);
+
+            await Should.ThrowAsync<UserFriendlyException>(
+                async () => await ManagementService.ResolveAgentIdAsync(CurrentUserId, $"DupAgent{suffix}"));
+
+            await Should.ThrowAsync<UserFriendlyException>(
+                async () => await ManagementService.ResolveAgentIdAsync(CurrentUserId, $"missing-{suffix}"));
+        });
+    }
+
+    [Fact]
+    public async Task Management_RecentLogs_OnlyErrors_Should_Filter()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync($"log-agent-{Guid.NewGuid():N}");
+            var logRepository = ServiceProvider.GetRequiredService<IRepository<AgentLog, Guid>>();
+
+            await logRepository.InsertAsync(new AgentLog { AgentId = agent.Id, Message = "started ok" }, autoSave: true);
+            await logRepository.InsertAsync(new AgentLog { AgentId = agent.Id, Message = "Error: something failed" }, autoSave: true);
+
+            var all = await ManagementService.GetRecentLogsAsync(CurrentUserId, agent.Name, 10, onlyErrors: false);
+            all.Count.ShouldBe(2);
+
+            var errors = await ManagementService.GetRecentLogsAsync(CurrentUserId, agent.Name, 10, onlyErrors: true);
+            errors.Count.ShouldBe(1);
+            errors[0].Message.ShouldContain("Error");
+        });
+    }
+
+    [Fact]
+    public async Task AgentTask_Create_Complete_And_Depth_Guards()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var from = await CreateAgentAsync($"task-from-{Guid.NewGuid():N}");
+            var to = await CreateAgentAsync($"task-to-{Guid.NewGuid():N}");
+
+            var task = await AgentTaskAppService.CreateAsync(new CreateAgentTaskDto
+            {
+                OwnerUserId = CurrentUserId,
+                FromAgentId = from.Id,
+                ToAgentId = to.Id,
+                TaskText = "Summarize the report"
+            });
+
+            task.Status.ShouldBe(AgentTaskStatus.Pending);
+            task.CorrelationId.ShouldNotBe(Guid.Empty);
+
+            var undelivered = await AgentTaskAppService.GetUndeliveredForAgentAsync(CurrentUserId, to.Id);
+            undelivered.ShouldContain(x => x.Id == task.Id);
+
+            await AgentTaskAppService.MarkDeliveredAsync(task.Id, CurrentUserId);
+            await AgentTaskAppService.MarkRunningAsync(task.Id, CurrentUserId);
+            var completed = await AgentTaskAppService.CompleteAsync(task.Id, CurrentUserId, true, "Done summary", null);
+
+            completed.Status.ShouldBe(AgentTaskStatus.Completed);
+            completed.Result.ShouldBe("Done summary");
+
+            await Should.ThrowAsync<UserFriendlyException>(async () =>
+                await AgentTaskAppService.CreateAsync(new CreateAgentTaskDto
+                {
+                    OwnerUserId = CurrentUserId,
+                    FromAgentId = from.Id,
+                    ToAgentId = from.Id,
+                    TaskText = "self"
+                }));
+
+            await Should.ThrowAsync<UserFriendlyException>(async () =>
+                await AgentTaskAppService.CreateAsync(new CreateAgentTaskDto
+                {
+                    OwnerUserId = CurrentUserId,
+                    FromAgentId = from.Id,
+                    ToAgentId = to.Id,
+                    TaskText = "too deep",
+                    Depth = 6
+                }));
+        });
+    }
+
+    [Fact]
+    public async Task PendingAction_Create_Cancel_And_Failed_Execute()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync($"pending-agent-{Guid.NewGuid():N}");
+            var session = await ChatSessionAppService.CreateAsync(new CreateChatSessionDto { AgentId = agent.Id });
+
+            var action = await PendingActionAppService.CreateAsync(CurrentUserId, new CreateChatPendingActionDto
+            {
+                ChatSessionId = session.Id,
+                RequestedByAgentId = agent.Id,
+                ActionType = ChatPendingActionTypes.StartAgent,
+                Title = "Start the agent",
+                ParametersJson = JsonSerializer.Serialize(new { agentId = Guid.NewGuid() })
+            });
+
+            action.Status.ShouldBe(ChatPendingActionStatus.Pending);
+
+            var bySession = await PendingActionAppService.GetBySessionAsync(CurrentUserId, session.Id);
+            bySession.ShouldContain(x => x.Id == action.Id);
+
+            var cancelled = await PendingActionAppService.CancelAsync(CurrentUserId, action.Id);
+            cancelled.Status.ShouldBe(ChatPendingActionStatus.Cancelled);
+
+            var second = await PendingActionAppService.CreateAsync(CurrentUserId, new CreateChatPendingActionDto
+            {
+                ChatSessionId = session.Id,
+                RequestedByAgentId = agent.Id,
+                ActionType = ChatPendingActionTypes.StartAgent,
+                Title = "Start missing agent",
+                ParametersJson = JsonSerializer.Serialize(new { agentId = Guid.NewGuid() })
+            });
+
+            var executed = await PendingActionAppService.ExecuteAsync(CurrentUserId, second.Id);
+            executed.Status.ShouldBe(ChatPendingActionStatus.Failed);
+            executed.ErrorMessage.ShouldNotBeNullOrWhiteSpace();
+        });
+    }
+
+    [Fact]
+    public async Task PendingAction_CreateAutomation_With_Steps_Should_Add_Automation()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync($"automation-agent-{Guid.NewGuid():N}");
+            var session = await ChatSessionAppService.CreateAsync(new CreateChatSessionDto { AgentId = agent.Id });
+
+            var parameters = new
+            {
+                agentId = agent.Id,
+                name = "Created via chat",
+                description = "Do a thing every morning",
+                automationType = "Manual",
+                steps = new[]
+                {
+                    new
+                    {
+                        order = 1,
+                        name = "Step one",
+                        description = "Say hello",
+                        executionType = "AIAssisted",
+                        parameters = Array.Empty<object>(),
+                        dependencies = Array.Empty<int>()
+                    }
+                }
+            };
+
+            var action = await PendingActionAppService.CreateAsync(CurrentUserId, new CreateChatPendingActionDto
+            {
+                ChatSessionId = session.Id,
+                RequestedByAgentId = agent.Id,
+                ActionType = ChatPendingActionTypes.CreateAutomation,
+                Title = "Create automation",
+                ParametersJson = JsonSerializer.Serialize(parameters)
+            });
+
+            var executed = await PendingActionAppService.ExecuteAsync(CurrentUserId, action.Id);
+
+            executed.ErrorMessage.ShouldBeNull();
+            executed.Status.ShouldBe(ChatPendingActionStatus.Executed);
+
+            var automations = await ManagementService.ListAutomationsAsync(CurrentUserId, agent.Name);
+            automations.ShouldContain(x => x.Name == "Created via chat" && x.StepCount == 1);
+        });
+    }
+}

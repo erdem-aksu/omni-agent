@@ -1,0 +1,10 @@
+namespace OmniAgent.Agents;
+
+public class LibraryAutomationMcpServer
+{
+    public string Name { get; set; } = null!;
+
+    public string Endpoint { get; set; } = null!;
+
+    public AgentMcpTransportType TransportType { get; set; }
+}

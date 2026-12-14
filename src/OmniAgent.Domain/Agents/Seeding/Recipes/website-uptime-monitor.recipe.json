@@ -1,0 +1,68 @@
+{
+  "Format": "OmniAgent.Recipe",
+  "Version": 1,
+  "ExportedAt": "2026-12-10T08:00:00Z",
+  "Agent": {
+    "Name": "Website Uptime Monitor",
+    "Description": "Checks a website every 5 minutes and alerts on Telegram when it is unreachable or returns an error. After importing, change the URL in the automation steps and set your Telegram bot token.",
+    "Version": "latest",
+    "ModelConfig": {
+      "Type": "Ollama",
+      "Model": "llama3.1",
+      "MaxInputTokens": 128000,
+      "MaxOutputTokens": 8192,
+      "ChatSystemPrompt": "You are a monitoring assistant. Only report a problem when a check actually fails.",
+      "Temperature": 0.1,
+      "TopP": 1.0,
+      "Endpoint": "http://localhost:11434"
+    },
+    "Plugins": [
+      {
+        "PluginName": "Http",
+        "IsEnabled": true,
+        "Configuration": {}
+      },
+      {
+        "PluginName": "Telegram",
+        "IsEnabled": false,
+        "Configuration": {
+          "AllowPrivateMessages": true
+        }
+      }
+    ],
+    "Automations": [
+      {
+        "Name": "Check website uptime",
+        "Description": "GET https://example.com every 5 minutes. If the request fails or the status is not 2xx, send an alert on Telegram with the status and time.",
+        "Type": "Scheduled",
+        "Priority": "High",
+        "Cron": "*/5 * * * *",
+        "StepMode": "Sequential",
+        "ContinueOnStepFailure": true,
+        "MaxRetries": 0,
+        "IsActive": true,
+        "Steps": [
+          {
+            "Order": 1,
+            "ExecutionType": "AIAssisted",
+            "Name": "Ping website",
+            "Description": "Send an HTTP GET request to https://example.com and note the status code.",
+            "Parameters": [],
+            "Dependencies": []
+          },
+          {
+            "Order": 2,
+            "ExecutionType": "AIAssisted",
+            "Name": "Alert on failure",
+            "Description": "Only if the previous step failed or returned a non-2xx status: send an alert message on Telegram.",
+            "Condition": "Previous step failed or status is not 2xx",
+            "Parameters": [],
+            "Dependencies": [
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

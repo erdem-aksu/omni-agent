@@ -1,0 +1,390 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using OmniAgent.Agents;
+using OmniAgent.BackgroundJobs;
+using OmniAgent.Data;
+using OmniAgent.Emailing;
+using OmniAgent.EntityFrameworkCore;
+using Shouldly;
+using Volo.Abp;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Identity;
+using Volo.Abp.Security.Claims;
+using Volo.Abp.Timing;
+using Volo.Abp.Uow;
+using Xunit;
+
+namespace OmniAgent.Nodes;
+
+[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
+public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
+{
+    private INodeAppService NodeAppService => ServiceProvider.GetRequiredService<INodeAppService>();
+
+    private IRepository<Node, Guid> NodeRepository => ServiceProvider.GetRequiredService<IRepository<Node, Guid>>();
+
+    private IRepository<Agent, Guid> AgentRepository => ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>();
+
+    [Fact]
+    public async Task Enroll_Should_Accept_A_Registration_Token_Only_Once()
+    {
+        var registration = await NodeAppService.CreateRegistrationTokenAsync();
+
+        var result = await NodeAppService.EnrollAsync(new NodeEnrollDto { RegistrationToken = registration.Token, Name = "box" });
+
+        (await NodeAppService.HeartbeatAsync(new NodeHeartbeatDto { Token = result.Token })).NodeId.ShouldBe(result.NodeId);
+        await Should.ThrowAsync<UserFriendlyException>(
+            () => NodeAppService.EnrollAsync(new NodeEnrollDto { RegistrationToken = registration.Token, Name = "other" })
+        );
+        (await NodeRepository.GetAsync(result.NodeId)).TokenHash.ShouldNotBe(result.Token);
+    }
+
+    [Fact]
+    public async Task Enroll_Should_Reject_Unknown_And_Expired_Tokens()
+    {
+        var token = NodeTokens.Generate();
+        await ServiceProvider.GetRequiredService<IRepository<NodeRegistrationToken, Guid>>().InsertAsync(
+            new NodeRegistrationToken(Guid.NewGuid())
+            {
+                TokenHash = NodeTokens.Hash(token),
+                ExpiresAtUtc = ServiceProvider.GetRequiredService<IClock>().Now.AddMinutes(-1)
+            },
+            autoSave: true
+        );
+
+        await Should.ThrowAsync<UserFriendlyException>(
+            () => NodeAppService.EnrollAsync(new NodeEnrollDto { RegistrationToken = token, Name = "late" })
+        );
+        await Should.ThrowAsync<UserFriendlyException>(
+            () => NodeAppService.EnrollAsync(new NodeEnrollDto { RegistrationToken = NodeTokens.Generate(), Name = "guess" })
+        );
+    }
+
+    [Fact]
+    public async Task Disabled_Node_Token_Should_Stop_Working_Everywhere()
+    {
+        var node = await CreateNodeAsync();
+        var token = await NodeAppService.RegenerateTokenAsync(node.Id);
+        var agent = await CreateAgentAsync(node.Id);
+
+        await NodeAppService.SetDisabledAsync(node.Id, true);
+
+        await Should.ThrowAsync<UserFriendlyException>(
+            () => NodeAppService.HeartbeatAsync(new NodeHeartbeatDto { Token = token })
+        );
+        await Should.ThrowAsync<UserFriendlyException>(
+            () => NodeAppService.RegisterNodeAsync(new NodeRegisterDto { Token = token })
+        );
+        await Should.ThrowAsync<UserFriendlyException>(() => NodeAppService.RegenerateTokenAsync(node.Id));
+
+        using (UseAgentClient(agent.Id))
+        {
+            var approvals = ServiceProvider.GetRequiredService<IApprovalAppService>();
+
+            await Should.ThrowAsync<UserFriendlyException>(
+                () => approvals.CreateForClientAsync(
+                    new ApprovalCreateDto
+                    {
+                        Token = token,
+                        ExternalId = Guid.NewGuid().ToString("N"),
+                        AgentId = agent.Id,
+                        Action = "run",
+                        ExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(1)
+                    }
+                )
+            );
+            await Should.ThrowAsync<UserFriendlyException>(
+                () => approvals.GetDecisionForClientAsync(
+                    new ApprovalDecisionDto { Token = token, ExternalId = Guid.NewGuid().ToString("N") }
+                )
+            );
+        }
+
+        await NodeAppService.SetDisabledAsync(node.Id, false);
+
+        await Should.ThrowAsync<UserFriendlyException>(
+            () => NodeAppService.HeartbeatAsync(new NodeHeartbeatDto { Token = token })
+        );
+    }
+
+    [Fact]
+    public async Task Register_Should_Replace_Capabilities_And_Keep_Admin_Tags()
+    {
+        var node = await CreateNodeAsync(x => x.Tags = ["gpu"]);
+        var token = await NodeAppService.RegenerateTokenAsync(node.Id);
+
+        await NodeAppService.RegisterNodeAsync(new NodeRegisterDto { Token = token, Capabilities = ["Git", "process"] });
+        await NodeAppService.RegisterNodeAsync(new NodeRegisterDto { Token = token, Capabilities = ["git"] });
+
+        var reloaded = await NodeRepository.GetAsync(node.Id);
+
+        reloaded.Capabilities.ShouldBe("[\"git\"]");
+        reloaded.Tags.ShouldBe(new[] { "gpu" });
+    }
+
+    [Fact]
+    public async Task Placement_Should_Deny_Disabled_Offline_And_Untagged_Nodes()
+    {
+        var tag = $"t-{Guid.NewGuid():N}";
+        var disabled = await CreateNodeAsync(x =>
+        {
+            x.Tags = [tag];
+            x.IsDisabled = true;
+        });
+        var offline = await CreateNodeAsync(x =>
+        {
+            x.Tags = [tag];
+            x.OfflineSinceUtc = DateTime.UtcNow;
+        });
+        var untagged = await CreateNodeAsync();
+
+        foreach (var nodeId in new[] { disabled.Id, offline.Id, untagged.Id, Guid.Empty })
+        {
+            await WithUnitOfWorkAsync(
+                async () => await Should.ThrowAsync<UserFriendlyException>(() => UpsertAgentAsync(nodeId, tag))
+            );
+        }
+    }
+
+    [Fact]
+    public async Task Placement_Should_Choose_The_Node_With_The_Required_Tag()
+    {
+        var tag = $"t-{Guid.NewGuid():N}";
+        await CreateNodeAsync();
+        var tagged = await CreateNodeAsync(x => x.Tags = [tag]);
+        var userId = await CreateUserAsync();
+
+        using (UseUser(userId))
+        {
+            AgentDto? created = null;
+
+            await WithUnitOfWorkAsync(async () => created = await UpsertAgentAsync(Guid.Empty, tag));
+
+            created!.NodeId.ShouldBe(tagged.Id);
+            created.RequiredTags.ShouldBe(new[] { tag });
+        }
+    }
+
+    [Fact]
+    public async Task Editing_A_Disabled_Node_Should_Keep_It_Disabled_And_List_Its_Tags()
+    {
+        var node = await CreateNodeAsync(x =>
+        {
+            x.IsDisabled = true;
+            x.IsEnrolled = true;
+        });
+
+        await WithUnitOfWorkAsync(
+            async () => await NodeAppService.UpsertAsync(
+                new NodeUpsertDto
+                {
+                    Id = node.Id,
+                    Name = node.Name,
+                    Kind = NodeKind.Docker,
+                    Host = "npipe://./pipe/docker_engine",
+                    Tags = [" GPU ", "gpu"],
+                    ConcurrencyStamp = node.ConcurrencyStamp
+                }
+            )
+        );
+
+        var list = await NodeAppService.GetGridPagedListAsync(new GridPagedResultRequestDto { Top = 1000 });
+        var item = list.Data.Single(x => x.Id == node.Id);
+
+        item.Tags.ShouldBe(new[] { "gpu" });
+        item.IsDisabled.ShouldBeTrue();
+        item.IsEnrolled.ShouldBeTrue();
+        item.Kind.ShouldBe(NodeKind.LocalWorker);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Reassign_Should_Not_Move_Without_Opt_In_And_Confirmed_Removal(bool optIn, bool removed)
+    {
+        var tag = $"t-{Guid.NewGuid():N}";
+        var (source, target) = await CreateDockerPairAsync(tag, optIn);
+        var agent = await CreateAgentAsync(source.Id, tag);
+        var remover = new FakeContainerRemover(removed && optIn);
+        var jobs = new FakeJobManager();
+
+        await ReassignAsync([source, target], remover, jobs);
+
+        var reloaded = await AgentRepository.GetAsync(agent.Id);
+
+        reloaded.NodeId.ShouldBe(source.Id);
+        reloaded.ContainerId.ShouldBe("container");
+        jobs.Enqueued.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Reassign_Should_Move_Only_After_The_Old_Container_Is_Gone()
+    {
+        var tag = $"t-{Guid.NewGuid():N}";
+        var (source, target) = await CreateDockerPairAsync(tag, optIn: true);
+        var agent = await CreateAgentAsync(source.Id, tag);
+        var jobs = new FakeJobManager();
+
+        await ReassignAsync([source, target], new FakeContainerRemover(true), jobs);
+
+        var reloaded = await AgentRepository.GetAsync(agent.Id);
+
+        reloaded.NodeId.ShouldBe(target.Id);
+        reloaded.ContainerId.ShouldBeNull();
+        reloaded.ClientTokenHash.ShouldBeNull();
+        reloaded.Status.ShouldBe(AgentStatus.Creating);
+        jobs.Enqueued.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Offline_Monitor_Should_Ignore_Idle_Nodes_And_Alert_Once()
+    {
+        var stale = ServiceProvider.GetRequiredService<IClock>().Now.AddHours(-1);
+        var idle = new Node(Guid.NewGuid()) { Name = "idle", LastHeartbeatAtUtc = stale };
+        var busy = new Node(Guid.NewGuid()) { Name = "busy", LastHeartbeatAtUtc = stale };
+        var agent = new Agent { NodeId = busy.Id, Status = AgentStatus.Running, LastModificationTime = stale };
+        var emailer = new FakeEmailer();
+        var monitor = new NodeOfflineMonitor(emailer, ServiceProvider.GetRequiredService<IClock>(), NullLogger<NodeOfflineMonitor>.Instance);
+
+        await monitor.MarkOfflineAsync([idle, busy], [agent]);
+        await monitor.MarkOfflineAsync([idle, busy], [agent]);
+
+        idle.OfflineSinceUtc.ShouldBeNull();
+        busy.OfflineSinceUtc.ShouldNotBeNull();
+        emailer.OfflineAlerts.ShouldBe(1);
+    }
+
+    private Task ReassignAsync(List<Node> nodes, INodeContainerRemover remover, IHangfireJobManager jobs) =>
+        WithUnitOfWorkAsync(
+            async () => await new NodeAgentReassigner(
+                AgentRepository,
+                remover,
+                jobs,
+                ServiceProvider.GetRequiredService<IUnitOfWorkManager>(),
+                NullLogger<NodeAgentReassigner>.Instance
+            ).ReassignAsync(nodes)
+        );
+
+    private async Task<(Node Source, Node Target)> CreateDockerPairAsync(string tag, bool optIn)
+    {
+        var source = await CreateNodeAsync(x =>
+        {
+            x.Kind = NodeKind.Docker;
+            x.Tags = [tag];
+            x.IsDisabled = true;
+            x.ReassignAgents = optIn;
+        });
+        var target = await CreateNodeAsync(x =>
+        {
+            x.Kind = NodeKind.Docker;
+            x.Tags = [tag];
+            x.TokenHash = NodeTokens.Hash(NodeTokens.Generate());
+        });
+
+        return (source, target);
+    }
+
+    private Task<Node> CreateNodeAsync(Action<Node>? configure = null)
+    {
+        var node = new Node(Guid.NewGuid()) { Name = $"node-{Guid.NewGuid():N}", Kind = NodeKind.LocalWorker };
+        configure?.Invoke(node);
+
+        return NodeRepository.InsertAsync(node, autoSave: true);
+    }
+
+    private async Task<Guid> CreateUserAsync()
+    {
+        var id = Guid.NewGuid();
+
+        await ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>()
+            .InsertAsync(new IdentityUser(id, $"user-{id:N}", $"{id:N}@test.local"), autoSave: true);
+
+        return id;
+    }
+
+    private async Task<Agent> CreateAgentAsync(Guid nodeId, string? requiredTag = null) =>
+        await AgentRepository.InsertAsync(
+            new Agent(Guid.NewGuid())
+            {
+                Name = $"agent-{Guid.NewGuid():N}",
+                Version = "latest",
+                Status = AgentStatus.Running,
+                UserId = await CreateUserAsync(),
+                NodeId = nodeId,
+                ContainerId = "container",
+                ClientTokenHash = "hash",
+                RequiredTags = requiredTag == null ? [] : [requiredTag],
+                ModelConfig = new AgentModelConfig { Type = AgentModelProviderIds.OpenAI, Model = "gpt-test" }
+            },
+            autoSave: true
+        );
+
+    private Task<AgentDto> UpsertAgentAsync(Guid nodeId, string requiredTag) =>
+        ServiceProvider.GetRequiredService<IAgentAppService>().UpsertAsync(
+            new AgentUpsertDto
+            {
+                Name = $"agent-{Guid.NewGuid():N}",
+                Version = "latest",
+                NodeId = nodeId,
+                RequiredTags = [requiredTag],
+                ModelConfig = new AgentModelConfigUpsertDto
+                {
+                    Type = AgentModelProviderIds.OpenAI,
+                    Model = "gpt-test",
+                    ApiKey = "key"
+                }
+            }
+        );
+
+    private IDisposable UseAgentClient(Guid agentId) =>
+        UsePrincipal(
+            new Claim(AbpClaimTypes.ClientId, AgentClientConsts.ClientId),
+            new Claim(AgentClientConsts.ClaimType, agentId.ToString())
+        );
+
+    private IDisposable UseUser(Guid userId) => UsePrincipal(new Claim(AbpClaimTypes.UserId, userId.ToString()));
+
+    private IDisposable UsePrincipal(params Claim[] claims) =>
+        ServiceProvider.GetRequiredService<ICurrentPrincipalAccessor>()
+            .Change(new ClaimsPrincipal(new ClaimsIdentity(claims, "Test")));
+
+    private sealed class FakeContainerRemover(bool result) : INodeContainerRemover
+    {
+        public Task<bool> TryRemoveAsync(Node node, Guid agentId) => Task.FromResult(result);
+    }
+
+    private sealed class FakeJobManager : IHangfireJobManager
+    {
+        public int Enqueued { get; private set; }
+
+        public Task<string> EnqueueAsync<TJob>(object? args = null, string queue = "default", TimeSpan? delay = null)
+        {
+            Enqueued++;
+
+            return Task.FromResult(string.Empty);
+        }
+
+        public Task<bool> DeleteAsync(string jobId) => Task.FromResult(true);
+    }
+
+    private sealed class FakeEmailer : IWorkflowEmailer
+    {
+        public int OfflineAlerts { get; private set; }
+
+        public Task SendPasswordResetAsync(IdentityUser user, string url) => Task.CompletedTask;
+
+        public Task SendEmailConfirmationAsync(IdentityUser user, string url) => Task.CompletedTask;
+
+        public Task SendNodeOfflineAsync(string nodeName, DateTime lastHeartbeatAtUtc)
+        {
+            OfflineAlerts++;
+
+            return Task.CompletedTask;
+        }
+    }
+}

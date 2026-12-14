@@ -1,0 +1,32 @@
+@using OmniAgent.Permissions
+@inherits OmniAgentComponentBase
+@attribute [Authorize(OmniAgentPermissions.Identity.Roles.Create)]
+
+<MudDialog>
+    <DialogContent>
+        <CascadingValue Value="@_editContext">
+            <div>
+                <FluentValidator Validator="@Validator"/>
+
+                <div class="flex flex-col gap-4">
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["RoleName"]</label>
+                        <MudTextField T="string" @bind-Value="@NewEntity.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <ValidationMessage For="@(() => NewEntity.Name)" class="oa-field-error"/>
+                    </div>
+                    <div>
+                        <MudCheckBox T="bool" @bind-Value="@NewEntity.IsDefault" Color="Color.Primary" Label="@L["Default"]"/>
+                        <p class="-mt-2 pl-12 text-xs text-muted">@L["DefaultRoleHelpText"]</p>
+                    </div>
+                    <div>
+                        <MudCheckBox T="bool" @bind-Value="@NewEntity.IsPublic" Color="Color.Primary" Label="@L["RoleIsPublic"]"/>
+                    </div>
+                </div>
+            </div>
+        </CascadingValue>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+    </DialogActions>
+</MudDialog>

@@ -1,0 +1,66 @@
+@inherits OmniAgentComponentBase
+
+<div class="mb-6 flex items-start justify-between flex-wrap gap-4">
+    <div class="flex min-w-0 items-center gap-3">
+        @if (!string.IsNullOrEmpty(Icon))
+        {
+            <span class="@($"flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ring-1 ring-emerald-600/10 {TileClass ?? "bg-emerald-50 dark:bg-emerald-400/10"}")">
+                <i class="@($"material-icons text-2xl {IconClass ?? "text-primary"}")">@Icon</i>
+            </span>
+        }
+        <div class="min-w-0">
+            @if (!string.IsNullOrEmpty(BackHref))
+            {
+                <a href="@BackHref" class="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-muted hover:text-primary">
+                    <span class="material-icons text-sm leading-none">arrow_back</span>
+                    @BackText
+                </a>
+            }
+            <div class="mt-0.5 flex items-center gap-2 flex-wrap">
+                <h1 class="break-words text-2xl font-semibold tracking-tight">@Title</h1>
+                @TitleSuffix
+            </div>
+            @if (!string.IsNullOrEmpty(Subtitle))
+            {
+                <p class="mt-1 text-sm text-muted">@Subtitle</p>
+            }
+        </div>
+    </div>
+    @if (ChildContent != null)
+    {
+        <div class="flex items-center flex-wrap gap-2">
+            @ChildContent
+        </div>
+    }
+</div>
+
+@code {
+
+    [Parameter]
+    public string? Icon { get; set; }
+
+    [Parameter]
+    public string? TileClass { get; set; }
+
+    [Parameter]
+    public string? IconClass { get; set; }
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    [Parameter]
+    public string? BackHref { get; set; }
+
+    [Parameter]
+    public string? BackText { get; set; }
+
+    [Parameter]
+    public RenderFragment? TitleSuffix { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+}

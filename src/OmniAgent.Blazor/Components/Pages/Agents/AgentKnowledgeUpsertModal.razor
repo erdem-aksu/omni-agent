@@ -1,0 +1,44 @@
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <Loading IsLoading="@(EditingEntity == null)"/>
+
+        @if (EditingEntity != null)
+        {
+            <CascadingValue Value="@_editContext">
+                <div class="flex flex-col gap-4">
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["Title"]</label>
+                        <MudTextField T="string" @bind-Value="@EditingEntity.Title" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <ValidationMessage For="@(() => EditingEntity.Title)" class="oa-field-error"/>
+                    </div>
+
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["File"]</label>
+                        <div class="m-2">
+                            <div class="flex w-full items-center justify-between rounded p-2">
+                                <InputFile OnChange="@(args => SaveFile(args.File))" accept=".pdf, .docx, .txt, .md" class="w-full"/>
+                            </div>
+                        </div>
+                        <ValidationMessage For="@(() => EditingEntity.File)" class="oa-field-error"/>
+                    </div>
+
+                    <p class="self-center text-xs font-medium uppercase tracking-wider text-muted">@L["Or"]</p>
+
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["Content"]</label>
+                        <MudTextField T="string" @bind-Value="@EditingEntity.Content" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="6"/>
+                        <ValidationMessage For="@(() => EditingEntity.Content)" class="oa-field-error"/>
+                    </div>
+                </div>
+
+                <FluentValidator Validator="@Validator"/>
+            </CascadingValue>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@CancelButtonClick">@L["Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+    </DialogActions>
+</MudDialog>

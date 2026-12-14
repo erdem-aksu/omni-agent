@@ -1,0 +1,173 @@
+@using System.Text.Json
+@using System.Threading
+@inherits OmniAgentComponentBase
+@implements IDisposable
+
+<div class="relative" @onmouseenter="@OnMouseEnter" @onmouseleave="@OnMouseLeave">
+    <span id="@_elementId" class="@TextClass" style="@TextStyle" @onclick="@TogglePopover" @onclick:stopPropagation="true">@Text</span>
+    <MudPopover Open="@_isOpen" Delay="150" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Class="pa-4" Style="@PopoverStyle">
+        <div @onmouseenter="@CancelClose" @onmouseleave="@OnMouseLeave">
+        <div class="mb-2 flex items-center gap-2">
+            <span class="flex-1 text-sm font-semibold">@Title</span>
+            <MudTooltip Text="@L["ClickToCopy"]">
+                <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" Color="Color.Primary" OnClick="@CopyClick"/>
+            </MudTooltip>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Default" OnClick="@ClosePopover"/>
+        </div>
+        <pre class="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm select-text">@Text</pre>
+        </div>
+    </MudPopover>
+</div>
+
+@code {
+
+    [Parameter]
+    public string? Text { get; set; }
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public int Lines { get; set; } = 2;
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    [Parameter]
+    public string? Style { get; set; }
+
+    [Parameter]
+    public string PopoverWidth { get; set; } = "480px";
+
+    private readonly string _elementId = $"overflow-text-{Guid.NewGuid():N}";
+
+    private bool _isOpen;
+
+    private bool _isOverflowing;
+
+    private string? _measuredText;
+
+    private string TextClass => _isOverflowing ? $"block cursor-pointer {Class}".Trim() : $"block {Class}".Trim();
+
+    private string TextStyle => (Lines <= 1
+        ? "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+        : $"display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:{Lines};overflow:hidden;") + (Style ?? string.Empty);
+
+    private string PopoverStyle => $"width:{PopoverWidth};max-width:90vw";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_measuredText == Text)
+        {
+            return;
+        }
+
+        _measuredText = Text;
+        _isOpen = false;
+
+        try
+        {
+            _isOverflowing = await JSRuntime.InvokeAsync<bool>(
+                "eval",
+                $"(() => {{ const el = document.getElementById('{_elementId}'); return !!el && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1); }})()");
+        }
+        catch
+        {
+            // ignore
+            _isOverflowing = false;
+        }
+
+        if (_isOverflowing)
+        {
+            StateHasChanged();
+        }
+    }
+
+    private CancellationTokenSource? _closeCts;
+
+    private DateTime _lastHoverOpenAt;
+
+    private void OnMouseEnter()
+    {
+        _closeCts?.Cancel();
+
+        if (_isOverflowing)
+        {
+            _lastHoverOpenAt = DateTime.UtcNow;
+            _isOpen = true;
+        }
+    }
+
+    private void TogglePopover()
+    {
+        if (!_isOverflowing)
+        {
+            return;
+        }
+
+        if (_isOpen && DateTime.UtcNow - _lastHoverOpenAt < TimeSpan.FromMilliseconds(300))
+        {
+            return;
+        }
+
+        _isOpen = !_isOpen;
+
+        if (_isOpen)
+        {
+            _closeCts?.Cancel();
+        }
+    }
+
+    private void OnMouseLeave() => _ = ScheduleCloseAsync();
+
+    private void CancelClose() => _closeCts?.Cancel();
+
+    private async Task ScheduleCloseAsync()
+    {
+        _closeCts?.Cancel();
+        _closeCts?.Dispose();
+        _closeCts = new CancellationTokenSource();
+
+        try
+        {
+            await Task.Delay(300, _closeCts.Token);
+            _isOpen = false;
+            StateHasChanged();
+        }
+        catch (TaskCanceledException)
+        {
+            // ignore
+        }
+    }
+
+    private void ClosePopover()
+    {
+        _closeCts?.Cancel();
+        _isOpen = false;
+    }
+
+    public void Dispose()
+    {
+        _closeCts?.Cancel();
+        _closeCts?.Dispose();
+    }
+
+    private async Task CopyClick()
+    {
+        if (string.IsNullOrEmpty(Text))
+        {
+            return;
+        }
+
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("eval", $"navigator.clipboard.writeText({JsonSerializer.Serialize(Text)})");
+            await Notify.Success(L["CopiedToClipboard"]);
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+}

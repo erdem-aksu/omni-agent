@@ -1,0 +1,129 @@
+@using OmniAgent.Agents
+@inherits OmniAgentComponentBase
+
+<section class="oa-card w-full p-5 sm:p-6">
+    <div class="mb-5 flex items-start gap-3 border-b border-slate-200 pb-4 dark:border-white/10">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+            <i class="material-icons text-xl text-primary">forum</i>
+        </span>
+        <div class="min-w-0">
+            <div class="flex items-center gap-1">
+                <h3 class="m-0 text-base font-semibold tracking-tight">@L["TextGeneration"]</h3>
+                <HoverHelp Description="@L["TextGenerationDescription"]" Icon="help_outline" Class="text-lg text-info"/>
+            </div>
+            <p class="mt-1 text-sm text-muted">@L["TextGenerationDescription"]</p>
+        </div>
+    </div>
+    <div class="flex flex-col gap-4">
+        <div class="grid gap-4 md:grid-cols-2">
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["ModelProviderType"]</label>
+                <MudSelect T="string" Value="@Agent.ModelConfig.Type" ValueChanged="@OnProviderTypeChanged" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var provider in ProviderDefinitions.Where(x => x.Modalities.HasFlag(AgentModelModality.Language)))
+                    {
+                        <MudSelectItem Value="@provider.Id">@provider.DisplayName</MudSelectItem>
+                    }
+                </MudSelect>
+                <ValidationMessage For="@(() => Agent.ModelConfig.Type)" class="oa-field-error"/>
+            </div>
+
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["ModelApiKey"]</label>
+                <MudTextField T="string" Value="@Agent.ModelConfig.ApiKey" ValueChanged="@OnApiKeyChanged" Placeholder="********" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                <ValidationMessage For="@(() => Agent.ModelConfig.ApiKey)" class="oa-field-error"/>
+            </div>
+
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["Model"]</label>
+                <VirtualizedAutocomplete T="string" Value="@Agent.ModelConfig.Model" ValueChanged="@OnTextModelChanged" ItemsProvider="@LoadTextModelItemsAsync" AllowCustomText="true" Clearable="false"/>
+                <ValidationMessage For="@(() => Agent.ModelConfig.Model)" class="oa-field-error"/>
+            </div>
+
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["ModelEndpoint"]</label>
+                <MudTextField T="string" Value="@Agent.ModelConfig.Endpoint" ValueChanged="@OnEndpointChanged" Placeholder="@L["ModelEndpointPlaceholder"]" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                <ValidationMessage For="@(() => Agent.ModelConfig.Endpoint)" class="oa-field-error"/>
+            </div>
+
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["MaxInputTokens"]</label>
+                <MudNumericField T="int" @bind-Value="@Agent.ModelConfig.MaxInputTokens" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                <ValidationMessage For="@(() => Agent.ModelConfig.MaxInputTokens)" class="oa-field-error"/>
+            </div>
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["MaxOutputTokens"]</label>
+                <MudNumericField T="int" @bind-Value="@Agent.ModelConfig.MaxOutputTokens" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                <ValidationMessage For="@(() => Agent.ModelConfig.MaxOutputTokens)" class="oa-field-error"/>
+            </div>
+        </div>
+
+        <div class="grid gap-4 md:grid-cols-2">
+        <div>
+            <label class="mb-1.5 flex items-center gap-1 text-sm font-medium">
+                <span class="truncate">@L["ModelTemperature"]</span>
+                <HoverHelp Description="@L["ModelTemperatureDescription"]" Icon="help_outline" Class="text-base leading-normal text-info pointer-events-auto"/>
+            </label>
+            <div class="flex items-center gap-2 w-full">
+                <MudSlider T="double" @bind-Value="@Agent.ModelConfig.Temperature" Min="-2" Max="2" Step="0.1" Class="flex-1 mx-2"/>
+                <div class="w-28 shrink-0">
+                    <MudNumericField T="double" @bind-Value="@Agent.ModelConfig.Temperature" Min="-2" Max="2" Step="0.1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                </div>
+            </div>
+            <ValidationMessage For="@(() => Agent.ModelConfig.Temperature)" class="oa-field-error"/>
+        </div>
+
+        <div>
+            <label class="mb-1.5 flex items-center gap-1 text-sm font-medium">
+                <span class="truncate">@L["TopP"]</span>
+                <HoverHelp Description="@L["TopPDescription"]" Icon="help_outline" Class="text-base leading-normal text-info pointer-events-auto"/>
+            </label>
+            <div class="flex items-center gap-2 w-full">
+                <MudSlider T="double" @bind-Value="@Agent.ModelConfig.TopP" Min="0" Max="1" Step="0.1" Class="flex-1 mx-2"/>
+                <div class="w-28 shrink-0">
+                    <MudNumericField T="double" @bind-Value="@Agent.ModelConfig.TopP" Min="0" Max="1" Step="0.1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                </div>
+            </div>
+            <ValidationMessage For="@(() => Agent.ModelConfig.TopP)" class="oa-field-error"/>
+        </div>
+
+        <div>
+            <label class="mb-1.5 flex items-center gap-1 text-sm font-medium">
+                <span class="truncate">@L["FrequencyPenalty"]</span>
+                <HoverHelp Description="@L["FrequencyPenaltyDescription"]" Icon="help_outline" Class="text-base leading-normal text-info pointer-events-auto"/>
+            </label>
+            <div class="flex items-center gap-2 w-full">
+                <MudSlider T="double" @bind-Value="@Agent.ModelConfig.FrequencyPenalty" Min="-2" Max="2" Step="0.1" Class="flex-1 mx-2"/>
+                <div class="w-28 shrink-0">
+                    <MudNumericField T="double" @bind-Value="@Agent.ModelConfig.FrequencyPenalty" Min="-2" Max="2" Step="0.1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                </div>
+            </div>
+            <ValidationMessage For="@(() => Agent.ModelConfig.FrequencyPenalty)" class="oa-field-error"/>
+        </div>
+
+        <div>
+            <label class="mb-1.5 flex items-center gap-1 text-sm font-medium">
+                <span class="truncate">@L["PresencePenalty"]</span>
+                <HoverHelp Description="@L["PresencePenaltyDescription"]" Icon="help_outline" Class="text-base leading-normal text-info pointer-events-auto"/>
+            </label>
+            <div class="flex items-center gap-2 w-full">
+                <MudSlider T="double" @bind-Value="@Agent.ModelConfig.PresencePenalty" Min="-2" Max="2" Step="0.1" Class="flex-1 mx-2"/>
+                <div class="w-28 shrink-0">
+                    <MudNumericField T="double" @bind-Value="@Agent.ModelConfig.PresencePenalty" Min="-2" Max="2" Step="0.1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                </div>
+            </div>
+            <ValidationMessage For="@(() => Agent.ModelConfig.PresencePenalty)" class="oa-field-error"/>
+        </div>
+        </div>
+
+        @if (ShowChatSystemPrompt)
+        {
+            <div>
+                <label class="mb-1.5 block text-sm font-medium">@L["ChatSystemPrompt"]</label>
+                <MudTextField T="string" @bind-Value="Agent.ModelConfig.ChatSystemPrompt" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="4" Class="w-full max-h-72"/>
+                <ValidationMessage For="@(() => Agent.ModelConfig.ChatSystemPrompt)" class="oa-field-error"/>
+            </div>
+        }
+
+        <AgentModelProviderExtraFields ModelConfig="@Agent.ModelConfig" Provider="@SelectedTextProvider" Modality="AgentModelModality.Language"/>
+    </div>
+</section>

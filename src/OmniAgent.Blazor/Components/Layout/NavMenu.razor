@@ -1,0 +1,9 @@
+@if (Menu != null)
+{
+    <nav class="flex flex-col gap-0.5 px-2 py-2">
+        @foreach (var menuItem in Menu.Items)
+        {
+            <NavMenuItem MenuItem="menuItem"></NavMenuItem>
+        }
+    </nav>
+}

@@ -1,0 +1,246 @@
+@page "/library/{Id:guid}/edit"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@attribute [Authorize]
+@using OmniAgent.Agents
+@using OmniAgent.Data
+@using OmniAgent.Extensions
+@inherits OmniAgentComponentBase
+
+<Loading IsLoading="@IsLoading"/>
+
+@if (IsLoading)
+{
+    return;
+}
+
+@if (EditingEntity == null)
+{
+    return;
+}
+
+<PageTitle>@($"{L["EditLibraryAutomation"]} - {EditingEntity.Name}")</PageTitle>
+
+@{
+    var badgeClass = EditingEntity.Status switch
+    {
+        LibraryAutomationStatus.Draft => "oa-badge-light",
+        LibraryAutomationStatus.Published => "oa-badge-success",
+        _ => "oa-badge-light"
+    };
+}
+
+<PageHeader Icon="storefront" Title="@($"{L["EditLibraryAutomation"]} - {EditingEntity.Name}")" Subtitle="@L["LibraryAutomationEditorSubtitle"]" BackHref="/library" BackText="@L["AutomationLibrary"]">
+    <TitleSuffix>
+        <span class="@($"oa-badge {badgeClass}")">@EditingEntity.Status.GetLocalizedName(L)</span>
+    </TitleSuffix>
+    <ChildContent>
+        @if (EditingEntity.AgentId.HasValue)
+        {
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Hub" OnClick="@(() => NavigationManager.NavigateTo($"/agents/{EditingEntity.AgentId}"))">@L["GoToAgent"]</MudButton>
+        }
+        @if (CanDelete)
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" Disabled="@IsSaving" OnClick="@DeleteClick">@L["Delete"]</MudButton>
+        }
+        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Visibility" OnClick="@(() => NavigationManager.NavigateTo($"/library/{Id}"))">@L["PreviewInLibrary"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@(IsSaving || (HasUpsertPermission && string.IsNullOrWhiteSpace(JsonContent)))" OnClick="@SaveClick">@L["Save"]</MudButton>
+    </ChildContent>
+</PageHeader>
+
+@if (!HasUpsertPermission)
+{
+    <div class="flex flex-col gap-3 mb-4">
+        @if (EditingEntity.Status == LibraryAutomationStatus.Published)
+        {
+            <div class="oa-alert m-0 border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400" role="status">@L["LibraryAutomationPublishedInfo"]</div>
+        }
+        @if (EditingEntity.PendingChange != null)
+        {
+            <div class="oa-alert m-0 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400" role="status">
+                <i class="material-icons text-lg">pending_actions</i>
+                <span class="flex-1">@L["LibraryAutomationPendingChangesInfo"]</span>
+                <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" Disabled="@IsSaving" OnClick="@DiscardClick">@L["DiscardPendingChanges"]</MudButton>
+            </div>
+        }
+        @if (EditingEntity.Status == LibraryAutomationStatus.Draft)
+        {
+            <div class="oa-alert m-0 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400" role="status">@L["LibraryAutomationDraftInfo"]</div>
+        }
+        @if (!EditingEntity.AgentId.HasValue)
+        {
+            <div class="oa-alert oa-alert-info m-0" role="status"><strong>@L["NoLinkedAgent"]</strong>: @L["LibraryAutomationNotLinkedToAgentInfo"]</div>
+        }
+    </div>
+}
+
+@if (HasUpsertPermission && EditingEntity.PendingChange != null)
+{
+    <div class="oa-alert mb-4 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400">
+        <span class="flex flex-1 items-center gap-2">
+            <i class="material-icons text-lg">pending_actions</i>
+            <span>@L["LibraryAutomationPendingChangesInfo"]</span>
+        </span>
+        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(_ => { ShowPendingChanges = !ShowPendingChanges; return Task.CompletedTask; })">@(ShowPendingChanges ? L["HidePendingChanges"] : L["ShowPendingChanges"])</MudButton>
+    </div>
+
+    if (ShowPendingChanges)
+    {
+        <div class="oa-card mb-4 border-amber-500/50">
+            <div class="border-b border-neutral-300/40 p-4 dark:border-white/10">
+                <h3 class="m-0 text-base font-semibold text-amber-600 dark:text-amber-400">@L["PendingChanges"]</h3>
+                <span class="text-sm text-muted">@L["SubmittedAt"]: @EditingEntity.LastModificationTime?.ToString("g", System.Globalization.CultureInfo.CurrentCulture)</span>
+            </div>
+            <div class="flex flex-col gap-4 p-4">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="flex flex-col gap-1">
+                        <span class="text-[11px] font-medium uppercase tracking-wider text-muted">@L["Name"]</span>
+                        <span class="@(EditingEntity.Name != EditingEntity.PendingChange.Name ? "text-warning font-medium" : "")">@EditingEntity.PendingChange.Name</span>
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <span class="text-[11px] font-medium uppercase tracking-wider text-muted">@L["Description"]</span>
+                        <span class="@(EditingEntity.Description != EditingEntity.PendingChange.Description ? "text-warning font-medium" : "")">@(EditingEntity.PendingChange.Description ?? "-")</span>
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <span class="text-[11px] font-medium uppercase tracking-wider text-muted">@L["Category"]</span>
+                        <span class="@(EditingEntity.CategoryId != EditingEntity.PendingChange.CategoryId ? "text-warning font-medium" : "")">@(EditingEntity.PendingChange.CategoryName ?? EditingEntity.PendingChange.CategoryId?.ToString() ?? "-")</span>
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <span class="text-[11px] font-medium uppercase tracking-wider text-muted">@L["LongDescription"]</span>
+                        <span class="@(EditingEntity.LongDescription != EditingEntity.PendingChange.LongDescription ? "text-warning font-medium" : "") whitespace-pre-wrap">@(EditingEntity.PendingChange.LongDescription ?? "-")</span>
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <span class="text-[11px] font-medium uppercase tracking-wider text-muted">@L["AgentBio"]</span>
+                        <span class="@(EditingEntity.AgentBio != EditingEntity.PendingChange.AgentBio ? "text-warning font-medium" : "") whitespace-pre-wrap">@(EditingEntity.PendingChange.AgentBio ?? "-")</span>
+                    </div>
+                </div>
+                <div class="@(PendingJsonContent != JsonContent ? "rounded-lg border-2 border-amber-500/60 p-2" : "")">
+                    <label class="mb-1.5 block text-sm font-medium">@L["PendingConfig"]</label>
+                    <MudTextField T="string" Value="@PendingJsonContent" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="20" Class="font-mono text-sm w-full"/>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+<CascadingValue Value="@_editContext">
+    <div>
+    <FluentValidator Validator="@Validator" ShowSummary="true"/>
+
+    <div class="grid items-start gap-6 lg:grid-cols-3">
+        <div class="@(HasUpsertPermission ? "lg:col-span-2 space-y-6" : "space-y-6")">
+            <div class="oa-card p-6">
+                <h2 class="text-lg font-semibold tracking-tight">@L["LibraryListing"]</h2>
+                <div class="mt-4 flex flex-col gap-4">
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["Name"]</label>
+                        <MudTextField T="string" @bind-Value="@EditingEntity!.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                    </div>
+
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["Description"]</label>
+                        <MudTextField T="string" @bind-Value="@EditingEntity.Description" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2"/>
+                    </div>
+
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["LongDescription"]</label>
+                        <MudTextField T="string" @bind-Value="@EditingEntity.LongDescription" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="4"/>
+                    </div>
+
+                    @if (HasUpsertPermission)
+                    {
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["AgentBio"]</label>
+                            <MudTextField T="string" @bind-Value="@EditingEntity.AgentBio" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="3"/>
+                        </div>
+                    }
+
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["Category"]</label>
+                        <MudAutocomplete T="string" @bind-Value="CategoryName" SearchFunc="SearchCategories" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxItems="20"/>
+                        <div class="mt-1 text-xs text-muted">@L["CategoryCustomHint"]</div>
+                    </div>
+                </div>
+            </div>
+
+            @if (HasUpsertPermission)
+            {
+                <div class="oa-card p-6">
+                    <div class="flex items-center justify-between gap-2">
+                        <h2 class="text-lg font-semibold tracking-tight">@L["LibraryAutomationConfig"]</h2>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.FormatAlignLeft" OnClick="@FormatClick">@L["Format"]</MudButton>
+                    </div>
+                    <MudTextField T="string" @bind-Value="@JsonContent" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="25" Class="font-mono text-sm w-full mt-3"/>
+                </div>
+            }
+        </div>
+
+        @if (HasUpsertPermission)
+        {
+            <div class="space-y-4 lg:sticky lg:top-28">
+                <div class="oa-card p-5">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">@L["Details"]</h3>
+                    <div class="mt-3 flex flex-col gap-4">
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["Status"]</label>
+                            <MudSelect T="LibraryAutomationStatus" @bind-Value="@EditingEntity.Status" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full">
+                                @foreach (var status in GetEnumSelectList<LibraryAutomationStatus>())
+                                {
+                                    <MudSelectItem Value="@status.Value">@status.Name</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </div>
+
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["DisplayOrder"]</label>
+                            <MudNumericField T="int" @bind-Value="@EditingEntity.DisplayOrder" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                        </div>
+
+                        <div>
+                            <MudCheckBox T="bool" @bind-Value="@EditingEntity.IsVerified" Color="Color.Primary" Label="@L["IsVerified"]"/>
+                        </div>
+                        <div>
+                            <MudCheckBox T="bool" @bind-Value="@EditingEntity.IsFeatured" Color="Color.Primary" Label="@L["IsFeatured"]"/>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="oa-card p-5">
+                    <div class="flex flex-col gap-4">
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["AssociatedAgent"]</label>
+                            <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@LoadedAgents.GetValueOrDefault(EditingEntity.AgentId ?? Guid.Empty)" ValueChanged="@OnAgentChanged" ItemsProvider="@LoadAgentsAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)" Clearable="true"/>
+                            <ValidationMessage For="@(() => EditingEntity.AgentId)" class="oa-field-error"/>
+                        </div>
+
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium">@L["User"]</label>
+                            <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@LoadedUsers.GetValueOrDefault(EditingEntity.UserId ?? Guid.Empty)" ValueChanged="@OnUserChanged" ItemsProvider="@LoadUsersAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)" Clearable="true"/>
+                            <ValidationMessage For="@(() => EditingEntity.UserId)" class="oa-field-error"/>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (!HasUpsertPermission)
+    {
+        <div class="mt-4 flex justify-end gap-2">
+            @if (EditingEntity is { Status: not LibraryAutomationStatus.Archived })
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Archive" Disabled="@IsSaving" OnClick="@UnpublishClick">@L["Unpublish"]</MudButton>
+            }
+            @if (EditingEntity.Status is LibraryAutomationStatus.Draft)
+            {
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Save" Disabled="@IsSaving" OnClick="@SaveDraftClick">@L["SaveAsDraft"]</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddShoppingCart" Disabled="@IsSaving" OnClick="@PublishToLibraryClick">@L["PublishToLibrary"]</MudButton>
+            }
+            @if (EditingEntity is { Status: not LibraryAutomationStatus.Draft })
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@IsSaving" OnClick="@SaveListingClick">@L["SaveListing"]</MudButton>
+            }
+        </div>
+    }
+    </div>
+</CascadingValue>

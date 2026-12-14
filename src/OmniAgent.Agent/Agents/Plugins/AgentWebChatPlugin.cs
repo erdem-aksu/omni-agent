@@ -1,0 +1,483 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.SemanticKernel;
+using OmniAgent.Chats;
+using Volo.Abp.DependencyInjection;
+
+namespace OmniAgent.Agents.Plugins;
+
+[Dependency(ReplaceServices = true)]
+public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEventSourcePlugin
+{
+    private HubConnection? _hubConnection;
+    private CancellationTokenSource? _cancelSource;
+    private readonly SemaphoreSlim _messageSemaphore = new(10);
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _sessionCancellations = new();
+
+    private readonly ConcurrentDictionary<string, List<string>> _seededHistories = new();
+
+    public async Task<string> SendMessageAsync(string sessionId, string message)
+    {
+        sessionId = ResolveSessionId(sessionId);
+
+        if (_hubConnection is not { State: HubConnectionState.Connected })
+        {
+            return "Chat connection not available";
+        }
+
+        try
+        {
+            var agentId = Kernel.Data.TryGetValue("AgentId", out var agentIdObj) && agentIdObj is Guid id
+                ? id.ToString()
+                : throw new InvalidOperationException("Agent ID not found in kernel data");
+
+            var delivered = await _hubConnection.InvokeAsync<bool>("SendChatResponse", agentId, message, sessionId);
+
+            return delivered ? "Message sent successfully" : "Failed to send message: chat session is not connected";
+        }
+        catch (Exception ex)
+        {
+            return $"Failed to send message: {ex.Message}";
+        }
+    }
+
+    public async Task<string> SendTypingIndicatorAsync(string sessionId)
+    {
+        sessionId = ResolveSessionId(sessionId);
+
+        if (_hubConnection is not { State: HubConnectionState.Connected })
+        {
+            return "Chat connection not available";
+        }
+
+        try
+        {
+            var agentId = Kernel.Data.TryGetValue("AgentId", out var agentIdObj) && agentIdObj is Guid id
+                ? id.ToString()
+                : throw new InvalidOperationException("Agent ID not found in kernel data");
+
+            await _hubConnection.SendAsync("SendTypingIndicator", agentId, sessionId);
+            return "Typing indicator sent";
+        }
+        catch (Exception ex)
+        {
+            return $"Failed to send typing indicator: {ex.Message}";
+        }
+    }
+
+    public async Task<string> SendImageResponseAsync(string sessionId, string imageUrl)
+    {
+        sessionId = ResolveSessionId(sessionId);
+
+        if (_hubConnection is not { State: HubConnectionState.Connected })
+        {
+            return "Chat connection not available";
+        }
+
+        try
+        {
+            var agentId = Kernel.Data.TryGetValue("AgentId", out var agentIdObj) && agentIdObj is Guid id
+                ? id.ToString()
+                : throw new InvalidOperationException("Agent ID not found in kernel data");
+
+            await _hubConnection.SendAsync("SendImageResponse", agentId, imageUrl, sessionId);
+            return "Image response sent successfully";
+        }
+        catch (Exception ex)
+        {
+            return $"Failed to send image response: {ex.Message}";
+        }
+    }
+
+    public async Task<string> SendImageGenerationStatusAsync(string sessionId, string status)
+    {
+        sessionId = ResolveSessionId(sessionId);
+
+        if (_hubConnection is not { State: HubConnectionState.Connected })
+        {
+            return "Chat connection not available";
+        }
+
+        try
+        {
+            var agentId = Kernel.Data.TryGetValue("AgentId", out var agentIdObj) && agentIdObj is Guid id
+                ? id.ToString()
+                : throw new InvalidOperationException("Agent ID not found in kernel data");
+
+            await _hubConnection.SendAsync("SendImageGenerationStatus", agentId, status, sessionId);
+            return "Image generation status sent";
+        }
+        catch (Exception ex)
+        {
+            return $"Failed to send image generation status: {ex.Message}";
+        }
+    }
+
+    public async Task<string> SendStreamChunkAsync(string sessionId, string chunk)
+    {
+        sessionId = ResolveSessionId(sessionId);
+
+        if (_hubConnection is not { State: HubConnectionState.Connected })
+        {
+            return "Chat connection not available";
+        }
+
+        try
+        {
+            var agentId = Kernel.Data.TryGetValue("AgentId", out var agentIdObj) && agentIdObj is Guid id
+                ? id.ToString()
+                : throw new InvalidOperationException("Agent ID not found in kernel data");
+
+            var delivered = await _hubConnection.InvokeAsync<bool>("SendChatStreamChunk", agentId, chunk, sessionId);
+
+            return delivered ? "Stream chunk sent" : "Failed to send stream chunk: chat session is not connected";
+        }
+        catch (Exception ex)
+        {
+            return $"Failed to send stream chunk: {ex.Message}";
+        }
+    }
+
+    public async Task<string> SendStreamEndAsync(string sessionId)
+    {
+        sessionId = ResolveSessionId(sessionId);
+
+        if (_hubConnection is not { State: HubConnectionState.Connected })
+        {
+            return "Chat connection not available";
+        }
+
+        try
+        {
+            var agentId = Kernel.Data.TryGetValue("AgentId", out var agentIdObj) && agentIdObj is Guid id
+                ? id.ToString()
+                : throw new InvalidOperationException("Agent ID not found in kernel data");
+
+            var delivered = await _hubConnection.InvokeAsync<bool>("SendChatStreamEnd", agentId, sessionId);
+
+            return delivered ? "Stream ended" : "Failed to end stream: chat session is not connected";
+        }
+        catch (Exception ex)
+        {
+            return $"Failed to send stream end: {ex.Message}";
+        }
+    }
+
+    public async Task<string> SendToolActivityAsync(string sessionId, string toolCallId, string payloadJson)
+    {
+        sessionId = ResolveSessionId(sessionId);
+
+        if (_hubConnection is not { State: HubConnectionState.Connected })
+        {
+            return "Chat connection not available";
+        }
+
+        try
+        {
+            var agentId = Kernel.Data.TryGetValue("AgentId", out var agentIdObj) && agentIdObj is Guid id
+                ? id.ToString()
+                : throw new InvalidOperationException("Agent ID not found in kernel data");
+
+            await _hubConnection.SendAsync("SendToolActivity", agentId, sessionId, payloadJson);
+            return "Tool activity sent";
+        }
+        catch (Exception ex)
+        {
+            return $"Failed to send tool activity: {ex.Message}";
+        }
+    }
+
+    public Task<IReadOnlyList<string>> GetSeededHistoryAsync(string sessionId)
+    {
+        IReadOnlyList<string> history = _seededHistories.TryGetValue(ResolveSessionId(sessionId), out var messages)
+            ? messages.ToList()
+            : [];
+
+        return Task.FromResult(history);
+    }
+
+    private static string ResolveSessionId(string? sessionId)
+    {
+        var current = ChatExecutionContext.Current?.SessionId;
+
+        return !string.IsNullOrWhiteSpace(current) && Guid.TryParse(current, out _) ? current : sessionId ?? string.Empty;
+    }
+
+    private async Task ReportActivityAsync(AgentActivityState state, string? title, string? detail, string? sessionId)
+    {
+        sessionId = ResolveSessionId(sessionId);
+
+        if (_hubConnection is not { State: HubConnectionState.Connected })
+        {
+            return;
+        }
+
+        try
+        {
+            if (!Kernel.Data.TryGetValue("AgentId", out var agentIdObj) || agentIdObj is not Guid agentId)
+            {
+                return;
+            }
+
+            var payload = JsonSerializer.Serialize(new AgentActivityDto
+            {
+                AgentId = agentId,
+                State = state,
+                Title = title,
+                Detail = detail,
+                ChatSessionId = Guid.TryParse(sessionId, out var parsedSessionId) ? parsedSessionId : null,
+                SinceUtc = DateTime.UtcNow,
+                LastSeenUtc = DateTime.UtcNow
+            });
+
+            await _hubConnection.SendAsync("ReportAgentActivity", payload);
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    public override KernelPlugin CreateKernelPlugin()
+    {
+        var functions = new List<KernelFunction>
+        {
+            Kernel.CreateFunctionFromMethod(SendMessageAsync, "SendMessage", "Send a message to a chat session"),
+            Kernel.CreateFunctionFromMethod(SendTypingIndicatorAsync, "SendTypingIndicator", "Send a typing indicator to a user session"),
+            Kernel.CreateFunctionFromMethod(SendImageResponseAsync, "SendImageResponse", "Send an image response to a chat session"),
+            Kernel.CreateFunctionFromMethod(SendImageGenerationStatusAsync, "SendImageGenerationStatus", "Send image generation status to a chat session"),
+            Kernel.CreateFunctionFromMethod(SendStreamChunkAsync, "SendStreamChunk", "Send one chunk of a streaming reply to a chat session"),
+            Kernel.CreateFunctionFromMethod(SendStreamEndAsync, "SendStreamEnd", "Finish a streaming reply to a chat session")
+        };
+
+        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
+    }
+
+    public Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)
+    {
+        if (eventPublisher is AgentHubEventPublisher agentHubPublisher)
+        {
+            _hubConnection = agentHubPublisher.GetHubConnection();
+        }
+
+        if (_hubConnection == null)
+        {
+            return Task.CompletedTask;
+        }
+
+        _cancelSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        _hubConnection.On<string, string>(
+            "ReceiveChatMessage",
+            async (message, sessionId) =>
+            {
+                if (string.IsNullOrWhiteSpace(message))
+                {
+                    return;
+                }
+
+                await PublishChatMessageAsync(eventPublisher, sessionId, message, null);
+            }
+        );
+
+        _hubConnection.On<string, string, string, string>(
+            "ReceiveChatAttachment",
+            async (dataUrl, fileName, contentType, sessionId) =>
+            {
+                if (string.IsNullOrWhiteSpace(dataUrl))
+                {
+                    return;
+                }
+
+                var messageText = contentType == nameof(ChatMessageContentType.Image)
+                    ? $"[image: {fileName}]"
+                    : $"[file: {fileName}]";
+
+                await PublishChatMessageAsync(
+                    eventPublisher,
+                    sessionId,
+                    messageText,
+                    new Dictionary<string, string?>
+                    {
+                        { "AttachmentData", dataUrl },
+                        { "AttachmentName", fileName },
+                        { "AttachmentContentType", contentType }
+                    }
+                );
+            }
+        );
+
+        _hubConnection.On<string>(
+            "ClearChatSession",
+            async sessionId =>
+            {
+                try
+                {
+                    _seededHistories.TryRemove(sessionId, out _);
+
+                    if (GetChatHistoryPlugin() is { } chatHistoryPlugin)
+                    {
+                        await chatHistoryPlugin.ClearHistoryAsync(sessionId);
+                    }
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+        );
+
+        _hubConnection.On<string, string>(
+            "SeedChatHistory",
+            async (sessionId, historyJson) =>
+            {
+                try
+                {
+                    var messages = JsonSerializer.Deserialize<List<string>>(historyJson);
+
+                    if (messages is not { Count: > 0 })
+                    {
+                        _seededHistories.TryRemove(sessionId, out _);
+                        return;
+                    }
+
+                    _seededHistories[sessionId] = messages;
+
+                    if (GetChatHistoryPlugin() is not { } chatHistoryPlugin)
+                    {
+                        return;
+                    }
+
+                    await chatHistoryPlugin.ClearHistoryAsync(sessionId);
+
+                    foreach (var message in messages)
+                    {
+                        await chatHistoryPlugin.AddMessageAsync(sessionId, message);
+                    }
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+        );
+
+        _hubConnection.On<string>(
+            "CancelChatMessage",
+            sessionId =>
+            {
+                if (_sessionCancellations.TryGetValue(sessionId, out var sessionCancellation))
+                {
+                    sessionCancellation.Cancel();
+                }
+
+                return Task.CompletedTask;
+            }
+        );
+        return Task.CompletedTask;
+    }
+
+    private async Task PublishChatMessageAsync(
+        IAgentEventPublisher eventPublisher,
+        string sessionId,
+        string messageText,
+        Dictionary<string, string?>? attachmentData)
+    {
+        if (!await _messageSemaphore.WaitAsync(0, _cancelSource!.Token))
+        {
+            return;
+        }
+
+        var eventData = new Dictionary<string, string?>
+        {
+            { "SessionId", sessionId },
+            { "MessageText", messageText }
+        };
+
+        if (attachmentData != null)
+        {
+            foreach (var (key, value) in attachmentData)
+            {
+                eventData[key] = value;
+            }
+        }
+
+        var sessionCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancelSource.Token);
+        _sessionCancellations[sessionId] = sessionCancellation;
+
+        await ReportActivityAsync(AgentActivityState.Chatting, "Chat", messageText, sessionId);
+
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await eventPublisher.PublishEventWithResponseAsync("ChatMessageReceived", eventData, sessionCancellation.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // ignore
+                }
+                finally
+                {
+                    if (_sessionCancellations.TryGetValue(sessionId, out var currentCancellation)
+                        && currentCancellation == sessionCancellation)
+                    {
+                        _sessionCancellations.TryRemove(KeyValuePair.Create(sessionId, sessionCancellation));
+                    }
+
+                    sessionCancellation.Dispose();
+
+                    await ReportActivityAsync(AgentActivityState.Idle, null, null, sessionId);
+
+                    try
+                    {
+                        _messageSemaphore.Release();
+                    }
+                    catch
+                    {
+                        // ignore
+                    }
+                }
+            },
+            _cancelSource.Token
+        );
+    }
+
+    private IAgentChatHistoryPlugin? GetChatHistoryPlugin()
+    {
+        if (Kernel.Data.TryGetValue("Plugins", out var pluginsObj)
+            && pluginsObj is List<IAgentKernelPlugin> plugins
+            && plugins.FirstOrDefault(p => p is IAgentChatHistoryPlugin) is IAgentChatHistoryPlugin chatHistoryPlugin)
+        {
+            return chatHistoryPlugin;
+        }
+
+        return null;
+    }
+
+    public async Task StopListeningAsync(CancellationToken cancellationToken)
+    {
+        foreach (var sessionCancellation in _sessionCancellations.Values)
+        {
+            sessionCancellation.Cancel();
+            sessionCancellation.Dispose();
+        }
+
+        _sessionCancellations.Clear();
+
+        if (_cancelSource != null)
+        {
+            await _cancelSource.CancelAsync();
+        }
+
+        _hubConnection = null;
+        _messageSemaphore.Dispose();
+    }
+}

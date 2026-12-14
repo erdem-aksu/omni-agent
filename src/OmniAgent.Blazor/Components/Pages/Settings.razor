@@ -1,0 +1,166 @@
+@page "/settings"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using System.ComponentModel.DataAnnotations
+@using OmniAgent.Permissions
+@using OmniAgent.Settings
+@using Volo.Abp.Reflection
+@inherits OmniAgentComponentBase
+@attribute [Authorize(OmniAgentPermissions.Settings.Default)]
+@{
+#pragma warning disable CS8669
+}
+<PageTitle>@L["Settings"]</PageTitle>
+
+<PageHeader Icon="settings" Title="@L["Settings"]" Subtitle="@L["SettingsPageDescription"]">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@Saving" OnClick="@SaveClick">@(Saving ? L["SavingBusyText"] : L["Save"])</MudButton>
+</PageHeader>
+
+<Loading IsLoading="@(_editContext == null)"/>
+
+@if (_editContext != null)
+{
+    <CascadingValue Value="@_editContext">
+        <div>
+            <FluentValidator @ref="SettingFluentValidator" Validator="@SettingValueDictionaryValidator" ShowSummary="true"/>
+
+            <MudTabs Elevation="0" Class="oa-editor-tabs bg-transparent">
+                @foreach (var (group, settingDefinitions) in SettingDefinitionGroups)
+                {
+                    <MudTabPanel Text="@(group.DisplayName?.Localize(StringLocalizerFactory) ?? string.Empty)">
+                        <div class="pt-5">
+                            <section class="oa-card p-5 sm:p-6">
+                                <div class="mb-5 flex items-center gap-3 border-b border-slate-200 pb-4 dark:border-white/10">
+                                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-400/10">
+                                        <i class="material-icons text-xl text-primary">tune</i>
+                                    </span>
+                                    <div>
+                                        <h3 class="text-base font-semibold tracking-tight">@(group.DisplayName?.Localize(StringLocalizerFactory) ?? string.Empty)</h3>
+                                    </div>
+                                </div>
+
+                                <div class="grid gap-x-5 gap-y-5 md:grid-cols-2 lg:grid-cols-3">
+                                    @foreach (var settingDefinition in settingDefinitions)
+                                    {
+                                        var type = TypeHelper.StripNullable(settingDefinition.GetValueType(typeof(string)));
+                                        var simplifiedType = TypeHelper.GetSimplifiedName(type);
+                                        var isEnumerable = TypeHelper.IsEnumerable(type, out _, false);
+                                        var dataType = settingDefinition.GetDataType();
+                                        var isFullWidth = isEnumerable || dataType == DataType.MultilineText || dataType == DataType.ImageUrl;
+
+                                        <div class="@(isFullWidth ? "md:col-span-2 lg:col-span-3" : string.Empty)">
+                                            <label class="mb-1.5 block text-sm font-medium">@settingDefinition.DisplayName.Localize(StringLocalizerFactory)</label>
+
+                                            @if (new[] { typeof(DateTime), typeof(DateTimeOffset), typeof(TimeSpan), typeof(DateOnly), typeof(TimeOnly) }.Contains(type))
+                                            {
+                                                if (type == typeof(TimeSpan) || type == typeof(TimeOnly))
+                                                {
+                                                    <MudTimePicker Time="@(Values.GetValueOrDefaultAs<DateTime?>(settingDefinition.Name)?.TimeOfDay)" TimeChanged="@SettingTimeChanged(settingDefinition)" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                                }
+                                                else
+                                                {
+                                                    <MudDatePicker Date="@(Values.GetValueOrDefaultAs<DateTime?>(settingDefinition.Name))" DateChanged="@SettingDateChanged(settingDefinition)" DateFormat="@(type == typeof(DateOnly) ? "d" : "g")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                                }
+                                            }
+                                            else if (type == typeof(bool))
+                                            {
+                                                <div class="flex min-h-[42px] items-center gap-3 rounded-xl border border-slate-200 px-3 dark:border-white/10">
+                                                    <MudSwitch T="bool" Value="@(Values.GetValueOrDefaultAs<bool>(settingDefinition.Name))" ValueChanged="@SettingBoolChanged(settingDefinition)" Color="Color.Primary"/>
+                                                    <span class="text-sm font-medium">@(Values.GetValueOrDefaultAs<bool>(settingDefinition.Name) ? L["Yes"] : L["No"])</span>
+                                                </div>
+                                            }
+                                            else if (type.IsEnum)
+                                            {
+                                                <MudSelect T="object?" Value="@Values.GetValueOrDefault(settingDefinition.Name)" ValueChanged="@(o => Values.SetValue(settingDefinition.Name, o, type))" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full">
+                                                    @foreach (var enumItem in GetEnumSelectList(type))
+                                                    {
+                                                        <MudSelectItem Value="@enumItem.Value">@enumItem.Name</MudSelectItem>
+                                                    }
+                                                </MudSelect>
+                                            }
+                                            else if (settingDefinition.GetSelectItems() is { } selectItems)
+                                            {
+                                                <MudSelect T="string" Value="@(Values.GetValueOrDefaultAs<string>(settingDefinition.Name))" ValueChanged="@(o => Values.SetValue(settingDefinition.Name, o, type))" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full">
+                                                    @foreach (var selectItem in selectItems)
+                                                    {
+                                                        <MudSelectItem Value="@selectItem.Value">@selectItem.Name</MudSelectItem>
+                                                    }
+                                                </MudSelect>
+                                            }
+                                            else if (simplifiedType == "string")
+                                            {
+                                                switch (dataType)
+                                                {
+                                                    case DataType.MultilineText:
+                                                        <MudTextField T="string" Value="@(Values.GetValueOrDefaultAs<string>(settingDefinition.Name)!)" ValueChanged="@(o => Values.SetValue(settingDefinition.Name, o))" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="5" Class="w-full"/>
+                                                        break;
+                                                    case DataType.ImageUrl:
+                                                        <div class="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-slate-300 px-3 py-3 dark:border-white/15">
+                                                            <MudFileUpload T="IBrowserFile" Accept="image/*" DragAndDrop="false" FilesChanged="@(f => f == null ? Task.CompletedTask : SaveFile(settingDefinition, f))">
+                                                                <CustomContent Context="upload">
+                                                                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Image" OnClick="@(() => upload.OpenFilePickerAsync())">@L["UploadImage"]</MudButton>
+                                                                </CustomContent>
+                                                            </MudFileUpload>
+                                                            <span class="flex-1 text-xs text-muted">@L["ImageUploadHint"]</span>
+                                                            @if (!string.IsNullOrEmpty(Values.GetValueOrDefaultAs<string>(settingDefinition.Name)))
+                                                            {
+                                                                <img src="@(Values.GetValueOrDefaultAs<string>(settingDefinition.Name))" class="h-16 w-auto rounded-lg object-contain" alt=""/>
+                                                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(_ => { DeleteFile(settingDefinition); return Task.CompletedTask; })"/>
+                                                            }
+                                                        </div>
+                                                        break;
+                                                    default:
+                                                        <MudTextField T="string" Value="@(Values.GetValueOrDefaultAs<string>(settingDefinition.Name)!)" ValueChanged="@(o => Values.SetValue(settingDefinition.Name, o))" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                                        break;
+                                                }
+                                            }
+                                            else if (simplifiedType == "number")
+                                            {
+                                                <MudNumericField T="double?" Value="@(Values.GetValueOrDefaultAs<double?>(settingDefinition.Name))" ValueChanged="@SettingNumberChanged(settingDefinition)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                                            }
+                                            else if (isEnumerable)
+                                            {
+                                                <StringListInput Values="@GetSettingMultipleValues(settingDefinition)" ValuesChanged="@(values => MultipleValuesChanged(values, settingDefinition))"/>
+                                            }
+
+                                            @if (settingDefinition.Description != null)
+                                            {
+                                                <p class="mt-1.5 block text-xs text-muted">@settingDefinition.Description.Localize(StringLocalizerFactory)</p>
+                                            }
+                                            <p class="@(SettingFluentValidator?.GetErrorCssClass())">@(SettingFluentValidator?.GetValidationMessage(settingDefinition.Name))</p>
+                                        </div>
+                                    }
+                                </div>
+                            </section>
+                        </div>
+                    </MudTabPanel>
+                }
+                <MudTabPanel Text="@L["TelegramApprovals"]" Icon="@Icons.Material.Filled.HowToReg">
+                    <div class="pt-5">
+                        <TelegramApprovalBotSettings/>
+                    </div>
+                </MudTabPanel>
+                <MudTabPanel Text="@L["Cache"]" Icon="@Icons.Material.Filled.Cached">
+                    <div class="pt-5">
+                        <section class="oa-card p-5 sm:p-6">
+                            <div class="mb-5 flex items-center gap-3 border-b border-slate-200 pb-4 dark:border-white/10">
+                                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 dark:bg-red-400/10">
+                                    <i class="material-icons text-xl text-danger">cached</i>
+                                </span>
+                                <div>
+                                    <h3 class="text-base font-semibold tracking-tight">@L["Cache"]</h3>
+                                    <p class="mt-0.5 text-sm text-muted">@L["CacheDescription"]</p>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4 dark:border-white/10">
+                                <p class="text-sm font-medium">@L["ApplicationEntityCache"]</p>
+                                <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.Autorenew" OnClick="@ClearCacheClick">@L["Clear"]</MudButton>
+                            </div>
+                        </section>
+                    </div>
+                </MudTabPanel>
+            </MudTabs>
+        </div>
+    </CascadingValue>
+}

@@ -1,0 +1,73 @@
+@using OmniAgent.Agents
+@using OmniAgent.Extensions
+@inherits OmniAgentComponentBase
+
+<div class="mb-5 flex items-start justify-between flex-wrap gap-3">
+    <div>
+        <h3 class="text-lg font-semibold tracking-tight">@L["Automations"]</h3>
+        <p class="mt-0.5 text-sm text-muted">@L["AutomationsDescription"]</p>
+    </div>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddAutomationClick">@L["AddAutomation"]</MudButton>
+</div>
+
+@if (Agent.Automations.Count > 0)
+{
+    var automations = GetFilteredAutomations();
+    var pageIndex = Math.Min(_page, Math.Max(0, (automations.Count - 1) / _pageSize));
+
+    <div class="oa-toolbar">
+        <ListSearch Value="@_searchText" ValueChanged="@OnSearchChanged" Placeholder="@L["SearchAutomations"]"/>
+        <ListFilterToggle Value="@_filter" ValueChanged="@OnFilterChanged"/>
+        <ListSort Options="@GetSortOptions()" Value="@_sortBy" Descending="@_sortDescending" Clearable="true" SortChanged="@OnSortChanged"/>
+    </div>
+
+    @if (automations.Count == 0)
+    {
+        <EmptyState Filtered="true" OnClearFilters="@ClearFilters"/>
+    }
+    else
+    {
+        <div class="oa-item-grid">
+            @foreach (var automation in automations.Skip(pageIndex * _pageSize).Take(_pageSize))
+            {
+                <ItemCard @key="automation" Icon="flag" Title="@automation.Name" Highlighted="@automation.IsActive" OnClick="@(() => OpenAutomation(automation))">
+                    <Badges>
+                        <span class="@($"oa-badge {(automation.IsActive ? "oa-badge-success" : "oa-badge-light")}")">@(automation.IsActive ? L["Active"] : L["Inactive"])</span>
+                    </Badges>
+                    <Actions>
+                        @if (automation.Type == AutomationType.Manual && automation.IsActive && automation.Id.HasValue)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@(() => TriggerManualAutomationAsync(automation.Id!.Value))">@L["Run"]</MudButton>
+                        }
+                        <ItemActionsMenu OnEdit="@(() => OpenAutomation(automation))" OnDelete="@(() => DeleteAutomation(automation))"/>
+                    </Actions>
+                    <ChildContent>
+                        <dl class="oa-meta">
+                            <div>
+                                <dt>@L["AutomationType"]</dt>
+                                <dd><span class="oa-badge oa-badge-light">@automation.Type.GetLocalizedName(L)</span></dd>
+                            </div>
+                            <div>
+                                <dt>@L["Status"]</dt>
+                                <dd><span class="@($"oa-badge {GetStatusBadgeClass(automation.Status)}")">@automation.Status.GetLocalizedName(L)</span></dd>
+                            </div>
+                            <div>
+                                <dt>@L["Priority"]</dt>
+                                <dd>@automation.Priority.GetLocalizedName(L)</dd>
+                            </div>
+                        </dl>
+                    </ChildContent>
+                </ItemCard>
+            }
+        </div>
+        <ListPager Page="@pageIndex" PageChanged="@(value => _page = value)" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@automations.Count"/>
+    }
+}
+else
+{
+    <EmptyState Icon="flag" Title="@L["AutomationsEmptyTitle"]" Description="@L["NoAutomationsYet"]">
+        <Actions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddAutomationClick">@L["AddAutomation"]</MudButton>
+        </Actions>
+    </EmptyState>
+}

@@ -1,0 +1,99 @@
+@page "/background-jobs"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@using Hangfire.Storage
+@using OmniAgent.Permissions
+@using CronExpressionDescriptor
+@inherits OmniAgentComponentBase
+@attribute [Authorize(OmniAgentPermissions.BackgroundJobs)]
+
+<PageTitle>@L["BackgroundJobs"]</PageTitle>
+
+<PageHeader Icon="pending_actions" Title="@L["BackgroundJobs"]" Subtitle="@L["BackgroundJobsPageSubtitle"]">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Dashboard" OnClick="@OpenJobDashboard">@L["BackgroundJobsDashboard"]</MudButton>
+</PageHeader>
+
+<section class="oa-table">
+    <h2 class="text-base font-semibold">@L["RecurringJobs"]</h2>
+    <MudDataGrid @ref="RecurringGrid" T="RecurringJobDto" Items="@RecurringJobs" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true" Class="mt-4">
+        <Columns>
+            <PropertyColumn Property="@(x => x.Id)" Title="@L["JobId"]"/>
+            <PropertyColumn Property="@(x => x.Cron)" Title="@L["Cron"]" Filterable="false">
+                <CellTemplate Context="job">
+                    @{
+                        var cronDescription = ExpressionDescriptor.GetDescription(job.Item.Cron, new Options
+                        {
+                            ThrowExceptionOnParseError = false,
+                            Use24HourTimeFormat = true
+                        });
+                    }
+                    <p class="text-sm" title="@(cronDescription ?? job.Item.Cron)">@job.Item.Cron</p>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.Queue)" Title="@L["Queue"]"/>
+            <PropertyColumn Property="@(x => x.LastExecution)" Title="@L["JobLastExecution"]">
+                <CellTemplate Context="job">
+                    @job.Item.LastExecution?.ToLocalTime().ToString("G", System.Globalization.CultureInfo.CurrentCulture)
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.NextExecution)" Title="@L["JobNextExecution"]">
+                <CellTemplate Context="job">
+                    @job.Item.NextExecution?.ToLocalTime().ToString("G", System.Globalization.CultureInfo.CurrentCulture)
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.RetryAttempt)" Title="@L["JobRetryAttempt"]" Filterable="false"/>
+            <PropertyColumn Property="@(x => x.Error)" Title="@L["Error"]" CellStyle="max-width:420px;overflow-wrap:anywhere">
+                <CellTemplate Context="job">
+                    <OverflowText Text="@job.Item.Error" Title="@L["Error"]" Lines="2"/>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.LastJobState)" Title="@L["LastJobState"]"/>
+            <TemplateColumn Title="@L["LastJobId"]" Sortable="false" Filterable="false" HeaderClass="text-center" CellClass="text-center">
+                <CellTemplate Context="job">
+                    @if (job.Item.LastJobId != null)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Info" Color="Color.Info" Size="Size.Small" OnClick="@(() => OpenJobDetails(job.Item.LastJobId!))"/>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+        <NoRecordsContent>
+            <EmptyState Card="false" Icon="event_repeat" Title="@L["RecurringJobsEmptyTitle"]" Description="@L["RecurringJobsEmptyText"]" Filtered="@(RecurringGrid?.FilterDefinitions.Count > 0)" OnClearFilters="@(() => RecurringGrid!.ClearFiltersAsync())"/>
+        </NoRecordsContent>
+        <PagerContent>
+            <MudDataGridPager T="RecurringJobDto" PageSizeOptions="@([10, 25, 50, 100])"/>
+        </PagerContent>
+    </MudDataGrid>
+</section>
+
+<section class="oa-table mt-4">
+    <h2 class="text-base font-semibold">@L["FailedJobs"]</h2>
+    <MudDataGrid @ref="FailedGrid" T="FailedJobModel" ServerData="FailedJobsServerReload" SortMode="SortMode.None" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true" Class="mt-4">
+        <Columns>
+            <PropertyColumn Property="@(x => x.JobName)" Title="@L["JobId"]" Sortable="false"/>
+            <PropertyColumn Property="@(x => x.ExceptionMessage)" Title="@L["Error"]" Sortable="false" CellStyle="max-width:420px;overflow-wrap:anywhere">
+                <CellTemplate Context="job">
+                    <OverflowText Text="@job.Item.ExceptionMessage" Title="@L["Error"]" Lines="2"/>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.FailedAt)" Title="@L["FailedAt"]" Format="g" Sortable="false"/>
+            <TemplateColumn Title="@L["Job"]" Sortable="false" Filterable="false" HeaderClass="text-center" CellClass="text-center">
+                <CellTemplate Context="job">
+                    @if (job.Item.JobId != null)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Info" Color="Color.Info" Size="Size.Small" OnClick="@(() => OpenJobDetails(job.Item.JobId!))"/>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+        <NoRecordsContent>
+            <EmptyState Card="false" Icon="task_alt" Title="@L["FailedJobsEmptyTitle"]" Description="@L["FailedJobsEmptyText"]" Filtered="@(FailedGrid?.FilterDefinitions.Count > 0)" OnClearFilters="@(() => FailedGrid!.ClearFiltersAsync())"/>
+        </NoRecordsContent>
+        <LoadingContent>
+            <Loading IsLoading="true" Inline="true"/>
+        </LoadingContent>
+        <PagerContent>
+            <MudDataGridPager T="FailedJobModel" PageSizeOptions="@([10, 25, 50, 100])"/>
+        </PagerContent>
+    </MudDataGrid>
+</section>

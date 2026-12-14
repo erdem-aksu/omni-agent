@@ -1,0 +1,21 @@
+@inherits OmniAgentComponentBase
+
+<div class="w-full sm:w-56">
+    <MudTextField T="string" Value="@Value" ValueChanged="@OnValueChanged" Immediate="true" Placeholder="@Placeholder" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Search"/>
+</div>
+
+@code {
+
+    [Parameter]
+    public string Value { get; set; } = "";
+
+    [Parameter]
+    public EventCallback<string> ValueChanged { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Placeholder { get; set; } = null!;
+
+    private void OnValueChanged(string? value) =>
+        ComponentDebouncer.Debounce(300, async () => await InvokeAsync(() => ValueChanged.InvokeAsync(value ?? "")));
+
+}

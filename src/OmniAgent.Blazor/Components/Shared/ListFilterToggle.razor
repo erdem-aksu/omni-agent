@@ -1,0 +1,28 @@
+@inherits OmniAgentComponentBase
+
+<MudToggleGroup T="ListFilter" Value="@Value" ValueChanged="@OnValueChanged" SelectionMode="SelectionMode.SingleSelection" Outlined="true" Size="Size.Medium" Class="shrink-0">
+    <MudToggleItem T="ListFilter" Value="@ListFilter.All">@L["All"]</MudToggleItem>
+    <MudToggleItem T="ListFilter" Value="@ListFilter.Active">@(ActiveText ?? L["Active"])</MudToggleItem>
+    @if (ShowInactive)
+    {
+        <MudToggleItem T="ListFilter" Value="@ListFilter.Inactive">@L["Inactive"]</MudToggleItem>
+    }
+</MudToggleGroup>
+
+@code {
+
+    [Parameter]
+    public ListFilter Value { get; set; }
+
+    [Parameter]
+    public EventCallback<ListFilter> ValueChanged { get; set; }
+
+    [Parameter]
+    public string? ActiveText { get; set; }
+
+    [Parameter]
+    public bool ShowInactive { get; set; } = true;
+
+    private Task OnValueChanged(ListFilter value) => ValueChanged.InvokeAsync(value);
+
+}

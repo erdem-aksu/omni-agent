@@ -1,0 +1,494 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using OmniAgent.Agents;
+using OmniAgent.Chats;
+using OmniAgent.EventLogs;
+using OmniAgent.Nodes;
+using Volo.Abp.AuditLogging.EntityFrameworkCore;
+using Volo.Abp.Data;
+using Volo.Abp.DependencyInjection;
+using Volo.Abp.Domain.Entities;
+using Volo.Abp.EntityFrameworkCore;
+using Volo.Abp.EntityFrameworkCore.Modeling;
+using Volo.Abp.FeatureManagement.EntityFrameworkCore;
+using Volo.Abp.Identity;
+using Volo.Abp.Identity.EntityFrameworkCore;
+using Volo.Abp.OpenIddict.EntityFrameworkCore;
+using Volo.Abp.PermissionManagement.EntityFrameworkCore;
+using Volo.Abp.SettingManagement;
+using Volo.Abp.SettingManagement.EntityFrameworkCore;
+
+namespace OmniAgent.EntityFrameworkCore;
+
+[ReplaceDbContext(typeof(IIdentityDbContext))]
+[ReplaceDbContext(typeof(ISettingManagementDbContext))]
+[ConnectionStringName("Default")]
+public class OmniAgentDbContext :
+    AbpDbContext<OmniAgentDbContext>,
+    IIdentityDbContext,
+    ISettingManagementDbContext
+{
+    public DbSet<IdentityUser> Users { get; set; }
+    public DbSet<IdentityRole> Roles { get; set; }
+    public DbSet<IdentityClaimType> ClaimTypes { get; set; }
+    public DbSet<OrganizationUnit> OrganizationUnits { get; set; }
+    public DbSet<IdentitySecurityLog> SecurityLogs { get; set; }
+    public DbSet<IdentityLinkUser> LinkUsers { get; set; }
+    public DbSet<IdentityUserDelegation> UserDelegations { get; set; }
+    public DbSet<IdentitySession> Sessions { get; set; }
+
+    public DbSet<Setting> Settings { get; set; } = null!;
+    public DbSet<SettingDefinitionRecord> SettingDefinitionRecords { get; set; } = null!;
+
+    public DbSet<EventLog> EventLogs { get; set; } = null!;
+    public DbSet<Node> Nodes { get; set; } = null!;
+    public DbSet<NodeRegistrationToken> NodeRegistrationTokens { get; set; } = null!;
+    public DbSet<Agent> Agents { get; set; } = null!;
+    public DbSet<AgentLog> AgentLogs { get; set; } = null!;
+    public DbSet<AgentShare> AgentShares { get; set; } = null!;
+    public DbSet<AgentModelConfig> AgentModelConfigs { get; set; } = null!;
+    public DbSet<AgentKnowledge> AgentKnowledges { get; set; } = null!;
+    public DbSet<AgentMcpServer> AgentMcpServers { get; set; } = null!;
+    public DbSet<AgentPlugin> AgentPlugins { get; set; } = null!;
+    public DbSet<Automation> Automations { get; set; } = null!;
+    public DbSet<LibraryAutomation> LibraryAutomations { get; set; } = null!;
+    public DbSet<LibraryAutomationCategory> LibraryAutomationCategories { get; set; } = null!;
+
+    public DbSet<ChatSession> ChatSessions { get; set; } = null!;
+
+    public DbSet<ChatSessionMessage> ChatSessionMessages { get; set; } = null!;
+
+    public DbSet<ChatSessionParticipant> ChatSessionParticipants { get; set; } = null!;
+
+    public DbSet<ChatPendingAction> ChatPendingActions { get; set; } = null!;
+
+    public DbSet<AgentTask> AgentTasks { get; set; } = null!;
+
+    public DbSet<AgentModelProvider> AgentModelProviders { get; set; } = null!;
+
+    public DbSet<ApprovalRequest> ApprovalRequests { get; set; } = null!;
+
+    public DbSet<TokenUsage> TokenUsages { get; set; } = null!;
+
+    public DbSet<AgentApprover> AgentApprovers { get; set; } = null!;
+
+    public DbSet<ApprovalTelegramMessage> ApprovalTelegramMessages { get; set; } = null!;
+
+    public DbSet<TelegramApprovalBot> TelegramApprovalBots { get; set; } = null!;
+
+    public DbSet<AgentSkill> AgentSkills { get; set; } = null!;
+
+    public DbSet<AgentSkillAttachment> AgentSkillAttachments { get; set; } = null!;
+
+    public DbSet<AgentSkillFile> AgentSkillFiles { get; set; } = null!;
+
+    public DbSet<AgentSkillProposal> AgentSkillProposals { get; set; } = null!;
+
+    public OmniAgentDbContext(DbContextOptions<OmniAgentDbContext> options)
+        : base(options)
+    {
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<SettingDefinitionRecord>().Metadata.SetIsTableExcludedFromMigrations(true);
+
+        modelBuilder.ConfigurePermissionManagement();
+        modelBuilder.ConfigureSettingManagement();
+        modelBuilder.ConfigureAuditLogging();
+        modelBuilder.ConfigureIdentity();
+        modelBuilder.ConfigureOpenIddict();
+        modelBuilder.ConfigureFeatureManagement();
+
+        modelBuilder.Entity<EventLog>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "EventLogs", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.OwnsOne(
+                    e => e.LogEvent,
+                    ob =>
+                    {
+                        ob.ToJson();
+                        ob.OwnsOne(e => e.Properties);
+                    }
+                );
+            }
+        );
+
+        modelBuilder.Entity<Node>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "Nodes", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasMany(e => e.Agents).WithOne(e => e.Node).HasForeignKey(e => e.NodeId).OnDelete(DeleteBehavior.Restrict);
+            }
+        );
+
+        modelBuilder.Entity<NodeRegistrationToken>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "NodeRegistrationTokens", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasIndex(e => e.TokenHash).IsUnique();
+            }
+        );
+
+        modelBuilder.Entity<Agent>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "Agents", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.ResourceLimits).HasJsonConversion();
+
+                b.HasIndex(e => e.ClientTokenHash);
+
+                b.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+                b.HasOne(e => e.ModelConfig).WithOne(e => e.Agent).HasForeignKey<AgentModelConfig>(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.Logs).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.Knowledges).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.McpServers).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.Plugins).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.Automations).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.SkillAttachments).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+            }
+        );
+
+        modelBuilder.Entity<AgentShare>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentShares", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasOne<Agent>().WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasOne<IdentityRole>().WithMany().HasForeignKey(e => e.RoleId).OnDelete(DeleteBehavior.Cascade);
+
+                b.HasIndex(e => new { e.AgentId, e.RoleId }).IsUnique();
+                b.HasIndex(e => e.RoleId);
+            }
+        );
+
+        modelBuilder.Entity<AgentLog>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentLogs", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+            }
+        );
+
+        modelBuilder.Entity<AgentModelConfig>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentModelConfigs", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+            }
+        );
+
+
+        modelBuilder.Entity<AgentKnowledge>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentKnowledges", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+            }
+        );
+
+        modelBuilder.Entity<AgentMcpServer>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentMcpServers", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.Headers).HasJsonConversion();
+            }
+        );
+
+        modelBuilder.Entity<AgentPlugin>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentPlugins", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.Configuration).HasJsonConversion();
+            }
+        );
+
+        modelBuilder.Entity<Automation>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "Automations", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.Interval).HasJsonConversion();
+                b.Property(e => e.Steps).HasJsonConversion();
+            }
+        );
+
+        modelBuilder.Entity<LibraryAutomationCategory>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "LibraryAutomationCategories", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasIndex(x => x.Slug).IsUnique();
+            }
+        );
+
+        modelBuilder.Entity<LibraryAutomation>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "LibraryAutomations", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasOne(e => e.Agent).WithOne(e => e.LibraryAutomation).HasForeignKey<LibraryAutomation>(e => e.AgentId).OnDelete(DeleteBehavior.Restrict);
+                b.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+                b.HasOne(e => e.Category).WithMany().HasForeignKey(e => e.CategoryId).OnDelete(DeleteBehavior.Restrict);
+
+                b.Property(e => e.PendingChange).HasJsonConversion();
+
+                b.OwnsOne(
+                    e => e.ModelConfig,
+                    ob =>
+                    {
+                        ob.ToJson();
+
+                        ob.Property(e => e.ExtraProperties).HasJsonConversion();
+                    }
+                );
+
+                b.OwnsMany(e => e.McpServers, ob => ob.ToJson());
+
+                b.OwnsMany(
+                    e => e.Automations,
+                    ob =>
+                    {
+                        ob.ToJson();
+
+                        ob.Property(e => e.Interval).HasJsonConversion();
+                        ob.Property(e => e.Steps).HasJsonConversion();
+                    }
+                );
+
+                b.OwnsMany(
+                    e => e.Plugins,
+                    ob =>
+                    {
+                        ob.ToJson();
+
+                        ob.Property(p => p.Configuration).HasJsonConversion();
+                    }
+                );
+            }
+        );
+
+        modelBuilder.Entity<ChatSession>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "ChatSessions", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+                b.HasOne(e => e.Agent).WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.Messages).WithOne(e => e.ChatSession).HasForeignKey(e => e.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.Participants).WithOne(e => e.ChatSession).HasForeignKey(e => e.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
+
+                b.HasIndex(e => new { e.UserId, e.LastMessageAt });
+            }
+        );
+
+        modelBuilder.Entity<ChatSessionMessage>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "ChatSessionMessages", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasIndex(e => e.ChatSessionId);
+            }
+        );
+
+        modelBuilder.Entity<AgentModelProvider>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentModelProviders", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasIndex(e => e.Slug).IsUnique();
+            }
+        );
+
+        modelBuilder.Entity<ChatSessionParticipant>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "ChatSessionParticipants", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasOne(e => e.Agent).WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasIndex(e => new { e.ChatSessionId, e.AgentId }).IsUnique();
+            }
+        );
+
+        modelBuilder.Entity<ChatPendingAction>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "ChatPendingActions", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasIndex(e => new { e.ChatSessionId, e.Status });
+                b.HasIndex(e => e.OwnerUserId);
+            }
+        );
+
+        modelBuilder.Entity<AgentTask>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentTasks", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasIndex(e => new { e.ToAgentId, e.Status });
+                b.HasIndex(e => new { e.OwnerUserId, e.CreationTime });
+                b.HasIndex(e => e.ChatSessionId);
+            }
+        );
+
+        modelBuilder.Entity<ApprovalRequest>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "ApprovalRequests", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasIndex(e => e.ExternalId).IsUnique();
+            }
+        );
+
+        modelBuilder.Entity<AgentApprover>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentApprovers", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasOne<Agent>().WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasIndex(e => new { e.AgentId, e.TelegramUserId, e.TelegramChatId }).IsUnique();
+            }
+        );
+
+        modelBuilder.Entity<ApprovalTelegramMessage>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "ApprovalTelegramMessages", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.NonceHash).HasMaxLength(64);
+                b.HasOne<ApprovalRequest>().WithMany().HasForeignKey(e => e.ApprovalRequestId).OnDelete(DeleteBehavior.Cascade);
+                b.HasIndex(e => e.NonceHash).IsUnique();
+                b.HasIndex(e => new { e.ApprovalRequestId, e.ChatId }).IsUnique();
+            }
+        );
+
+        modelBuilder.Entity<TelegramApprovalBot>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "TelegramApprovalBots", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+            }
+        );
+
+        modelBuilder.Entity<AgentSkill>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentSkills", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.Name).HasMaxLength(AgentSkillLimits.MaxNameLength);
+                b.Property(e => e.Description).HasMaxLength(AgentSkillLimits.MaxDescriptionLength);
+
+                b.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+                b.HasIndex(e => e.UserId);
+                b.HasIndex(e => new { e.UserId, e.Name }).IsUnique();
+                b.HasMany(e => e.Files).WithOne().HasForeignKey(e => e.SkillId).OnDelete(DeleteBehavior.Cascade);
+            }
+        );
+
+        modelBuilder.Entity<AgentSkillFile>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentSkillFiles", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.Path).HasMaxLength(AgentSkillLimits.MaxPathLength);
+                b.HasIndex(e => new { e.SkillId, e.Path }).IsUnique();
+            }
+        );
+
+        modelBuilder.Entity<AgentSkillProposal>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentSkillProposals", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.Name).HasMaxLength(AgentSkillLimits.MaxNameLength);
+                b.Property(e => e.Description).HasMaxLength(AgentSkillLimits.MaxDescriptionLength);
+                b.Property(e => e.Reason).HasMaxLength(AgentSkillLimits.MaxReasonLength);
+
+                b.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+                b.HasOne(e => e.Agent).WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasOne(e => e.Skill).WithMany().HasForeignKey(e => e.SkillId).OnDelete(DeleteBehavior.Cascade);
+                b.HasIndex(e => e.UserId);
+                b.HasIndex(e => e.AgentId);
+                b.HasIndex(e => e.SkillId);
+            }
+        );
+
+        modelBuilder.Entity<AgentSkillAttachment>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentSkillAttachments", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasOne(e => e.Skill).WithMany().HasForeignKey(e => e.SkillId).OnDelete(DeleteBehavior.Cascade);
+                b.HasIndex(e => new { e.AgentId, e.SkillId }).IsUnique();
+                b.HasIndex(e => e.SkillId);
+            }
+        );
+
+        modelBuilder.Entity<TokenUsage>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "TokenUsages", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.HasIndex(e => new { e.UserId, e.Period }).IsUnique();
+            }
+        );
+    }
+
+    public override void Initialize(AbpEfCoreDbContextInitializationContext initializationContext)
+    {
+        base.Initialize(initializationContext);
+
+        ChangeTracker.Tracking += ChangeTracker_Tracking;
+    }
+
+    protected virtual void ChangeTracker_Tracking(object? sender, EntityTrackingEventArgs e)
+    {
+        if (e is { State: EntityState.Added, FromQuery: false })
+        {
+            CheckAndSetId(e.Entry);
+        }
+    }
+
+    protected override void UpdateConcurrencyStamp(EntityEntry entry)
+    {
+        if (!DataFilter.IsEnabled<IHasConcurrencyStamp>())
+        {
+            return;
+        }
+
+        base.UpdateConcurrencyStamp(entry);
+    }
+}

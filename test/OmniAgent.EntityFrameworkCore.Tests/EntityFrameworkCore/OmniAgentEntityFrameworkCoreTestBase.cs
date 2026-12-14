@@ -1,0 +1,3 @@
+namespace OmniAgent.EntityFrameworkCore;
+
+public abstract class OmniAgentEntityFrameworkCoreTestBase : OmniAgentTestBase<OmniAgentEntityFrameworkCoreTestModule>;

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\..\common.props" />
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <RootNamespace>OmniAgent</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OmniAgent.Domain.Common\OmniAgent.Domain.Common.csproj" />
+    <ProjectReference Include="..\OmniAgent.Application.Contracts\OmniAgent.Application.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

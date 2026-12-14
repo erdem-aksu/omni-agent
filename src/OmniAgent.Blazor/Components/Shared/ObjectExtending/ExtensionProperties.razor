@@ -1,0 +1,66 @@
+@typeparam TEntityType
+@using OmniAgent.Data
+@using OmniAgent.ObjectExtending
+@using Volo.Abp.Data
+@using Volo.Abp.ObjectExtending
+@using Volo.Abp.Reflection
+@inherits OmniAgentComponentBase
+@{
+    #pragma warning disable CS8669
+}
+
+@{
+    Entity.SetDefaultsForExtraProperties();
+
+    foreach (var propertyInfo in ObjectExtensionManager.Instance.GetProperties<TEntityType>())
+    {
+        if (propertyInfo.Name.EndsWith("_Text"))
+        {
+            continue;
+        }
+
+        var type = TypeHelper.StripNullable(propertyInfo.Type);
+        var simplifiedType = TypeHelper.GetSimplifiedName(type);
+
+        <div class="mb-4">
+            <label class="mb-1.5 block text-sm font-medium">@(propertyInfo.DisplayName?.Localize(StringLocalizerFactory) ?? propertyInfo.Name)</label>
+            @if (new[] { typeof(DateTime), typeof(DateTimeOffset), typeof(TimeSpan), typeof(DateOnly), typeof(TimeOnly) }.Contains(type))
+            {
+                if (type == typeof(TimeSpan) || type == typeof(TimeOnly))
+                {
+                    <MudTimePicker Time="@GetTimeValue(propertyInfo.Name)" TimeChanged="@OnTimeChanged(propertyInfo.Name)" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                }
+                else
+                {
+                    <MudDatePicker Date="@(Entity.ExtraProperties.GetPropertyAs<DateTime?>(propertyInfo.Name))" DateChanged="@OnDateChanged(propertyInfo.Name)" DateFormat="@(type == typeof(DateOnly) ? "d" : "g")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                }
+            }
+            else if (type == typeof(bool))
+            {
+                <div class="flex flex-row items-center justify-start gap-3 py-2">
+                    <MudSwitch T="bool" Value="@(Entity.ExtraProperties.GetPropertyAs<bool>(propertyInfo.Name))" ValueChanged="@OnBoolChanged(propertyInfo.Name)" Color="Color.Primary"/>
+                    <span class="text-sm">@(Entity.ExtraProperties.GetPropertyAs<bool>(propertyInfo.Name) ? L["True"] : L["False"])</span>
+                </div>
+            }
+            else if (type.IsEnum)
+            {
+                var enumItems = GetEnumSelectList(type);
+                <MudSelect T="NameValueDto<object>" Value="@GetSelectedEnumItem(enumItems, propertyInfo.Name)" ValueChanged="@(o => Entity.ExtraProperties.SetProperty(propertyInfo.Name, o?.Value, type))" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var item in enumItems)
+                    {
+                        <MudSelectItem Value="@item">@item.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+            else if (simplifiedType == "string")
+            {
+                <MudTextField T="string" Value="@(Entity.ExtraProperties.GetPropertyAs<string>(propertyInfo.Name)!)" ValueChanged="@(o => Entity.ExtraProperties.SetProperty(propertyInfo.Name, o))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+            }
+            else if (simplifiedType == "number")
+            {
+                <MudNumericField T="double?" Value="@(Entity.ExtraProperties.GetPropertyAs<double?>(propertyInfo.Name))" ValueChanged="@OnNumberChanged(propertyInfo.Name)" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+            }
+            <ValidationMessage For="@(() => Entity.ExtraProperties[propertyInfo.Name])" class="oa-field-error"/>
+        </div>
+    }
+}

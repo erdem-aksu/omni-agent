@@ -1,0 +1,91 @@
+@page "/identity/users"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@attribute [Authorize(OmniAgentPermissions.Identity.Users.Default)]
+@using OmniAgent.Identity
+@using OmniAgent.Permissions
+@inherits OmniAgentComponentBase
+
+<PageTitle>@L["Users"]</PageTitle>
+
+<PageHeader Icon="group" Title="@L["Users"]" Subtitle="@L["UsersPageSubtitle"]">
+    @if (HasCreatePermission)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewUserClick">@L["NewUser"]</MudButton>
+    }
+</PageHeader>
+
+<div class="oa-toolbar">
+    <div class="w-full sm:w-72">
+        <MudSelect T="Guid" MultiSelection="true" SelectedValues="@(GridRequest.Roles?.ToHashSet() ?? [])" SelectedValuesChanged="@(values => OnRolesFilterChanged(values))" MultiSelectionTextFunc="@(values => string.Join(", ", values.Select(v => Roles.FirstOrDefault(r => string.Equals(r.Value.ToString(), v?.ToString(), StringComparison.Ordinal))?.Name ?? v?.ToString() ?? string.Empty)))" Placeholder="@L["Roles"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            @foreach (var role in Roles)
+            {
+                <MudSelectItem Value="@role.Value">@role.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+    <MudCheckBox T="bool?" Value="@GridRequest.EmailConfirmed" ValueChanged="@EmailConfirmedChangedCallback" Color="Color.Primary" Size="Size.Small" Label="@L["EmailConfirmation"]"/>
+    <div class="ml-auto">
+        <MudTooltip Text="@L["ClearFilters"]">
+            <MudIconButton Icon="@Icons.Material.Filled.FilterAltOff" Size="Size.Small" OnClick="@ResetAdvancedFiltersClick" aria-label="@L["ClearFilters"]"/>
+        </MudTooltip>
+    </div>
+</div>
+
+<section class="oa-table">
+    <MudDataGrid @ref="Grid" T="IdentityUserListDto" ServerData="ServerReload" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true" ShowColumnOptions="true" RowClick="@(args => OnRowClick(args))">
+        <Columns>
+            <PropertyColumn Property="@(x => x.UserName)" Title="@L["UserName"]"/>
+            <PropertyColumn Property="@(x => x.Name)" Title="@L["Name"]"/>
+            <PropertyColumn Property="@(x => x.Email)" Title="@L["Email"]"/>
+            <PropertyColumn Property="@(x => x.RoleNames)" Title="@L["Roles"]" Filterable="false" Sortable="false"/>
+            <PropertyColumn Property="@(x => x.IsActive)" Title="@L["Active"]" HeaderClass="text-center" CellClass="text-center">
+                <CellTemplate Context="ctx">
+                    <div class="flex justify-center"><MudCheckBox T="bool" Value="@ctx.Item.IsActive" Disabled="true" Color="Color.Primary"/></div>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.CreationTime)" Title="@L["RegistrationDate"]" Format="g" InitialSortDirection="SortDirection.Ascending"/>
+            <TemplateColumn Sortable="false" Filterable="false" HeaderClass="text-right" CellClass="text-right">
+                <CellTemplate Context="ctx">
+                    <MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <ActivatorContent Context="menuContext">
+                            <span @onclick:stopPropagation="true"><MudButton Variant="Variant.Outlined" Size="Size.Small" EndIcon="@Icons.Material.Filled.ArrowDropDown" OnClick="@(() => menuContext.ToggleAsync())">@L["Actions"]</MudButton></span>
+                        </ActivatorContent>
+                        <ChildContent>
+                            @if (HasUpdatePermission)
+                            {
+                                <MudMenuItem OnClick="@(() => OpenUpsertModalAsync(ctx.Item))">@L["Edit"]</MudMenuItem>
+                                <MudMenuItem OnClick="@(() => ResetTwoFactorAsync(ctx.Item))">@L["ResetTwoFactor"]</MudMenuItem>
+                                <MudMenuItem OnClick="@(() => OpenTokenLimitModalAsync(ctx.Item))">@L["TokenLimit"]</MudMenuItem>
+                            }
+                            @if (HasManagePermissionsPermission)
+                            {
+                                <MudMenuItem OnClick="@(() => OpenPermissionsModalAsync(ctx.Item))">@L["Permissions"]</MudMenuItem>
+                            }
+                            @if (HasDeletePermission)
+                            {
+                                <MudMenuItem OnClick="@(() => DeleteEntityAsync(ctx.Item))">@L["Delete"]</MudMenuItem>
+                            }
+                        </ChildContent>
+                    </MudMenu>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+            <NoRecordsContent>
+                <EmptyState Card="false" Icon="group" Title="@L["UsersEmptyTitle"]" Description="@L["UsersEmptyText"]" Filtered="@(HasFilters)" OnClearFilters="@ResetAdvancedFilters">
+                    <Actions>
+                        @if (HasCreatePermission)
+                        {
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewUserClick">@L["NewUser"]</MudButton>
+                        }
+                    </Actions>
+                </EmptyState>
+            </NoRecordsContent>
+            <LoadingContent>
+                <Loading IsLoading="true" Inline="true"/>
+            </LoadingContent>
+            <PagerContent>
+            <MudDataGridPager T="IdentityUserListDto" PageSizeOptions="@([10, 25, 50, 100])"/>
+        </PagerContent>
+    </MudDataGrid>
+</section>

@@ -1,0 +1,38 @@
+@inherits OmniAgentComponentBase
+
+<div class="flex w-full items-center gap-1 sm:w-56">
+    <div class="min-w-0 flex-1">
+        <MudSelect T="string" Value="@Value" ValueChanged="@OnValueChanged" Placeholder="@L["SortBy"]" Clearable="@Clearable" ToStringFunc="@(key => key != null && Options.TryGetValue(key, out var label) ? label : string.Empty)" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            @foreach (var option in Options)
+            {
+                <MudSelectItem T="string" Value="@option.Key">@option.Value</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+    <MudTooltip Text="@(Descending ? L["SortDescending"] : L["SortAscending"])">
+        <MudIconButton Icon="@(Descending ? Icons.Material.Filled.ArrowDownward : Icons.Material.Filled.ArrowUpward)" Size="Size.Small" Disabled="@(Value == null)" OnClick="@ToggleDirectionClick" aria-label="@(Descending ? L["SortDescending"] : L["SortAscending"])"/>
+    </MudTooltip>
+</div>
+
+@code {
+
+    [Parameter, EditorRequired]
+    public Dictionary<string, string> Options { get; set; } = null!;
+
+    [Parameter]
+    public string? Value { get; set; }
+
+    [Parameter]
+    public bool Descending { get; set; }
+
+    [Parameter]
+    public bool Clearable { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback<(string? Value, bool Descending)> SortChanged { get; set; }
+
+    private Task OnValueChanged(string? value) => SortChanged.InvokeAsync((value, Descending));
+
+    private Task ToggleDirectionClick(MouseEventArgs _args) => SortChanged.InvokeAsync((Value, !Descending));
+
+}

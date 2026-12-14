@@ -1,0 +1,189 @@
+@using System.ComponentModel.DataAnnotations
+@using OmniAgent.Agents.Plugins
+@using OmniAgent.Extensions
+@using Volo.Abp.Reflection
+@inherits OmniAgentComponentBase
+@{
+#pragma warning disable CS8669
+}
+
+<div id="@_elementId" class="oa-card flex cursor-pointer flex-col gap-3 p-4 transition-shadow hover:shadow-md sm:p-5 scroll-mt-[110px]" @onclick="@ToggleCardClick">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <div class="flex min-w-0 flex-1 items-center gap-3">
+            <span class="@($"flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl {(PluginData.IsEnabled ? "bg-emerald-50 dark:bg-emerald-400/10" : "bg-slate-100 dark:bg-white/5")}")">
+                <i class="@($"material-icons text-[26px] {(PluginData.IsEnabled ? "text-primary" : "text-muted")}")">@PluginDefinition.Icon</i>
+            </span>
+
+            <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h6 class="m-0 text-base font-semibold">@PluginDefinition.DisplayName.Localize(StringLocalizerFactory)</h6>
+                    <MudTooltip Text="@L["TogglePluginEnabled"]">
+                        <button type="button" class="@($"oa-badge cursor-pointer gap-1 {(PluginData.IsEnabled ? "oa-badge-success" : "oa-badge-light")}")" @onclick:stopPropagation="true" @onclick="@ToggleEnabledClick">
+                            <i class="material-icons text-[13px] leading-none">power_settings_new</i>
+                            @(PluginData.IsEnabled ? L["Active"] : L["Inactive"])
+                        </button>
+                    </MudTooltip>
+                    @if (IsLocked)
+                    {
+                        <span class="oa-badge oa-badge-light gap-1">
+                            <i class="material-icons text-[13px] leading-none">lock</i>
+                            @L["HostAccessPluginLocked"]
+                        </span>
+                    }
+                </div>
+                @if (PluginDefinition.Description != null)
+                {
+                    <p class="mt-1 line-clamp-2 min-h-[3.25rem] text-sm leading-relaxed text-muted">@PluginDefinition.Description.Localize(StringLocalizerFactory)</p>
+                }
+            </div>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-2">
+            @if (PluginDefinition.FieldDefinitions.Any() || PluginDefinition.ToolDefinitions.Any())
+            {
+                <span class="material-icons leading-none text-muted">@(IsExpanded ? "expand_less" : "expand_more")</span>
+            }
+        </div>
+    </div>
+
+    @if (IsExpanded && _editingConfiguration != null)
+    {
+        @if (_showConfig && PluginDefinition.FieldDefinitions.Any() && !IsLocked)
+        {
+        <CascadingValue Value="@_editContext">
+            <div class="border-t border-slate-200 pt-4 dark:border-white/10" @onclick:stopPropagation="true">
+                <div class="grid gap-4 lg:grid-cols-2">
+                    @foreach (var field in PluginDefinition.FieldDefinitions.Where(f => !f.IsHiddenToClients))
+                    {
+                        var type = TypeHelper.StripNullable(field.ValueType);
+                        var simplifiedType = TypeHelper.GetSimplifiedName(type);
+                        var isEnumerable = TypeHelper.IsEnumerable(type, out _, false);
+
+                        <div class="@(field.DataType == DataType.MultilineText || isEnumerable ? "lg:col-span-2" : "")">
+                            <label class="mb-1.5 block text-sm font-medium">@field.DisplayName.Localize(StringLocalizerFactory)</label>
+
+                            @if (new[] { typeof(DateTime), typeof(DateTimeOffset), typeof(TimeSpan), typeof(DateOnly), typeof(TimeOnly) }.Contains(type))
+                            {
+                                if (type == typeof(TimeSpan) || type == typeof(TimeOnly))
+                                {
+                                    <MudTimePicker Time="@GetTimeConfigValue(field)" TimeChanged="@TimeConfigFieldChanged(field)" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                }
+                                else
+                                {
+                                    <MudDatePicker Date="@(_editingConfiguration.GetValueOrDefaultAs<DateTime?>(field.Name))" DateChanged="@DateConfigFieldChanged(field)" DateFormat="@(type == typeof(DateOnly) ? "d" : "g")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                }
+                            }
+                            else if (type == typeof(bool))
+                            {
+                                <div class="flex items-center justify-start gap-2 pt-2">
+                                    <MudSwitch T="bool" Value="@(_editingConfiguration.GetValueOrDefaultAs<bool>(field.Name))" ValueChanged="@BoolConfigFieldChanged(field)" Color="Color.Primary"/>
+                                    <span class="text-sm">@(_editingConfiguration.GetValueOrDefaultAs<bool>(field.Name) ? "Yes" : "No")</span>
+                                </div>
+                            }
+                            else if (type.IsEnum)
+                            {
+                                <MudSelect T="object" Value="@(_editingConfiguration.GetValueOrDefault(field.Name))" ValueChanged="@(o => _editingConfiguration.SetValue(field.Name, o, type))" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var enumItem in GetEnumSelectList(type))
+                                    {
+                                        <MudSelectItem Value="@enumItem.Value">@enumItem.Name</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            }
+                            else if (field.SelectItems is { } selectItems)
+                            {
+                                <MudSelect T="string?" Value="@(_editingConfiguration.GetValueOrDefaultAs<string>(field.Name))" ValueChanged="@(o => _editingConfiguration.SetValue(field.Name, o, type))" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full">
+                                    @foreach (var selectItem in selectItems)
+                                    {
+                                        <MudSelectItem Value="@selectItem.Value">@selectItem.Name</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            }
+                            else if (simplifiedType == "string")
+                            {
+                                if (field.DataType == DataType.MultilineText)
+                                {
+                                    <textarea class="oa-input" rows="5" autocomplete="off" value="@(_editingConfiguration.GetValueOrDefaultAs<string>(field.Name) ?? string.Empty)" @onchange="@(e => _editingConfiguration.SetValue(field.Name, e.Value as string))"></textarea>
+                                }
+                                else
+                                {
+                                    <input type="@(field.IsEncrypted ? "password" : "text")" class="oa-input w-full" placeholder="@(field.IsEncrypted ? "********" : "")" autocomplete="@(field.IsEncrypted ? "new-password" : "off")" value="@(_editingConfiguration.GetValueOrDefaultAs<string>(field.Name) ?? string.Empty)" @onchange="@(e => _editingConfiguration.SetValue(field.Name, e.Value as string))"/>
+                                }
+                            }
+                            else if (simplifiedType == "number")
+                            {
+                                <MudNumericField T="decimal?" Value="@(_editingConfiguration.GetValueOrDefaultAs<decimal?>(field.Name))" ValueChanged="@NumberConfigFieldChanged(field)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full"/>
+                            }
+                            else if (isEnumerable)
+                            {
+                                <StringListInput Values="@GetSelectedValues(field)" ValuesChanged="@(values => MultipleValuesChanged(values, field))"/>
+                            }
+
+                            @if (field.Description != null)
+                            {
+                                <p class="mt-1 block text-xs text-muted">@field.Description.Localize(StringLocalizerFactory)</p>
+                            }
+                        </div>
+                    }
+
+                    <div class="lg:col-span-2">
+                        <FluentValidator Validator="@Validator" ShowSummary="true"/>
+                    </div>
+                </div>
+
+                @if (PluginDefinition.UiActionDefinitions.Count > 0)
+                {
+                    <div class="mt-4 flex items-center justify-start gap-2">
+                        @foreach (var action in PluginDefinition.UiActionDefinitions)
+                        {
+                            if (action.Type == PluginUiActionType.Redirect)
+                            {
+                                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Link" OnClick="@(() => OpenUiActionUrl(action))">@(action.DisplayName?.Localize(StringLocalizerFactory) ?? string.Empty)</MudButton>
+                            }
+                            else if (action.Type == PluginUiActionType.Action)
+                            {
+                                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Send" OnClick="@(() => ExecuteUiAction(action))">@(action.DisplayName?.Localize(StringLocalizerFactory) ?? string.Empty)</MudButton>
+                            }
+                        }
+                    </div>
+                }
+
+                <div class="mt-4 flex items-center justify-end gap-2">
+                    <MudButton Variant="Variant.Text" OnClick="@CancelConfigureClick">@L["Cancel"]</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="@SaveConfigureClick">@L["Save"]</MudButton>
+                </div>
+            </div>
+        </CascadingValue>
+        }
+
+        @if (PluginDefinition.ToolDefinitions.Any())
+        {
+            <div id="tools-@_elementId" class="scroll-mt-[110px] border-t border-slate-200 pt-4 dark:border-white/10" @onclick:stopPropagation="true">
+                <div class="mb-3 flex cursor-pointer items-center gap-2" @onclick="@ToggleToolsClick">
+                    <i class="material-icons text-lg text-primary">bolt</i>
+                    <h6 class="m-0 text-sm font-semibold">@L["Tools"]</h6>
+                    <span class="oa-badge oa-badge-light">@PluginDefinition.ToolDefinitions.Count</span>
+                    <span class="material-icons ml-auto leading-none text-muted">@(_showTools ? "expand_less" : "expand_more")</span>
+                </div>
+                @if (_showTools)
+                {
+                <p class="mb-3 text-sm text-muted">@L["PluginToolsDescription"]</p>
+                <div class="grid gap-2 lg:grid-cols-2">
+                    @foreach (var tool in PluginDefinition.ToolDefinitions)
+                    {
+                        <div class="flex items-start gap-3 rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-white/5">
+                            <i class="material-icons mt-0.5 text-lg text-primary">bolt</i>
+                            <div class="min-w-0">
+                                <p class="m-0 text-sm font-semibold">@tool.DisplayName.Localize(StringLocalizerFactory)</p>
+                                @if (tool.Description != null)
+                                {
+                                    <p class="m-0 mt-0.5 text-sm text-muted">@tool.Description.Localize(StringLocalizerFactory)</p>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+                }
+            </div>
+        }
+    }
+</div>

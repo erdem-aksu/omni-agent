@@ -1,0 +1,64 @@
+@layout LoginLayout
+@page "/register"
+@using OmniAgent.Blazor.Components.Layout
+@inherits OmniAgentComponentBase
+
+<PageTitle>@L["Register"]</PageTitle>
+
+<div>
+    <h1 class="text-2xl font-semibold tracking-tight">@L["Register"]</h1>
+
+    @if (errorVisible)
+    {
+        <div class="oa-alert oa-alert-danger mt-4" role="alert">@error</div>
+    }
+    @if (infoVisible)
+    {
+        <div class="oa-alert oa-alert-info mt-4" role="status">@info</div>
+    }
+
+    <CascadingValue Value="@_editContext">
+        <form method="post" action="@($"Account/Register?redirectUrl={redirectUrl}")" class="mt-6">
+            <FluentValidator @ref="RegisterValidatorRef" Validator="@RegisterValidator"/>
+            <AntiforgeryToken/>
+
+            <div class="space-y-4">
+                <div>
+                    <label for="reg-name" class="mb-1.5 block text-sm font-medium">@L["DisplayName:Name"]</label>
+                    <InputText id="reg-name" class="oa-input" @bind-Value="@RegisterDto.Name" AdditionalAttributes="@(new Dictionary<string, object> { ["name"] = "Name", ["autocomplete"] = "name" })"/>
+                    <ValidationMessage For="@(() => RegisterDto.Name)" class="oa-field-error"/>
+                </div>
+
+                <div>
+                    <label for="reg-email" class="mb-1.5 block text-sm font-medium">@L["DisplayName:Email"]</label>
+                    <InputText id="reg-email" class="oa-input" @bind-Value="@RegisterDto.Email" AdditionalAttributes="@(new Dictionary<string, object> { ["name"] = "Email", ["type"] = "email", ["autocomplete"] = "email" })"/>
+                    <ValidationMessage For="@(() => RegisterDto.Email)" class="oa-field-error"/>
+                </div>
+
+                <div>
+                    <label for="reg-password" class="mb-1.5 block text-sm font-medium">@L["DisplayName:Password"]</label>
+                    <InputText id="reg-password" class="oa-input" @bind-Value="@RegisterDto.Password" AdditionalAttributes="@(new Dictionary<string, object> { ["name"] = "Password", ["type"] = "password", ["autocomplete"] = "new-password" })"/>
+                    <ValidationMessage For="@(() => RegisterDto.Password)" class="oa-field-error"/>
+                </div>
+
+                <div>
+                    <label for="reg-confirm" class="mb-1.5 block text-sm font-medium">@L["DisplayName:PasswordConfirm"]</label>
+                    <InputText id="reg-confirm" class="oa-input" @bind-Value="@ConfirmNewPassword" AdditionalAttributes="@(new Dictionary<string, object> { ["name"] = "ConfirmNewPassword", ["type"] = "password", ["autocomplete"] = "new-password" })"/>
+                    @if (!string.IsNullOrEmpty(ConfirmNewPassword) && ConfirmNewPassword != RegisterDto.Password)
+                    {
+                        <p class="oa-field-error">@L["FieldMustBeMatch", L["DisplayName:Password"]]</p>
+                    }
+                </div>
+
+                <InputCheckbox class="hidden" @bind-Value="@RegisterDto.ContactPermission"/>
+                <InputCheckbox class="hidden" @bind-Value="@RegisterDto.MembershipAgreement"/>
+
+                <button type="submit" class="oa-btn-primary w-full">@L["Register"]</button>
+            </div>
+        </form>
+    </CascadingValue>
+
+    <div class="mt-6 text-center text-sm">
+        <a class="cursor-pointer text-primary hover:underline" @onclick="@BackToLogin">@L["Login"]</a>
+    </div>
+</div>
