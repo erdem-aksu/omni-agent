@@ -75,6 +75,28 @@ public class ChatSessionAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task AgentMessageWriter_Should_Save_Replies_Of_Session_Agents_Only()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync($"chat-agent-{Guid.NewGuid():N}", webChatEnabled: true);
+            var other = await CreateAgentAsync($"other-agent-{Guid.NewGuid():N}", webChatEnabled: true);
+            var session = await ChatSessionAppService.CreateAsync(new CreateChatSessionDto { AgentId = agent.Id });
+            var writer = ServiceProvider.GetRequiredService<ChatAgentMessageWriter>();
+
+            (await writer.AppendAsync(session.Id, agent.Id, ChatMessageContentType.Text, "Done")).ShouldBeTrue();
+            (await writer.AppendAsync(session.Id, other.Id, ChatMessageContentType.Text, "Intruder")).ShouldBeFalse();
+            (await writer.AppendAsync(Guid.NewGuid(), agent.Id, ChatMessageContentType.Text, "Nowhere")).ShouldBeFalse();
+
+            var message = (await ChatSessionAppService.GetAsync(session.Id)).Messages.ShouldHaveSingleItem();
+
+            message.Role.ShouldBe(ChatMessageRole.Assistant);
+            message.AgentId.ShouldBe(agent.Id);
+            message.Content.ShouldBe("Done");
+        });
+    }
+
+    [Fact]
     public async Task Create_And_Append_Messages_Should_Persist_And_Set_Title()
     {
         await WithUnitOfWorkAsync(async () =>
@@ -109,7 +131,7 @@ public class ChatSessionAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             loaded.Messages.First().Role.ShouldBe(ChatMessageRole.User);
             loaded.Messages.Last().Content.ShouldBe("Hi there");
 
-            var list = await ChatSessionAppService.GetListAsync();
+            var list = (await ChatSessionAppService.GetPagedListAsync(new ChatSessionListRequestDto())).Items;
             list.ShouldContain(x => x.Id == session.Id && x.AgentName == agent.Name);
         });
     }
@@ -164,7 +186,7 @@ public class ChatSessionAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 
             var canViewAll = await ServiceProvider.GetRequiredService<Volo.Abp.Authorization.Permissions.IPermissionChecker>()
                 .IsGrantedAsync(null, OmniAgent.Permissions.OmniAgentPermissions.Agents.Default);
-            var list = await ChatSessionAppService.GetListAsync();
+            var list = (await ChatSessionAppService.GetPagedListAsync(new ChatSessionListRequestDto())).Items;
 
             if (canViewAll)
             {
@@ -245,7 +267,7 @@ public class ChatSessionAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             var loaded = await ChatSessionAppService.GetAsync(session.Id);
             loaded.ParticipantAgentIds.ShouldContain(participant.Id);
 
-            var list = await ChatSessionAppService.GetListAsync();
+            var list = (await ChatSessionAppService.GetPagedListAsync(new ChatSessionListRequestDto())).Items;
             list.ShouldContain(x => x.Id == session.Id && x.Mode == ChatSessionMode.Multi && x.ParticipantAgentIds.Contains(participant.Id));
 
             var appended = await ChatSessionAppService.AppendMessageAsync(new AppendChatSessionMessageDto
@@ -291,7 +313,7 @@ public class ChatSessionAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             var loadedMulti = await ChatSessionAppService.GetAsync(multi.Id);
             loadedMulti.SynthesizeWithCoordinator.ShouldBeTrue();
 
-            var list = await ChatSessionAppService.GetListAsync();
+            var list = (await ChatSessionAppService.GetPagedListAsync(new ChatSessionListRequestDto())).Items;
             list.ShouldContain(x => x.Id == multi.Id && x.SynthesizeWithCoordinator);
 
             var direct = await ChatSessionAppService.CreateAsync(new CreateChatSessionDto
@@ -388,7 +410,7 @@ public class ChatSessionAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 
             await ChatSessionAppService.DeleteAsync(session.Id);
 
-            var list = await ChatSessionAppService.GetListAsync();
+            var list = (await ChatSessionAppService.GetPagedListAsync(new ChatSessionListRequestDto())).Items;
             list.ShouldNotContain(x => x.Id == session.Id);
 
             await Should.ThrowAsync<EntityNotFoundException>(

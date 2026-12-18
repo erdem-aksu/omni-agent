@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Blazor.Hubs;
+using OmniAgent.Chats;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Threading;
 
@@ -16,14 +20,23 @@ public class ChatService : ISingletonDependency, IDisposable
     private readonly IHubContext<AgentHub> _hubContext;
     private readonly AgentConnectionManager _connectionManager;
     private readonly ILogger<ChatService> _logger;
+    private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly Dictionary<string, ChatConnection> _sessions = new();
+    private readonly ConcurrentDictionary<string, StringBuilder> _unseenStreams = new();
     private readonly object _lockObject = new();
     private readonly AbpAsyncTimer _sessionCleanupTimer;
     private readonly TimeSpan _sessionTimeout = TimeSpan.FromHours(2);
 
-    public ChatService(IHubContext<AgentHub> hubContext, AgentConnectionManager connectionManager, AbpAsyncTimer sessionCleanupTimer, AgentActivityRegistry activityRegistry, ILogger<ChatService> logger)
+    public ChatService(
+        IHubContext<AgentHub> hubContext,
+        AgentConnectionManager connectionManager,
+        AbpAsyncTimer sessionCleanupTimer,
+        AgentActivityRegistry activityRegistry,
+        IServiceScopeFactory serviceScopeFactory,
+        ILogger<ChatService> logger)
     {
         _logger = logger;
+        _serviceScopeFactory = serviceScopeFactory;
         _hubContext = hubContext;
         _connectionManager = connectionManager;
         _sessionCleanupTimer = sessionCleanupTimer;
@@ -182,8 +195,7 @@ public class ChatService : ISingletonDependency, IDisposable
 
         if (connection == null)
         {
-            _logger.LogWarning("Dropping chat response: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
-            return false;
+            return await PersistUnseenAsync(agentId, sessionId, ChatMessageContentType.Text, response);
         }
 
         await connection.OnChatResponse(agentId, response);
@@ -197,8 +209,9 @@ public class ChatService : ISingletonDependency, IDisposable
 
         if (connection == null)
         {
-            _logger.LogWarning("Dropping chat stream chunk: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
-            return false;
+            _unseenStreams.GetOrAdd($"{sessionId}:{agentId}", _ => new StringBuilder()).Append(chunk);
+
+            return true;
         }
 
         await connection.OnChatStreamChunk(agentId, chunk);
@@ -212,9 +225,11 @@ public class ChatService : ISingletonDependency, IDisposable
 
         if (connection == null)
         {
-            _logger.LogWarning("Dropping chat stream end: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
-            return false;
+            return !_unseenStreams.TryRemove($"{sessionId}:{agentId}", out var buffered)
+                   || await PersistUnseenAsync(agentId, sessionId, ChatMessageContentType.Text, buffered.ToString());
         }
+
+        _unseenStreams.TryRemove($"{sessionId}:{agentId}", out _);
 
         await connection.OnChatStreamEnd(agentId);
 
@@ -227,8 +242,11 @@ public class ChatService : ISingletonDependency, IDisposable
 
         if (connection == null)
         {
-            _logger.LogWarning("Dropping tool activity: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
-            return false;
+            using var document = JsonDocument.Parse(payloadJson);
+
+            return !document.RootElement.TryGetProperty("status", out var status)
+                   || status.GetString() is "running" or "awaiting_approval"
+                   || await PersistUnseenAsync(agentId, sessionId, ChatMessageContentType.ToolActivity, payloadJson);
         }
 
         await connection.OnToolActivity(agentId, payloadJson);
@@ -264,8 +282,7 @@ public class ChatService : ISingletonDependency, IDisposable
 
         if (connection == null)
         {
-            _logger.LogWarning("Dropping chat image response: no registered session connection for agent {AgentId} session {SessionId}", agentId, sessionId);
-            return false;
+            return await PersistUnseenAsync(agentId, sessionId, ChatMessageContentType.Image, imageData);
         }
 
         await connection.OnImageResponse(agentId, imageData);
@@ -304,6 +321,35 @@ public class ChatService : ISingletonDependency, IDisposable
     }
 
     private static string GetKey(Guid sessionId, Guid agentId) => $"{sessionId:N}:{agentId:N}";
+
+    private async Task<bool> PersistUnseenAsync(string agentId, string sessionId, ChatMessageContentType contentType, string content)
+    {
+        if (!Guid.TryParse(sessionId, out var sessionGuid) || !Guid.TryParse(agentId, out var agentGuid))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var scope = _serviceScopeFactory.CreateScope();
+
+            var saved = await scope.ServiceProvider.GetRequiredService<ChatAgentMessageWriter>()
+                .AppendAsync(sessionGuid, agentGuid, contentType, content);
+
+            if (!saved)
+            {
+                _logger.LogWarning("Dropping chat message: agent {AgentId} does not belong to session {SessionId}", agentId, sessionId);
+            }
+
+            return saved;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to save chat message for agent {AgentId} session {SessionId}", agentId, sessionId);
+
+            return false;
+        }
+    }
 
     private async Task SendToAgentAsync(string connectionId, Guid sessionId, string message, IReadOnlyList<string>? history, ChatAttachmentPayload? attachment)
     {
