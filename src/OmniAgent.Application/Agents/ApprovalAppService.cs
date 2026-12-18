@@ -5,13 +5,13 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Chats;
 using OmniAgent.Data;
 using OmniAgent.Nodes;
 using OmniAgent.Permissions;
 using Volo.Abp;
 using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Repositories;
-using Volo.Abp.Timing;
 using Volo.Abp.Users;
 
 namespace OmniAgent.Agents;
@@ -22,59 +22,96 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<Node, Guid> _nodeRepository;
     private readonly IRepository<ApprovalRequest, Guid> _approvalRequestRepository;
+    private readonly IRepository<ChatSession, Guid> _chatSessionRepository;
     private readonly IRepository<AgentLog, Guid> _agentLogRepository;
-    private readonly IClock _clock;
     private readonly ApprovalDecisionManager _approvalDecisionManager;
     private readonly NodeTokenResolver _nodeTokenResolver;
+    private readonly AgentPluginManager _agentPluginManager;
 
     public ApprovalAppService(
         IRepository<AgentPlugin, Guid> agentPluginRepository,
         IRepository<Agent, Guid> agentRepository,
         IRepository<Node, Guid> nodeRepository,
         IRepository<ApprovalRequest, Guid> approvalRequestRepository,
+        IRepository<ChatSession, Guid> chatSessionRepository,
         IRepository<AgentLog, Guid> agentLogRepository,
-        IClock clock,
         ApprovalDecisionManager approvalDecisionManager,
-        NodeTokenResolver nodeTokenResolver)
+        NodeTokenResolver nodeTokenResolver,
+        AgentPluginManager agentPluginManager)
     {
-        _nodeTokenResolver = nodeTokenResolver;
-        _approvalDecisionManager = approvalDecisionManager;
         _agentPluginRepository = agentPluginRepository;
         _agentRepository = agentRepository;
         _nodeRepository = nodeRepository;
         _approvalRequestRepository = approvalRequestRepository;
+        _chatSessionRepository = chatSessionRepository;
         _agentLogRepository = agentLogRepository;
-        _clock = clock;
+        _approvalDecisionManager = approvalDecisionManager;
+        _nodeTokenResolver = nodeTokenResolver;
+        _agentPluginManager = agentPluginManager;
     }
 
     [Authorize(OmniAgentPermissions.Agents.Default)]
-    public async Task<List<ApprovalRequestDto>> GetPendingAsync()
+    public async Task<GridPagedResultDto<ApprovalRequestDto>> GetPendingGridPagedListAsync(GridPagedResultRequestDto input)
     {
-        var ownedAgentIds = await GetRestrictedAgentIdsAsync();
-        var fileRequests = await GetPendingFileRequestsAsync(ownedAgentIds);
-        var databaseRequests = await GetPendingDatabaseRequestsAsync(ownedAgentIds);
+        var query = await GetPendingQueryAsync(null);
 
-        return fileRequests
-            .Concat(databaseRequests)
-            .OrderBy(x => x.RequestedAtUtc)
-            .ToList();
-    }
-
-    [Authorize(OmniAgentPermissions.Agents.Default)]
-    public async Task DecideAsync(ApprovalDecideDto input)
-    {
-        var ownedAgentIds = await GetRestrictedAgentIdsAsync();
-
-        if (input.RequestId.HasValue)
+        if (input.Sorts.Count == 0)
         {
-            await DecideDatabaseRequestAsync(input.RequestId.Value, input.Approved, ownedAgentIds);
-            return;
+            input.Sorts.Add(
+                new GridPagedResultRequestDto.GridSortDescriptor
+                {
+                    Property = nameof(ApprovalRequestDto.RequestedAtUtc),
+                    SortOrder = GridPagedResultRequestDto.GridSortOrder.Ascending
+                }
+            );
         }
 
-        var sources = await GetApprovalSourcesAsync(ownedAgentIds);
+        return await query.ToPagedResultAsync(input, AsyncExecuter);
+    }
+
+    [Authorize]
+    public async Task<List<ApprovalRequestDto>> GetPendingByChatSessionAsync(Guid chatSessionId) =>
+        await AsyncExecuter.ToListAsync((await GetPendingQueryAsync(chatSessionId)).OrderBy(x => x.RequestedAtUtc));
+
+    [Authorize(OmniAgentPermissions.Agents.Default)]
+    public async Task<List<FileApprovalRequestDto>> GetPendingFileListAsync() =>
+        (await GetFileApprovalSourcesAsync())
+        .SelectMany(
+            source => LocalAccessGuard.ListPendingApprovals(source.DirectoryPath)
+                .Select(
+                    pending => new FileApprovalRequestDto
+                    {
+                        Id = pending.Id,
+                        Action = pending.Action,
+                        RequestedAtUtc = pending.RequestedAtUtc,
+                        DirectoryPath = pending.DirectoryPath,
+                        AgentName = string.Join(", ", source.AgentNames),
+                        PluginName = string.Join(", ", source.PluginNames)
+                    }
+                )
+        )
+        .OrderBy(x => x.RequestedAtUtc)
+        .ToList();
+
+    [Authorize]
+    public async Task DecideAsync(ApprovalDecideDto input)
+    {
+        var entity = await _approvalDecisionManager.FindAsync(x => x.Id == input.Id);
+
+        if (entity == null
+            || !await CanDecideForAgentAsync(entity.AgentId)
+            || !await _approvalDecisionManager.TryDecideAsync(entity, input.Approved, CurrentUser.Id, CurrentUser.UserName))
+        {
+            throw new UserFriendlyException(L["ApprovalRequestNotFound"]);
+        }
+    }
+
+    [Authorize(OmniAgentPermissions.Agents.Default)]
+    public async Task DecideFileAsync(FileApprovalDecideDto input)
+    {
         var directoryPath = Path.GetFullPath(input.DirectoryPath.Trim());
 
-        var source = sources.FirstOrDefault(x => PathsEqual(x.DirectoryPath, directoryPath))
+        var source = (await GetFileApprovalSourcesAsync()).FirstOrDefault(x => PathComparer.Equals(x.DirectoryPath, directoryPath))
                      ?? throw new UserFriendlyException(L["ApprovalDirectoryNotConfigured"]);
 
         var pending = LocalAccessGuard.ListPendingApprovals(directoryPath).FirstOrDefault(x => x.Id == input.Id);
@@ -84,16 +121,15 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
             throw new UserFriendlyException(L["ApprovalRequestNotFound"]);
         }
 
-        foreach (var agentId in source.AgentIds)
-        {
-            await _agentLogRepository.InsertAsync(
-                new AgentLog(GuidGenerator.Create())
+        await _agentLogRepository.InsertManyAsync(
+            source.AgentIds.Select(
+                agentId => new AgentLog(GuidGenerator.Create())
                 {
                     AgentId = agentId,
                     Message = ApprovalDecisionManager.FormatAuditMessage(CurrentUser.UserName, input.Approved, pending.Action)
                 }
-            );
-        }
+            )
+        );
     }
 
     [Authorize(OmniAgentPermissions.AgentApp.Default)]
@@ -110,9 +146,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
             throw new UserFriendlyException(L["ApprovalExternalIdInvalid"]);
         }
 
-        var agent = await _agentRepository.FindAsync(x => x.Id == input.AgentId);
-
-        if (agent == null || agent.NodeId != node.Id)
+        if (!await _agentRepository.AnyAsync(x => x.Id == input.AgentId && x.NodeId == node.Id))
         {
             throw new UserFriendlyException(L["NodeTokenInvalid"]);
         }
@@ -121,30 +155,40 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
 
         if (existing != null)
         {
-            return existing.Id;
+            return existing.AgentId == input.AgentId
+                ? existing.Id
+                : throw new UserFriendlyException(L["ApprovalExternalIdInvalid"]);
         }
 
-        var entity = new ApprovalRequest
-        {
-            ExternalId = input.ExternalId,
-            AgentId = input.AgentId,
-            NodeId = node.Id,
-            PluginName = input.PluginName,
-            Action = input.Action,
-            Status = ApprovalRequestStatus.Pending,
-            RequestedAtUtc = _clock.Now,
-            ExpiresAtUtc = input.ExpiresAtUtc.UtcDateTime
-        };
+        var chatSessionId = input.ChatSessionId;
 
-        var latestExpiry = entity.RequestedAtUtc.AddSeconds(ApprovalDecisionManager.MaxLifetimeSeconds);
-
-        if (entity.ExpiresAtUtc > latestExpiry)
+        if (chatSessionId.HasValue
+            && !await _chatSessionRepository.AnyAsync(
+                x => x.Id == chatSessionId && (x.AgentId == input.AgentId || x.Participants.Any(p => p.AgentId == input.AgentId))
+            ))
         {
-            entity.ExpiresAtUtc = latestExpiry;
+            chatSessionId = null;
         }
 
-        await _approvalRequestRepository.InsertAsync(entity);
-        await CurrentUnitOfWork!.SaveChangesAsync();
+        var requestedAtUtc = Clock.Now;
+        var latestExpiry = requestedAtUtc.AddSeconds(ApprovalDecisionManager.MaxLifetimeSeconds);
+        var expiresAtUtc = input.ExpiresAtUtc.UtcDateTime;
+
+        var entity = await _approvalRequestRepository.InsertAsync(
+            new ApprovalRequest
+            {
+                ExternalId = input.ExternalId,
+                AgentId = input.AgentId,
+                NodeId = node.Id,
+                ChatSessionId = chatSessionId,
+                PluginName = input.PluginName,
+                Action = input.Action,
+                Status = ApprovalRequestStatus.Pending,
+                RequestedAtUtc = requestedAtUtc,
+                ExpiresAtUtc = expiresAtUtc > latestExpiry ? latestExpiry : expiresAtUtc
+            },
+            autoSave: true
+        );
 
         return entity.Id;
     }
@@ -166,111 +210,51 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
         return await GetStatusAsync(entity);
     }
 
-    // Null means the caller may decide for every agent; otherwise only for the agents they own.
-    private async Task<HashSet<Guid>?> GetRestrictedAgentIdsAsync()
+    private async Task<IQueryable<ApprovalRequestDto>> GetPendingQueryAsync(Guid? chatSessionId)
     {
-        if (await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Approve))
+        var canDecideForAll = await CanDecideForAllAsync();
+        var userId = CurrentUser.GetId();
+        var now = Clock.Now;
+
+        return
+            from request in await _approvalRequestRepository.GetQueryableAsync()
+            join agent in await _agentRepository.GetQueryableAsync() on request.AgentId equals agent.Id into agents
+            from agent in agents.DefaultIfEmpty()
+            join node in await _nodeRepository.GetQueryableAsync() on request.NodeId equals node.Id into nodes
+            from node in nodes.DefaultIfEmpty()
+            where request.Status == ApprovalRequestStatus.Pending
+                  && request.ExpiresAtUtc > now
+                  && (chatSessionId == null || request.ChatSessionId == chatSessionId)
+                  && (canDecideForAll || (agent != null && agent.UserId == userId))
+            select new ApprovalRequestDto
+            {
+                Id = request.Id,
+                Action = request.Action,
+                RequestedAtUtc = request.RequestedAtUtc,
+                ExpiresAtUtc = request.ExpiresAtUtc,
+                AgentName = agent.Name,
+                PluginName = request.PluginName,
+                NodeName = node.Name
+            };
+    }
+
+    private Task<bool> CanDecideForAllAsync() => AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Approve);
+
+    private async Task<bool> CanDecideForAgentAsync(Guid? agentId)
+    {
+        if (await CanDecideForAllAsync())
         {
-            return null;
+            return true;
         }
 
         var userId = CurrentUser.GetId();
-        var agents = await _agentRepository.GetListAsync(x => x.UserId == userId);
 
-        return agents.Select(x => x.Id).ToHashSet();
-    }
-
-    private async Task<List<ApprovalRequestDto>> GetPendingFileRequestsAsync(HashSet<Guid>? ownedAgentIds)
-    {
-        var sources = await GetApprovalSourcesAsync(ownedAgentIds);
-
-        if (sources.Count == 0)
-        {
-            return [];
-        }
-
-        var agentNames = await GetAgentNamesAsync(sources);
-
-        return sources
-            .SelectMany(
-                source => LocalAccessGuard.ListPendingApprovals(source.DirectoryPath)
-                    .Select(
-                        pending => new ApprovalRequestDto
-                        {
-                            Id = pending.Id,
-                            Action = pending.Action,
-                            RequestedAtUtc = pending.RequestedAtUtc,
-                            DirectoryPath = pending.DirectoryPath,
-                            AgentName = string.Join(", ", source.AgentIds.Select(id => agentNames.GetValueOrDefault(id)).Where(x => !string.IsNullOrEmpty(x))),
-                            PluginName = string.Join(", ", source.PluginNames),
-                            Source = "file"
-                        }
-                    )
-            )
-            .ToList();
-    }
-
-    private async Task<List<ApprovalRequestDto>> GetPendingDatabaseRequestsAsync(HashSet<Guid>? ownedAgentIds)
-    {
-        var now = _clock.Now;
-
-        var requests = await AsyncExecuter.ToListAsync(
-            (await _approvalRequestRepository.GetQueryableAsync())
-                .AsNoTracking()
-                .Where(x => x.Status == ApprovalRequestStatus.Pending && x.ExpiresAtUtc > now)
-        );
-
-        if (ownedAgentIds != null)
-        {
-            requests = requests.Where(x => x.AgentId.HasValue && ownedAgentIds.Contains(x.AgentId.Value)).ToList();
-        }
-
-        if (requests.Count == 0)
-        {
-            return [];
-        }
-
-        var agentIds = requests.Where(x => x.AgentId.HasValue).Select(x => x.AgentId!.Value).Distinct().ToList();
-        var agents = await _agentRepository.GetListAsync(x => agentIds.Contains(x.Id));
-        var agentNames = agents.ToDictionary(x => x.Id, x => x.Name);
-
-        var nodeIds = requests.Where(x => x.NodeId.HasValue).Select(x => x.NodeId!.Value).Distinct().ToList();
-        var nodes = await _nodeRepository.GetListAsync(x => nodeIds.Contains(x.Id));
-        var nodeNames = nodes.ToDictionary(x => x.Id, x => x.Name);
-
-        return requests
-            .Select(
-                request => new ApprovalRequestDto
-                {
-                    Id = request.ExternalId,
-                    RequestId = request.Id,
-                    Action = request.Action,
-                    RequestedAtUtc = request.RequestedAtUtc,
-                    DirectoryPath = string.Empty,
-                    AgentName = request.AgentId.HasValue ? agentNames.GetValueOrDefault(request.AgentId.Value) : null,
-                    PluginName = request.PluginName,
-                    NodeName = request.NodeId.HasValue ? nodeNames.GetValueOrDefault(request.NodeId.Value) : null,
-                    Source = "database"
-                }
-            )
-            .ToList();
-    }
-
-    private async Task DecideDatabaseRequestAsync(Guid requestId, bool approved, HashSet<Guid>? ownedAgentIds)
-    {
-        var entity = await _approvalDecisionManager.FindAsync(x => x.Id == requestId);
-
-        if (entity == null
-            || (ownedAgentIds != null && !(entity.AgentId.HasValue && ownedAgentIds.Contains(entity.AgentId.Value)))
-            || !await _approvalDecisionManager.TryDecideAsync(entity, approved, CurrentUser.Id, CurrentUser.UserName))
-        {
-            throw new UserFriendlyException(L["ApprovalRequestNotFound"]);
-        }
+        return agentId.HasValue && await _agentRepository.AnyAsync(x => x.Id == agentId && x.UserId == userId);
     }
 
     private async Task<ApprovalRequestStatus> GetStatusAsync(ApprovalRequest entity)
     {
-        if (entity.Status != ApprovalRequestStatus.Pending || entity.ExpiresAtUtc > _clock.Now)
+        if (entity.Status != ApprovalRequestStatus.Pending || entity.ExpiresAtUtc > Clock.Now)
         {
             return entity.Status;
         }
@@ -284,57 +268,56 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
     private async Task<Node> GetNodeByTokenAsync(string? token) =>
         await _nodeTokenResolver.FindByTokenAsync(token)
         ?? throw new UserFriendlyException(L["NodeTokenInvalid"]);
-    private async Task<List<ApprovalSource>> GetApprovalSourcesAsync(HashSet<Guid>? ownedAgentIds)
-    {
-        var plugins = await _agentPluginRepository.GetListAsync();
 
-        var grouped = plugins
+    // The approval settings live in the plugin's configuration column, so they are read after the query.
+    private async Task<List<FileApprovalSource>> GetFileApprovalSourcesAsync()
+    {
+        var canDecideForAll = await CanDecideForAllAsync();
+        var userId = CurrentUser.GetId();
+        var approvalPluginNames = _agentPluginManager.GetAllPluginDefinitions()
+            .Where(x => x.FieldDefinitions.Any(f => f.Name == "ApprovalDirectory"))
+            .Select(x => x.Name)
+            .ToList();
+
+        var plugins = await AsyncExecuter.ToListAsync(
+            (await _agentPluginRepository.GetQueryableAsync())
+            .Where(x => approvalPluginNames.Contains(x.PluginName))
+            .Select(x => new { x.AgentId, AgentName = x.Agent.Name, AgentUserId = x.Agent.UserId, x.PluginName, x.Configuration })
+        );
+
+        return plugins
             .Select(
-                plugin => new
+                x => new
                 {
-                    plugin.AgentId,
-                    plugin.PluginName,
-                    RequireApproval = LocalAccessGuard.IsApprovalRequired(plugin.Configuration),
-                    ApprovalDirectory = plugin.Configuration.GetValueOrDefaultAs<string>("ApprovalDirectory")?.Trim()
+                    x.AgentId,
+                    x.AgentName,
+                    x.AgentUserId,
+                    x.PluginName,
+                    ApprovalDirectory = LocalAccessGuard.IsApprovalRequired(x.Configuration)
+                        ? x.Configuration.GetValueOrDefaultAs<string>("ApprovalDirectory")?.Trim()
+                        : null
                 }
             )
-            .Where(x => x.RequireApproval && !string.IsNullOrWhiteSpace(x.ApprovalDirectory))
+            .Where(x => !string.IsNullOrWhiteSpace(x.ApprovalDirectory))
             .GroupBy(x => Path.GetFullPath(x.ApprovalDirectory!), PathComparer)
+            .Where(group => canDecideForAll || group.All(x => x.AgentUserId == userId))
             .Select(
-                group => new ApprovalSource(
+                group => new FileApprovalSource(
                     group.Key,
                     group.Select(x => x.AgentId).Distinct().ToList(),
+                    group.Select(x => x.AgentName).Distinct().ToList(),
                     group.Select(x => x.PluginName).Distinct().ToList()
                 )
             )
-            .Where(source => ownedAgentIds == null || source.AgentIds.All(ownedAgentIds.Contains))
             .ToList();
-
-        return grouped;
     }
-
-    private async Task<Dictionary<Guid, string>> GetAgentNamesAsync(List<ApprovalSource> sources)
-    {
-        var agentIds = sources.SelectMany(x => x.AgentIds).Distinct().ToList();
-
-        if (agentIds.Count == 0)
-        {
-            return [];
-        }
-
-        var agents = await _agentRepository.GetListAsync(x => agentIds.Contains(x.Id));
-
-        return agents.ToDictionary(x => x.Id, x => x.Name);
-    }
-
-    private static StringComparison PathComparison =>
-        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     private static IEqualityComparer<string> PathComparer =>
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    private static bool PathsEqual(string left, string right) =>
-        string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), PathComparison);
-
-    private sealed record ApprovalSource(string DirectoryPath, List<Guid> AgentIds, List<string> PluginNames);
+    private sealed record FileApprovalSource(
+        string DirectoryPath,
+        List<Guid> AgentIds,
+        List<string> AgentNames,
+        List<string> PluginNames);
 }

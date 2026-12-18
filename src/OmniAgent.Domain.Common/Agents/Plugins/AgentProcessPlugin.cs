@@ -35,7 +35,7 @@ public class AgentProcessPlugin : BaseAgentPlugin, IAgentProcessPlugin
             resolvedWorkingDirectory = LocalAccessGuard.ResolvePath(AllowedRoots, workingDirectory);
         }
 
-        await LocalAccessGuard.EnsureApprovedAsync(Configuration, $"Run command '{executable} {arguments}'");
+        await EnsurePluginApprovedAsync($"Run command '{executable} {arguments}'");
 
         var argumentList = string.IsNullOrWhiteSpace(arguments)
             ? []

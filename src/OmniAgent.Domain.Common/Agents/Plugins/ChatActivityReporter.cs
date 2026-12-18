@@ -16,6 +16,8 @@ public static class ChatActivityReporter
 
     public const string StatusError = "error";
 
+    public const string StatusAwaitingApproval = "awaiting_approval";
+
     public static IAgentWebChatPlugin? FindWebChatPlugin(Kernel? kernel)
     {
         if (kernel == null

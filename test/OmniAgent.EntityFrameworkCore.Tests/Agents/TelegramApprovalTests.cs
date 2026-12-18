@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using OmniAgent.Agents.Approvals;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
@@ -33,7 +34,7 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
 
     protected override void AfterAddApplication(IServiceCollection services)
     {
-        services.AddHttpClient(TelegramApprovalProcessor.HttpClientName)
+        services.AddHttpClient(TelegramApprovalChannel.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(() => _telegram);
     }
 
@@ -96,7 +97,7 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
         var sent = _telegram.Sent.ShouldHaveSingleItem();
 
         await WithUnitOfWorkAsync(
-            () => ServiceProvider.GetRequiredService<IRepository<AgentApprover, Guid>>().DeleteAsync(x => x.TelegramUserId == ApproverId)
+            () => ServiceProvider.GetRequiredService<IRepository<AgentApprover, Guid>>().DeleteAsync(x => x.UserId == ApproverId.ToString())
         );
         _telegram.Press(sent.ApproveData, ApproverId, ApproverId, sent.MessageId);
         await RunAsync();
@@ -178,7 +179,7 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
 
         await ConfigureBotAsync();
         await WithUnitOfWorkAsync(
-            () => ServiceProvider.GetRequiredService<IRepository<AgentApprover, Guid>>().DeleteAsync(x => x.TelegramUserId == ApproverId)
+            () => ServiceProvider.GetRequiredService<IRepository<AgentApprover, Guid>>().DeleteAsync(x => x.UserId == ApproverId.ToString())
         );
         await RunAsync();
 
@@ -215,11 +216,11 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
     public async Task Only_The_Owner_Should_Manage_Approvers()
     {
         var request = await ArrangeAsync();
-        var service = ServiceProvider.GetRequiredService<ITelegramApprovalAppService>();
+        var service = ServiceProvider.GetRequiredService<IApprovalChannelAppService>();
         var update = new AgentApproversUpdateDto
         {
             AgentId = request.AgentId!.Value,
-            Approvers = [new AgentApproverDto { TelegramUserId = 9, TelegramChatId = 9 }]
+            Approvers = [new AgentApproverDto { Channel = TelegramApprovalChannel.ChannelName, UserId = "9", RecipientId = "9" }]
         };
 
         using (SignIn(Guid.NewGuid()))
@@ -242,12 +243,19 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
 
     private Task ConfigureBotAsync() =>
         WithUnitOfWorkAsync(
-            () => ServiceProvider.GetRequiredService<ITelegramApprovalAppService>()
-                .SetBotTokenAsync(new TelegramApprovalBotUpdateDto { Token = BotToken })
+            () => ServiceProvider.GetRequiredService<IApprovalChannelAppService>()
+                .UpdateSettingsAsync(
+                    new ApprovalChannelSettingsUpdateDto
+                    {
+                        Channel = TelegramApprovalChannel.ChannelName,
+                        Values = new() { [TelegramApprovalChannel.BotTokenSetting] = BotToken }
+                    }
+                )
         );
 
     private async Task<bool> ProcessAsync() =>
-        await ServiceProvider.GetRequiredService<TelegramApprovalProcessor>().RunOnceAsync(CancellationToken.None);
+        await ServiceProvider.GetRequiredService<ApprovalChannelProcessor>()
+            .RunOnceAsync(ServiceProvider.GetRequiredService<TelegramApprovalChannel>(), CancellationToken.None);
 
     private async Task RunAsync() => (await ProcessAsync()).ShouldBeTrue();
 
@@ -276,7 +284,13 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
                 await ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>().InsertAsync(agent, autoSave: true);
 
                 await ServiceProvider.GetRequiredService<IRepository<AgentApprover, Guid>>().InsertAsync(
-                    new AgentApprover(Guid.NewGuid()) { AgentId = agent.Id, TelegramUserId = approverId, TelegramChatId = approverId },
+                    new AgentApprover(Guid.NewGuid())
+                    {
+                        AgentId = agent.Id,
+                        Channel = TelegramApprovalChannel.ChannelName,
+                        UserId = approverId.ToString(),
+                        RecipientId = approverId.ToString()
+                    },
                     autoSave: true
                 );
 

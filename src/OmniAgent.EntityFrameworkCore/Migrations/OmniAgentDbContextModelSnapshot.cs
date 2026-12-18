@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217113926_Initial";
+    public override string LastMigrationId => "20261218125541_ToolApprovals";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -133,6 +133,11 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("AgentId")
                     .HasColumnType("uuid");
 
+                b.Property<string>("Channel")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
                 b.Property<DateTime>("CreationTime")
                     .HasColumnType("timestamp without time zone")
                     .HasColumnName("CreationTime");
@@ -141,15 +146,19 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("CreatorId");
 
-                b.Property<long>("TelegramChatId")
-                    .HasColumnType("bigint");
+                b.Property<string>("RecipientId")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
 
-                b.Property<long>("TelegramUserId")
-                    .HasColumnType("bigint");
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
 
                 b.HasKey("Id");
 
-                b.HasIndex("AgentId", "TelegramUserId", "TelegramChatId")
+                b.HasIndex("AgentId", "Channel", "UserId", "RecipientId")
                     .IsUnique();
 
                 b.ToTable("AgentApprovers");
@@ -261,6 +270,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("AgentId")
                     .HasColumnType("uuid");
+
+                b.Property<int>("ApprovalMode")
+                    .HasColumnType("integer");
 
                 b.Property<string>("ConcurrencyStamp")
                     .IsConcurrencyToken()
@@ -946,6 +958,90 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("AgentTasks");
             });
 
+        modelBuilder.Entity("OmniAgent.Agents.ApprovalChannelSetting", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Channel")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<DateTime>("CreationTime")
+                    .HasColumnType("timestamp without time zone")
+                    .HasColumnName("CreationTime");
+
+                b.Property<Guid?>("CreatorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("CreatorId");
+
+                b.Property<string>("EncryptedValue")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Channel", "Name")
+                    .IsUnique();
+
+                b.ToTable("ApprovalChannelSettings");
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.ApprovalNotification", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("AgentId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("ApprovalRequestId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Channel")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<DateTime>("CreationTime")
+                    .HasColumnType("timestamp without time zone")
+                    .HasColumnName("CreationTime");
+
+                b.Property<Guid?>("CreatorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("CreatorId");
+
+                b.Property<string>("ExternalMessageId")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("NonceHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("RecipientId")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NonceHash")
+                    .IsUnique();
+
+                b.HasIndex("ApprovalRequestId", "Channel", "RecipientId")
+                    .IsUnique();
+
+                b.ToTable("ApprovalNotifications");
+            });
+
         modelBuilder.Entity("OmniAgent.Agents.ApprovalRequest", b =>
             {
                 b.Property<Guid>("Id")
@@ -956,6 +1052,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.Property<Guid?>("AgentId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("ChatSessionId")
                     .HasColumnType("uuid");
 
                 b.Property<string>("ConcurrencyStamp")
@@ -1030,48 +1129,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ExternalId")
                     .IsUnique();
 
+                b.HasIndex("ChatSessionId", "Status");
+
                 b.ToTable("ApprovalRequests");
-            });
-
-        modelBuilder.Entity("OmniAgent.Agents.ApprovalTelegramMessage", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("AgentId")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("ApprovalRequestId")
-                    .HasColumnType("uuid");
-
-                b.Property<long>("ChatId")
-                    .HasColumnType("bigint");
-
-                b.Property<DateTime>("CreationTime")
-                    .HasColumnType("timestamp without time zone")
-                    .HasColumnName("CreationTime");
-
-                b.Property<Guid?>("CreatorId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("CreatorId");
-
-                b.Property<int?>("MessageId")
-                    .HasColumnType("integer");
-
-                b.Property<string>("NonceHash")
-                    .IsRequired()
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)");
-
-                b.HasKey("Id");
-
-                b.HasIndex("NonceHash")
-                    .IsUnique();
-
-                b.HasIndex("ApprovalRequestId", "ChatId")
-                    .IsUnique();
-
-                b.ToTable("ApprovalTelegramMessages");
             });
 
         modelBuilder.Entity("OmniAgent.Agents.Automation", b =>
@@ -1387,28 +1447,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("LibraryAutomationCategories");
-            });
-
-        modelBuilder.Entity("OmniAgent.Agents.TelegramApprovalBot", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("CreationTime")
-                    .HasColumnType("timestamp without time zone")
-                    .HasColumnName("CreationTime");
-
-                b.Property<Guid?>("CreatorId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("CreatorId");
-
-                b.Property<string>("EncryptedToken")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.HasKey("Id");
-
-                b.ToTable("TelegramApprovalBots");
             });
 
         modelBuilder.Entity("OmniAgent.Agents.TokenUsage", b =>
@@ -3753,7 +3791,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
-        modelBuilder.Entity("OmniAgent.Agents.ApprovalTelegramMessage", b =>
+        modelBuilder.Entity("OmniAgent.Agents.ApprovalNotification", b =>
             {
                 b.HasOne("OmniAgent.Agents.ApprovalRequest", null)
                     .WithMany()

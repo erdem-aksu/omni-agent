@@ -21,5 +21,7 @@ public class AgentMcpServerUpsertDto : EntityDto<Guid?>
 
     public bool IsActive { get; set; } = true;
 
+    public McpToolApprovalMode ApprovalMode { get; set; } = McpToolApprovalMode.Destructive;
+
     public Guid? OAuthStateKey { get; set; }
 }

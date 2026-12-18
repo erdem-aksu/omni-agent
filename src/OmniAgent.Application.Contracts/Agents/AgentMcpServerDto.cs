@@ -21,4 +21,6 @@ public class AgentMcpServerDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurren
     public List<NameValueDto>? Headers { get; set; }
 
     public bool IsActive { get; set; }
+
+    public McpToolApprovalMode ApprovalMode { get; set; }
 }

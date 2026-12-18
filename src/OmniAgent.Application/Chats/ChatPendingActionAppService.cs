@@ -433,7 +433,8 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
             Endpoint = mcpServer.Endpoint,
             TransportType = mcpServer.TransportType,
             Headers = mcpServer.Headers,
-            IsActive = mcpServer.IsActive
+            IsActive = mcpServer.IsActive,
+            ApprovalMode = mcpServer.ApprovalMode
         }).ToList(),
         Plugins = agent.Plugins.Select(plugin => new AgentPluginUpsertDto
         {

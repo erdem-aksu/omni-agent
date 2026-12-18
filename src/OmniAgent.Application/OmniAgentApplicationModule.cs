@@ -1,6 +1,6 @@
 using System.Net.Http;
 using Microsoft.Extensions.DependencyInjection;
-using OmniAgent.Agents;
+using OmniAgent.Agents.Approvals;
 using Volo.Abp.AspNetCore;
 using Volo.Abp.Identity;
 using Volo.Abp.Modularity;
@@ -23,7 +23,7 @@ public class OmniAgentApplicationModule : AbpModule
     public override void ConfigureServices(ServiceConfigurationContext context)
     {
         // The request URL carries the bot token, so this client has no request logging or tracing.
-        context.Services.AddHttpClient(TelegramApprovalProcessor.HttpClientName)
+        context.Services.AddHttpClient(TelegramApprovalChannel.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(
                 () => new SocketsHttpHandler { ActivityHeadersPropagator = null, AllowAutoRedirect = false }
             )

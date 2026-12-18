@@ -12,6 +12,8 @@ public class ApprovalCreateDto
 
     public Guid AgentId { get; set; }
 
+    public Guid? ChatSessionId { get; set; }
+
     public string? PluginName { get; set; }
 
     public string Action { get; set; } = null!;

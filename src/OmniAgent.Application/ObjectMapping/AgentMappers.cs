@@ -81,12 +81,14 @@ public partial class AgentToAgentListDtoMapper : MapperBase<Agent, AgentListDto>
 public partial class AgentSkillToAgentSkillDtoMapper : MapperBase<AgentSkill, AgentSkillDto>
 {
     [MapperIgnoreTarget(nameof(AgentSkillDto.Files))]
-    [MapperIgnoreTarget(nameof(AgentSkillDto.FileCount))]
+    [MapProperty(nameof(AgentSkill.Files) + ".Count", nameof(AgentSkillDto.FileCount))]
     public override partial AgentSkillDto Map(AgentSkill source);
 
     [MapperIgnoreTarget(nameof(AgentSkillDto.Files))]
-    [MapperIgnoreTarget(nameof(AgentSkillDto.FileCount))]
+    [MapProperty(nameof(AgentSkill.Files) + ".Count", nameof(AgentSkillDto.FileCount))]
     public override partial void Map(AgentSkill source, AgentSkillDto destination);
+
+    public partial IQueryable<AgentSkillDto> ProjectTo(IQueryable<AgentSkill> source);
 }
 
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]

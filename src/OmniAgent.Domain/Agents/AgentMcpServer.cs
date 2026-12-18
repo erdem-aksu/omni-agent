@@ -23,6 +23,8 @@ public class AgentMcpServer : FullAuditedAggregateRoot<Guid>
 
     public bool IsActive { get; set; }
 
+    public McpToolApprovalMode ApprovalMode { get; set; }
+
     public Agent Agent { get; set; } = null!;
 
     public AgentMcpServer()

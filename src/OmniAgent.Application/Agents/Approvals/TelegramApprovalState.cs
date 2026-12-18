@@ -1,6 +1,6 @@
 using Volo.Abp.DependencyInjection;
 
-namespace OmniAgent.Agents;
+namespace OmniAgent.Agents.Approvals;
 
 // Kept in memory only: after a restart Telegram redelivers unconfirmed updates, which the single decision rule absorbs.
 public class TelegramApprovalState : ISingletonDependency

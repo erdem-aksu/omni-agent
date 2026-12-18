@@ -76,7 +76,7 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
             resolvedWorkingDirectory = LocalAccessGuard.ResolvePath(AllowedRoots, workingDirectory);
         }
 
-        await LocalAccessGuard.EnsureApprovedAsync(Configuration, $"Run external agent '{command}'");
+        await EnsurePluginApprovedAsync($"Run external agent '{command}'");
 
         var sessionKey = GetSessionKey(resolvedWorkingDirectory);
         _externalSessions.TryGetValue(sessionKey, out var storedSessionId);

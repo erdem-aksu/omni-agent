@@ -11,6 +11,8 @@ public class ApprovalRequest : FullAuditedAggregateRoot<Guid>
 
     public Guid? NodeId { get; set; }
 
+    public Guid? ChatSessionId { get; set; }
+
     public string? PluginName { get; set; }
 
     public string Action { get; set; } = null!;

@@ -72,9 +72,9 @@ public class OmniAgentDbContext :
 
     public DbSet<AgentApprover> AgentApprovers { get; set; } = null!;
 
-    public DbSet<ApprovalTelegramMessage> ApprovalTelegramMessages { get; set; } = null!;
+    public DbSet<ApprovalNotification> ApprovalNotifications { get; set; } = null!;
 
-    public DbSet<TelegramApprovalBot> TelegramApprovalBots { get; set; } = null!;
+    public DbSet<ApprovalChannelSetting> ApprovalChannelSettings { get; set; } = null!;
 
     public DbSet<AgentSkill> AgentSkills { get; set; } = null!;
 
@@ -363,6 +363,7 @@ public class OmniAgentDbContext :
                 b.ConfigureByConvention();
 
                 b.HasIndex(e => e.ExternalId).IsUnique();
+                b.HasIndex(e => new { e.ChatSessionId, e.Status });
             }
         );
 
@@ -372,29 +373,39 @@ public class OmniAgentDbContext :
                 b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentApprovers", OmniAgentConsts.DbSchema);
                 b.ConfigureByConvention();
 
+                b.Property(e => e.Channel).HasMaxLength(64);
+                b.Property(e => e.UserId).HasMaxLength(256);
+                b.Property(e => e.RecipientId).HasMaxLength(256);
                 b.HasOne<Agent>().WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
-                b.HasIndex(e => new { e.AgentId, e.TelegramUserId, e.TelegramChatId }).IsUnique();
+                b.HasIndex(e => new { e.AgentId, e.Channel, e.UserId, e.RecipientId }).IsUnique();
             }
         );
 
-        modelBuilder.Entity<ApprovalTelegramMessage>(
+        modelBuilder.Entity<ApprovalNotification>(
             b =>
             {
-                b.ToTable(OmniAgentConsts.DbTablePrefix + "ApprovalTelegramMessages", OmniAgentConsts.DbSchema);
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "ApprovalNotifications", OmniAgentConsts.DbSchema);
                 b.ConfigureByConvention();
 
+                b.Property(e => e.Channel).HasMaxLength(64);
+                b.Property(e => e.RecipientId).HasMaxLength(256);
                 b.Property(e => e.NonceHash).HasMaxLength(64);
+                b.Property(e => e.ExternalMessageId).HasMaxLength(256);
                 b.HasOne<ApprovalRequest>().WithMany().HasForeignKey(e => e.ApprovalRequestId).OnDelete(DeleteBehavior.Cascade);
                 b.HasIndex(e => e.NonceHash).IsUnique();
-                b.HasIndex(e => new { e.ApprovalRequestId, e.ChatId }).IsUnique();
+                b.HasIndex(e => new { e.ApprovalRequestId, e.Channel, e.RecipientId }).IsUnique();
             }
         );
 
-        modelBuilder.Entity<TelegramApprovalBot>(
+        modelBuilder.Entity<ApprovalChannelSetting>(
             b =>
             {
-                b.ToTable(OmniAgentConsts.DbTablePrefix + "TelegramApprovalBots", OmniAgentConsts.DbSchema);
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "ApprovalChannelSettings", OmniAgentConsts.DbSchema);
                 b.ConfigureByConvention();
+
+                b.Property(e => e.Channel).HasMaxLength(64);
+                b.Property(e => e.Name).HasMaxLength(64);
+                b.HasIndex(e => new { e.Channel, e.Name }).IsUnique();
             }
         );
 

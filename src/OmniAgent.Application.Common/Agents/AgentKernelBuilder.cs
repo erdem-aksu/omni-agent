@@ -109,6 +109,9 @@ public class AgentKernelBuilder : ITransientDependency
 
             kernel.Data["AgentId"] = agent.Id;
             kernel.AutoFunctionInvocationFilters.Add(new ChatToolActivityFilter());
+            kernel.AutoFunctionInvocationFilters.Add(
+                new ToolApprovalFilter(LazyServiceProvider.LazyGetService<IAgentApprovalGate>() ?? FileAgentApprovalGate.Instance)
+            );
 
             if (promptExecutionSettings != null)
             {
@@ -547,6 +550,7 @@ public class AgentKernelBuilder : ITransientDependency
 
             var agentMcpAppService = LazyServiceProvider.LazyGetRequiredService<IAgentMcpAppService>();
             var allMcpFunctions = new List<KernelFunction>();
+            var approvalRequiredFunctions = new HashSet<string>();
 
             foreach (var mcpServer in agent.McpServers.Where(s => s.IsActive))
             {
@@ -646,6 +650,13 @@ public class AgentKernelBuilder : ITransientDependency
                     var kernelFunction = mcpToolClone.AsKernelFunction().Clone(mcpServer.Name);
                     mcpFunctions.Add(kernelFunction);
                     allMcpFunctions.Add(kernelFunction);
+
+                    var annotations = mcpTool.ProtocolTool.Annotations;
+
+                    if (ToolApprovalFilter.RequiresApproval(mcpServer.ApprovalMode, annotations?.ReadOnlyHint, annotations?.DestructiveHint))
+                    {
+                        approvalRequiredFunctions.Add(ToolApprovalFilter.GetKey(kernelFunction));
+                    }
                 }
 
                 var kernelPlugin = kernel.CreatePluginFromFunctions(mcpServer.Name, mcpFunctions);
@@ -655,6 +666,11 @@ public class AgentKernelBuilder : ITransientDependency
             if (allMcpFunctions.Count > 0)
             {
                 kernel.Data["McpFunctions"] = allMcpFunctions;
+            }
+
+            if (approvalRequiredFunctions.Count > 0)
+            {
+                kernel.Data[ToolApprovalFilter.RequiredFunctionsKey] = approvalRequiredFunctions;
             }
 
             if (mcpClients.Count > 0)

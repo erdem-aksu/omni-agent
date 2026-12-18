@@ -17,7 +17,7 @@ public class ChatToolActivityFilter : IAutoFunctionInvocationFilter
         var sessionId = ChatExecutionContext.Current?.SessionId;
         var webChatPlugin = ChatActivityReporter.FindWebChatPlugin(context.Kernel);
 
-        if (string.IsNullOrWhiteSpace(sessionId) || webChatPlugin == null || IsSelfReporting(context.Function))
+        if (string.IsNullOrWhiteSpace(sessionId) || webChatPlugin == null)
         {
             await next(context);
 
@@ -28,18 +28,69 @@ public class ChatToolActivityFilter : IAutoFunctionInvocationFilter
         var title = string.IsNullOrWhiteSpace(context.Function.PluginName)
             ? context.Function.Name
             : $"{context.Function.PluginName}.{context.Function.Name}";
+
+        if (IsSelfReporting(context.Function))
+        {
+            // The plugin reports its own run, so the approval gets an entry of its own that ends with the decision.
+            var approvalCallId = Guid.NewGuid().ToString("N");
+
+            using (ChatApprovalNotifier.Begin(
+                       approved => ChatActivityReporter.ReportAsync(
+                           context.Kernel,
+                           sessionId,
+                           approvalCallId,
+                           title,
+                           null,
+                           approved switch
+                           {
+                               null => ChatActivityReporter.StatusAwaitingApproval,
+                               true => ChatActivityReporter.StatusSuccess,
+                               false => ChatActivityReporter.StatusError
+                           },
+                           null,
+                           null)))
+            {
+                await next(context);
+            }
+
+            return;
+        }
+
         var argumentsPreview = SummarizeArguments(context.Arguments);
         var stopwatch = Stopwatch.StartNew();
 
-        await ChatActivityReporter.ReportAsync(
-            context.Kernel,
-            sessionId,
-            toolCallId,
-            title,
-            argumentsPreview,
-            ChatActivityReporter.StatusRunning,
-            null,
-            null);
+        Task ReportStatusAsync(string status)
+        {
+            // Restarted when the run begins, so the time spent waiting for the approver is not counted.
+            if (status == ChatActivityReporter.StatusRunning)
+            {
+                stopwatch.Restart();
+            }
+
+            return ChatActivityReporter.ReportAsync(
+                context.Kernel,
+                sessionId,
+                toolCallId,
+                title,
+                argumentsPreview,
+                status,
+                null,
+                null);
+        }
+
+        using var approval = ChatApprovalNotifier.Begin(
+            approved => approved switch
+            {
+                null => ReportStatusAsync(ChatActivityReporter.StatusAwaitingApproval),
+                true => ReportStatusAsync(ChatActivityReporter.StatusRunning),
+                false => Task.CompletedTask
+            });
+
+        // A tool that needs approval is reported as running once it is approved.
+        if (!ToolApprovalFilter.IsApprovalRequired(context.Kernel, context.Function))
+        {
+            await ReportStatusAsync(ChatActivityReporter.StatusRunning);
+        }
 
         try
         {
@@ -76,12 +127,8 @@ public class ChatToolActivityFilter : IAutoFunctionInvocationFilter
         }
     }
 
-    private static bool IsSelfReporting(KernelFunction function)
-    {
-        var pluginName = function.PluginName;
-
-        return pluginName is "WebChat" or "ExternalAgent" or "Process";
-    }
+    private static bool IsSelfReporting(KernelFunction function) =>
+        function.PluginName is "WebChat" or "ExternalAgent" or "Process";
 
     private static string SummarizeArguments(KernelArguments? arguments)
     {

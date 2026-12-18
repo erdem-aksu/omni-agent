@@ -7,9 +7,11 @@ public class AgentApprover : CreationAuditedEntity<Guid>
 {
     public Guid AgentId { get; set; }
 
-    public long TelegramUserId { get; set; }
+    public string Channel { get; set; } = null!;
 
-    public long TelegramChatId { get; set; }
+    public string UserId { get; set; } = null!;
+
+    public string RecipientId { get; set; } = null!;
 
     public AgentApprover()
     {
