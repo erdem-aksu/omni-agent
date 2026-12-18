@@ -45,9 +45,16 @@
                 return;
             }
 
-            const distanceFromBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
-            if (force || distanceFromBottom < 150) {
+            if (!element.__oaScrollTracked) {
+                element.__oaScrollTracked = true;
+                element.addEventListener('scroll', () => {
+                    element.__oaStickToBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 150;
+                }, { passive: true });
+            }
+
+            if (force || element.__oaStickToBottom !== false) {
                 element.scrollTop = element.scrollHeight;
+                element.__oaStickToBottom = true;
             }
         };
 
