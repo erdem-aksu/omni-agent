@@ -24,6 +24,8 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
 
     public string? Cron { get; set; }
 
+    public string? TimeZone { get; set; }
+
     public DateTimeExpression? Interval { get; set; }
 
     public DateTime? StartDate { get; set; }

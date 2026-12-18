@@ -19,6 +19,7 @@ public class UniversalAgentWorkerAutomationScheduler : ITransientDependency
     public IAbpLazyServiceProvider LazyServiceProvider { get; set; } = null!;
 
     private readonly IClock _clock;
+    private readonly ITimezoneProvider _timezoneProvider;
     private readonly int _timerPeriod;
 
     private readonly List<AutomationDto> _scheduledAutomations = [];
@@ -26,10 +27,12 @@ public class UniversalAgentWorkerAutomationScheduler : ITransientDependency
 
     public UniversalAgentWorkerAutomationScheduler(
         IClock clock,
+        ITimezoneProvider timezoneProvider,
         IConfiguration configuration,
         IAbpLazyServiceProvider lazyServiceProvider)
     {
         _clock = clock;
+        _timezoneProvider = timezoneProvider;
         _timerPeriod = configuration.GetValue<int>("Agent:WorkerPeriod");
         LazyServiceProvider = lazyServiceProvider;
     }
@@ -153,8 +156,7 @@ public class UniversalAgentWorkerAutomationScheduler : ITransientDependency
         }
         else if (!string.IsNullOrEmpty(automation.Cron))
         {
-            var cronExpression = CronExpression.Parse(automation.Cron);
-            nextRun = cronExpression.GetNextOccurrence(lastRun, _clock.Kind == DateTimeKind.Utc ? TimeZoneInfo.Utc : TimeZoneInfo.Local);
+            nextRun = GetNextCronOccurrence(automation, lastRun);
         }
 
         return nextRun.HasValue && nextRun.Value <= now;
@@ -174,8 +176,7 @@ public class UniversalAgentWorkerAutomationScheduler : ITransientDependency
 
         if (!string.IsNullOrEmpty(automation.Cron))
         {
-            var cronExpression = CronExpression.Parse(automation.Cron);
-            return cronExpression.GetNextOccurrence(now, _clock.Kind == DateTimeKind.Utc ? TimeZoneInfo.Utc : TimeZoneInfo.Local);
+            return GetNextCronOccurrence(automation, now);
         }
 
         return null;
@@ -190,6 +191,15 @@ public class UniversalAgentWorkerAutomationScheduler : ITransientDependency
 
         return automation.Type == AutomationType.Scheduled &&
                (!string.IsNullOrEmpty(automation.Cron) || automation.Interval != null);
+    }
+
+    private DateTime? GetNextCronOccurrence(AutomationDto automation, DateTime fromUtc)
+    {
+        var timeZone = string.IsNullOrWhiteSpace(automation.TimeZone)
+            ? TimeZoneInfo.Utc
+            : _timezoneProvider.GetTimeZoneInfo(automation.TimeZone);
+
+        return CronExpression.Parse(automation.Cron).GetNextOccurrence(fromUtc, timeZone);
     }
 
     private string L(string name)

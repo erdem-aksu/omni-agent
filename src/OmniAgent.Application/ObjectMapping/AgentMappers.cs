@@ -421,8 +421,10 @@ public partial class AgentPluginToAgentPluginUpsertDtoMapper : TwoWayMapperBase<
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
 public partial class AutomationToAutomationDtoMapper : MapperBase<Automation, AutomationDto>
 {
+    [MapperIgnoreTarget(nameof(AutomationDto.TimeZone))]
     public override partial AutomationDto Map(Automation source);
 
+    [MapperIgnoreTarget(nameof(AutomationDto.TimeZone))]
     public override partial void Map(Automation source, AutomationDto destination);
 }
 
