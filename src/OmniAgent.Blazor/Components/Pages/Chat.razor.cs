@@ -120,10 +120,12 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
     private readonly List<PendingAttachment> _attachments = [];
 
+    private const string ToolStatusRunning = "running";
     private const string ToolStatusAwaitingApproval = "awaiting_approval";
     private const int MaxMessageLength = 8000;
     private const int MaxTitleLength = 60;
     private const int MaxHistoryMessages = 50;
+    private const int MaxHistoryToolTextLength = 500;
     private const int MaxAttachments = 5;
     private const int MaxAttachmentMegabytes = 10;
     private const long MaxAttachmentBytes = MaxAttachmentMegabytes * 1024L * 1024L;
@@ -1124,13 +1126,17 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         var includeAgentNames = ActiveSession?.Mode == ChatSessionMode.Multi;
 
         return ChatMessages
-            .Where(x => x.Id != Guid.Empty && x.Id != excludeMessageId && x.Role != ChatMessageRole.System && x.ContentType != ChatMessageContentType.ToolActivity)
+            .Where(x => x.Id != Guid.Empty
+                        && x.Id != excludeMessageId
+                        && x.Role != ChatMessageRole.System
+                        && x.ToolStatus is not (ToolStatusRunning or ToolStatusAwaitingApproval))
             .TakeLast(MaxHistoryMessages)
             .Select(x => FormatHistoryMessage(
                 x.Role,
                 x.ContentType,
-                x.Content,
-                x.FileName,
+                x.ContentType == ChatMessageContentType.ToolActivity
+                    ? FormatToolHistory(x.ToolTitle, x.ToolDetail, x.ToolStatus, x.ToolResultPreview)
+                    : x.Content,
                 includeAgentNames ? GetAgentName(x.AgentId) : null))
             .ToList();
     }
@@ -1138,16 +1144,29 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
     private List<string> BuildHistoryFromDto(IEnumerable<ChatSessionMessageDto> messages, DateTime before, bool includeAgentNames = false)
     {
         return messages
-            .Where(x => x.CreationTime < before && x.Role != ChatMessageRole.System && x.ContentType != ChatMessageContentType.ToolActivity)
+            .Where(x => x.CreationTime < before && x.Role != ChatMessageRole.System)
             .TakeLast(MaxHistoryMessages)
             .Select(x => FormatHistoryMessage(
                 x.Role,
                 x.ContentType,
-                x.Content,
+                x.ContentType == ChatMessageContentType.ToolActivity ? FormatToolHistory(x.Content) : x.Content,
                 x.FileName,
                 includeAgentNames ? GetAgentName(x.AgentId) : null))
             .ToList();
     }
+
+    private static string FormatToolHistory(string payloadJson)
+    {
+        var parsed = ParseToolActivityPayload(payloadJson);
+
+        return FormatToolHistory(parsed.Title, parsed.Detail, parsed.Status, parsed.Result);
+    }
+
+    private static string FormatToolHistory(string? title, string? detail, string? status, string? result) =>
+        $"[Earlier tool call {title} {Shorten(detail)} finished with {status}. Output: {Shorten(result)}]";
+
+    private static string Shorten(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "(none)" : value.Length <= MaxHistoryToolTextLength ? value : $"{value[..MaxHistoryToolTextLength]}...";
 
     private static string FormatHistoryMessage(ChatMessageRole role, ChatMessageContentType contentType, string content, string? fileName, string? agentName = null)
     {
@@ -1970,7 +1989,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             {
                 ScheduleTypingTimeout(sessionId, agentId);
 
-                var isFinal = parsed.Status != "running" && parsed.Status != ToolStatusAwaitingApproval;
+                var isFinal = parsed.Status is not (ToolStatusRunning or ToolStatusAwaitingApproval);
                 ChatSessionMessageDto? savedMessage = null;
 
                 if (isFinal)
