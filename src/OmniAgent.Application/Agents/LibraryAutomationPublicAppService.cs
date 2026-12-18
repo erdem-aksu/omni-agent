@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.BlobStoring;
+using OmniAgent.Clock;
 using OmniAgent.Data;
 using OmniAgent.Extensions;
 using OmniAgent.Permissions;
@@ -474,8 +475,9 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
             Priority = automation.Priority,
             Cron = automation.Cron,
             Interval = automation.Interval,
-            StartDate = automation.StartDate,
-            EndDate = automation.EndDate,
+            // Recipe files are untrusted JSON; a date without an offset is taken as UTC.
+            StartDate = automation.StartDate.HasValue ? ZonedTime.ToUtc(automation.StartDate.Value, null) : null,
+            EndDate = automation.EndDate.HasValue ? ZonedTime.ToUtc(automation.EndDate.Value, null) : null,
             Steps = automation.Steps.Select(ToStepUpsertDto).ToList(),
             StepMode = automation.StepMode,
             ContinueOnStepFailure = automation.ContinueOnStepFailure,

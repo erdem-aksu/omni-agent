@@ -1,5 +1,7 @@
+using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 using OmniAgent.Agents;
 using OmniAgent.Chats;
 using OmniAgent.EventLogs;
@@ -15,8 +17,10 @@ using Volo.Abp.Identity;
 using Volo.Abp.Identity.EntityFrameworkCore;
 using Volo.Abp.OpenIddict.EntityFrameworkCore;
 using Volo.Abp.PermissionManagement.EntityFrameworkCore;
+using Volo.Abp.Reflection;
 using Volo.Abp.SettingManagement;
 using Volo.Abp.SettingManagement.EntityFrameworkCore;
+using Volo.Abp.Timing;
 
 namespace OmniAgent.EntityFrameworkCore;
 
@@ -476,6 +480,43 @@ public class OmniAgentDbContext :
                 b.HasIndex(e => new { e.UserId, e.Period }).IsUnique();
             }
         );
+
+        // Entity types added by the module configurations above were not in the model during ABP's pass.
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            ConfigureUtcDateTimeConverters(entityType);
+        }
+    }
+
+    protected override void ConfigureValueConverter<TEntity>(ModelBuilder modelBuilder, IMutableEntityType mutableEntityType) =>
+        ConfigureUtcDateTimeConverters(mutableEntityType);
+
+    private static void ConfigureUtcDateTimeConverters(IMutableEntityType mutableEntityType)
+    {
+        if (mutableEntityType.BaseType != null
+            || mutableEntityType.ClrType.IsDefined(typeof(DisableDateTimeNormalizationAttribute), true)
+            || mutableEntityType.ClrType.IsDefined(typeof(OwnedAttribute), true)
+            || mutableEntityType.IsOwned())
+        {
+            return;
+        }
+
+        foreach (var property in mutableEntityType.GetProperties())
+        {
+            if (property.PropertyInfo is not { CanWrite: true } propertyInfo
+                || (property.ClrType != typeof(DateTime) && property.ClrType != typeof(DateTime?))
+                || ReflectionHelper.GetSingleAttributeOfMemberOrDeclaringTypeOrDefault<DisableDateTimeNormalizationAttribute>(propertyInfo) != null)
+            {
+                continue;
+            }
+
+            var propertyName = $"{mutableEntityType.DisplayName()}.{property.Name}";
+            property.SetValueConverter(
+                property.ClrType == typeof(DateTime)
+                    ? new UtcDateTimeValueConverter(propertyName)
+                    : new UtcNullableDateTimeValueConverter(propertyName)
+            );
+        }
     }
 
     public override void Initialize(AbpEfCoreDbContextInitializationContext initializationContext)

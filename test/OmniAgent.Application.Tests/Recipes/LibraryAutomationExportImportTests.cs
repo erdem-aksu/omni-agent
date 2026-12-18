@@ -152,6 +152,29 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
     }
 
     [Fact]
+    public async Task Import_Should_Read_Offsetless_Automation_Dates_As_Utc()
+    {
+        var fake = new FakeAgentAppService();
+        var service = CreateService(fake);
+        var startDate = new DateTime(2026, 12, 18, 9, 0, 0);
+        var recipe = new AutomationRecipeDto
+        {
+            Agent = new AgentRecipeDto
+            {
+                Name = "dated-agent",
+                Automations = [new AutomationDto { Name = "g1", Type = AutomationType.Scheduled, StartDate = startDate }]
+            }
+        };
+
+        await service.ImportAsync(recipe);
+
+        var imported = fake.CapturedUpsert!.Automations[0];
+        imported.StartDate.ShouldBe(startDate);
+        imported.StartDate!.Value.Kind.ShouldBe(DateTimeKind.Utc);
+        imported.EndDate.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Import_Should_Reject_Invalid_Recipes()
     {
         var service = CreateService(new FakeAgentAppService());
