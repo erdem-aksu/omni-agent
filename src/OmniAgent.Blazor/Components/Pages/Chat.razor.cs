@@ -1078,12 +1078,16 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             .ToList();
 
         var targets = new List<Guid>();
+        var remainingText = text;
 
         foreach (var agent in namedAgents)
         {
-            if (text.Contains($"@{agent.Name}", StringComparison.OrdinalIgnoreCase) && !targets.Contains(agent.Id))
+            var mention = $"@{agent.Name}";
+
+            if (remainingText.Contains(mention, StringComparison.OrdinalIgnoreCase) && !targets.Contains(agent.Id))
             {
                 targets.Add(agent.Id);
+                remainingText = remainingText.Replace(mention, string.Empty, StringComparison.OrdinalIgnoreCase);
             }
         }
 
@@ -1847,6 +1851,48 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         }
 
         return uiMessage;
+    }
+
+    private List<string> MentionSuggestions
+    {
+        get
+        {
+            if (ActiveSession is not { Mode: ChatSessionMode.Multi } session)
+            {
+                return [];
+            }
+
+            var atIndex = CurrentMessage.LastIndexOf('@');
+
+            if (atIndex < 0 || (atIndex > 0 && !char.IsWhiteSpace(CurrentMessage[atIndex - 1])))
+            {
+                return [];
+            }
+
+            var typed = CurrentMessage[(atIndex + 1)..];
+
+            if (typed.Contains('\n'))
+            {
+                return [];
+            }
+
+            return GetSessionAgentIds(session)
+                .Select(id => GetAgentName(session, id))
+                .Prepend("all")
+                .Where(name => !string.IsNullOrWhiteSpace(name) && name.Contains(typed, StringComparison.OrdinalIgnoreCase))
+                .Distinct()
+                .ToList();
+        }
+    }
+
+    private void InsertMention(string name)
+    {
+        var atIndex = CurrentMessage.LastIndexOf('@');
+
+        if (atIndex >= 0)
+        {
+            CurrentMessage = $"{CurrentMessage[..atIndex]}@{name} ";
+        }
     }
 
     private async Task OnChatKey(KeyboardEventArgs e)

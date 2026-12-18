@@ -142,12 +142,18 @@ public class AutomationStepExecutor : ITransientDependency
         if (chatHistory == null)
         {
             chatHistory = [];
+            var isChat = TryGetWebChatTarget(step, context, out var historySessionId, out var historyPlugin);
             var systemPrompt = _promptBuilder.CreateSystemPrompt(context);
             var taskPrompt = _promptBuilder.CreateTaskPrompt(step, context);
 
+            if (isChat)
+            {
+                systemPrompt += $"\n\nThis is a chat. Your name is \"{context.Agent.Name}\"; in the history, replies labeled with that name are yours and replies labeled with another name come from other agents.";
+            }
+
             chatHistory.AddSystemMessage(systemPrompt);
 
-            if (TryGetWebChatTarget(step, context, out var historySessionId, out var historyPlugin))
+            if (isChat)
             {
                 var seededHistory = await historyPlugin.GetSeededHistoryAsync(historySessionId);
                 var trimmedHistory = ModelContextBudget.TrimToBudget(

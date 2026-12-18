@@ -639,7 +639,37 @@ a:focus {
   object-fit: cover;
 }
 
+.chat-mention-list {
+  position: absolute;
+  bottom: 100%;
+  left: 3.5rem;
+  z-index: 10;
+  min-width: 14rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  margin-bottom: 0.25rem;
+  padding: 0.25rem;
+  background-color: var(--mud-palette-surface);
+  border: 1px solid var(--mud-palette-divider);
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.1);
+}
+
+.chat-mention-item {
+  display: block;
+  width: 100%;
+  padding: 0.4rem 0.75rem;
+  border-radius: 0.5rem;
+  text-align: left;
+  font-size: 0.85rem;
+
+  &:hover {
+    background-color: var(--mud-palette-action-default-hover);
+  }
+}
+
 .chat-input-container {
+  position: relative;
   padding: 1rem;
   background-color: var(--mud-palette-surface);
   border-top: 1px solid var(--mud-palette-divider);

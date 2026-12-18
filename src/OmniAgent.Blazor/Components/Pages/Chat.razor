@@ -418,6 +418,16 @@ else
                     </label>
                     <InputFile id="chat-attachment-input" class="hidden" OnChange="OnAttachmentSelected"/>
 
+                    @if (MentionSuggestions is { Count: > 0 } mentionSuggestions)
+                    {
+                        <div class="chat-mention-list">
+                            @foreach (var name in mentionSuggestions)
+                            {
+                                <button type="button" class="chat-mention-item" @onmousedown="@(() => InsertMention(name))" @onmousedown:preventDefault>@($"@{name}")</button>
+                            }
+                        </div>
+                    }
+
                     <textarea @bind="@CurrentMessage" @bind:event="oninput" @onkeydown="@(OnChatKey)" placeholder="@L["TypeYourMessage"]" class="oa-input chat-input flex-1" readonly="@IsAgentTyping"></textarea>
 
                     @if (IsAgentTyping || CurrentStreamingMessage != null)

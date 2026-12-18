@@ -400,7 +400,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             entity.Plugins.Remove(pluginToRemove);
         }
 
-        EnsureDefaultChatAutomation(entity);
+        EnsureDefaultAutomations(entity);
 
         foreach (var mcpServer in entity.McpServers)
         {
@@ -683,23 +683,53 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         );
     }
 
-    private void EnsureDefaultChatAutomation(Agent entity)
+    private void EnsureDefaultAutomations(Agent entity)
     {
-        var webChatEnabled = entity.Plugins.Any(
-            x => x.IsEnabled && string.Equals(x.PluginName, "WebChat", StringComparison.OrdinalIgnoreCase)
+        EnsureDefaultEventAutomation(
+            entity,
+            "WebChat",
+            "ChatMessageReceived",
+            "DefaultChatAutomation",
+            "Reply to the user's chat message in plain text. The incoming message text is available in the event data as MessageText."
+        );
+        EnsureDefaultEventAutomation(
+            entity,
+            "AgentMessaging",
+            "AgentTaskReceived",
+            "DefaultAgentTaskAutomation",
+            "Carry out the task in the event data field TaskText; extra input is in ContextJson. Reply with the result only, in plain text. The agent that sent the task receives your reply as the result."
+        );
+        EnsureDefaultEventAutomation(
+            entity,
+            "AgentMessaging",
+            "AgentMessageReceived",
+            "DefaultAgentMessageAutomation",
+            "Read the message in the event data field TaskText, sent by the agent named in FromAgentName. If it asks for something, answer briefly in plain text."
+        );
+    }
+
+    private void EnsureDefaultEventAutomation(
+        Agent entity,
+        string pluginName,
+        string eventName,
+        string localizationKeyPrefix,
+        string stepDescription)
+    {
+        var pluginEnabled = entity.Plugins.Any(
+            x => x.IsEnabled && string.Equals(x.PluginName, pluginName, StringComparison.OrdinalIgnoreCase)
         );
 
-        if (!webChatEnabled)
+        if (!pluginEnabled)
         {
             return;
         }
 
-        var hasChatAutomation = entity.Automations.Any(
+        var hasAutomation = entity.Automations.Any(
             x => x.Type == AutomationType.EventTriggered &&
-                 string.Equals(x.TriggerEventName, "ChatMessageReceived", StringComparison.OrdinalIgnoreCase)
+                 string.Equals(x.TriggerEventName, eventName, StringComparison.OrdinalIgnoreCase)
         );
 
-        if (hasChatAutomation)
+        if (hasAutomation)
         {
             return;
         }
@@ -708,10 +738,10 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             new Automation(GuidGenerator.Create())
             {
                 AgentId = entity.Id,
-                Name = L["DefaultChatAutomationName"],
-                Description = L["DefaultChatAutomationDescription"],
+                Name = L[$"{localizationKeyPrefix}Name"],
+                Description = L[$"{localizationKeyPrefix}Description"],
                 Type = AutomationType.EventTriggered,
-                TriggerEventName = "ChatMessageReceived",
+                TriggerEventName = eventName,
                 IsActive = true,
                 IsSystem = true,
                 Status = AutomationStatus.Pending,
@@ -721,8 +751,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                     new AutomationStep
                     {
                         Order = 1,
-                        Name = L["DefaultChatAutomationName"],
-                        Description = "Reply to the user's chat message in plain text. The incoming message text is available in the event data as MessageText.",
+                        Name = L[$"{localizationKeyPrefix}Name"],
+                        Description = stepDescription,
                         ExecutionType = AutomationStepExecutionType.AIAssisted
                     }
                 ]
