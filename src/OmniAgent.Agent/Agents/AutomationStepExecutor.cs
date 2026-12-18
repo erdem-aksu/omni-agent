@@ -16,6 +16,12 @@ namespace OmniAgent.Agents;
 
 public class AutomationStepExecutor : ITransientDependency
 {
+    private const int MaxModelRequests = 25;
+
+    private const string ToolLimitInstruction =
+        "You have reached the tool call limit for this turn. Do not call any more tools. "
+        + "Answer the user now with what you have, and say what is left unfinished.";
+
     private readonly AutomationStepPromptBuilder _promptBuilder;
     private readonly Dictionary<string, IAgentLanguageModelConfigurer> _languageConfigurers;
 
@@ -152,7 +158,9 @@ public class AutomationStepExecutor : ITransientDependency
 
         var toolsUsed = new HashSet<string>();
         var chatDelivered = false;
+        var streamed = false;
         var inputBudget = ModelContextBudget.GetEffectiveInputBudget(context.Agent.ModelConfig);
+        var isStreamingTarget = TryGetWebChatStreamingTarget(step, context, out var streamSessionId, out var streamPlugin);
 
         try
         {
@@ -160,76 +168,115 @@ public class AutomationStepExecutor : ITransientDependency
 
             var chatService = context.Kernel.GetRequiredService<IChatCompletionService>();
 
-            for (var requestIndex = 0; requestIndex <= 5; requestIndex++)
+            try
             {
-                while (seededCount > 0 && ModelContextBudget.EstimateChatHistoryTokens(chatHistory) > inputBudget)
+                for (var requestIndex = 0; requestIndex < MaxModelRequests; requestIndex++)
                 {
-                    chatHistory.RemoveAt(1);
-                    seededCount--;
-                }
+                    while (seededCount > 0 && ModelContextBudget.EstimateChatHistoryTokens(chatHistory) > inputBudget)
+                    {
+                        chatHistory.RemoveAt(1);
+                        seededCount--;
+                    }
 
-                ChatMessageContent result;
+                    var isLastRequest = requestIndex == MaxModelRequests - 1;
+                    var requestSettings = promptSettings;
+                    ChatMessageContent? limitInstruction = null;
 
-                if (requestIndex == 0 && TryGetWebChatStreamingTarget(step, context, out var sessionId, out var webChatPlugin))
-                {
-                    (result, var streamedNow) = await GetStreamingChatResultAsync(chatService, chatHistory, promptSettings, context, sessionId, webChatPlugin, cancellationToken);
-                    chatDelivered = streamedNow;
-                }
-                else
-                {
-                    result = await chatService.GetChatMessageContentWithCleanAsync(chatHistory, promptSettings, kernel: context.Kernel, cancellationToken: cancellationToken);
-                }
+                    if (isLastRequest)
+                    {
+                        limitInstruction = new ChatMessageContent(AuthorRole.System, ToolLimitInstruction);
+                        chatHistory.Add(limitInstruction);
+                        requestSettings = WithoutTools(promptSettings);
+                    }
 
-                context.TotalAIInteractions++;
+                    ChatMessageContent result;
 
-                if (!string.IsNullOrEmpty(result.Content) || result.Items.OfType<FunctionCallContent>().Any())
-                {
-                    chatHistory.Add(result);
-                }
+                    if (isStreamingTarget)
+                    {
+                        (result, var streamedNow) = await GetStreamingChatResultAsync(
+                            chatService,
+                            chatHistory,
+                            requestSettings,
+                            context,
+                            streamSessionId,
+                            streamPlugin,
+                            streamed,
+                            cancellationToken
+                        );
+                        streamed |= streamedNow;
+                    }
+                    else
+                    {
+                        result = await chatService.GetChatMessageContentWithCleanAsync(chatHistory, requestSettings, kernel: context.Kernel, cancellationToken: cancellationToken);
+                    }
 
-                var functionCalls = result.Items.OfType<FunctionCallContent>().ToList();
-                if (functionCalls.Count == 0)
-                {
-                    break;
-                }
+                    if (limitInstruction != null)
+                    {
+                        chatHistory.Remove(limitInstruction);
+                    }
 
-                toolsUsed.UnionWith(functionCalls.Select(fc => fc.FunctionName));
+                    context.TotalAIInteractions++;
 
-                context.TotalToolCalls += functionCalls.Count;
+                    var functionCalls = result.Items.OfType<FunctionCallContent>().ToList();
 
-                var toolChatHistory = new ChatHistory();
-                await FunctionCallsProcessor.ProcessFunctionCallsAsync(
-                    result,
-                    toolChatHistory,
-                    _ => true,
-                    FunctionCallsProcessor.GetConfiguration(promptSettings?.FunctionChoiceBehavior, chatHistory, requestIndex, context.Kernel),
-                    context.Kernel,
-                    isStreaming: false,
-                    cancellationToken: cancellationToken
-                );
+                    if (isLastRequest && functionCalls.Count > 0)
+                    {
+                        result = new ChatMessageContent(AuthorRole.Assistant, result.Content);
+                        functionCalls = [];
+                    }
 
-                var toolContents = toolChatHistory.Where(c => c.Role == AuthorRole.Tool).ToList();
+                    if (!string.IsNullOrEmpty(result.Content) || functionCalls.Count > 0)
+                    {
+                        chatHistory.Add(result);
+                    }
 
-                if (toolContents
-                        .SelectMany(c => c.Items)
-                        .OfType<FunctionResultContent>()
-                        .Any(r => r.Result is string toolResult && toolResult.Contains("Message sent successfully")))
-                {
-                    chatDelivered = true;
-                }
+                    if (functionCalls.Count == 0)
+                    {
+                        break;
+                    }
 
-                if (toolContents.Count <= 0)
-                {
-                    break;
-                }
+                    toolsUsed.UnionWith(functionCalls.Select(fc => fc.FunctionName));
 
-                chatHistory.AddRange(toolContents);
+                    context.TotalToolCalls += functionCalls.Count;
 
-                if (!toolContents.Any(c => c.Items.OfType<FunctionResultContent>().Any(r => r.Result is string res && !res.IsNullOrWhiteSpace())))
-                {
-                    break;
+                    var toolChatHistory = new ChatHistory();
+                    var terminated = await FunctionCallsProcessor.ProcessFunctionCallsAsync(
+                        result,
+                        toolChatHistory,
+                        _ => true,
+                        FunctionCallsProcessor.GetConfiguration(promptSettings?.FunctionChoiceBehavior, chatHistory, requestIndex, context.Kernel),
+                        context.Kernel,
+                        isStreaming: false,
+                        cancellationToken: cancellationToken
+                    ) != null;
+
+                    var toolContents = toolChatHistory.Where(c => c.Role == AuthorRole.Tool).ToList();
+
+                    chatDelivered |= toolContents.Any(IsChatMessageSent);
+                    chatHistory.AddRange(toolContents);
+
+                    if (terminated || toolContents.Count == 0)
+                    {
+                        break;
+                    }
                 }
             }
+            finally
+            {
+                if (streamed)
+                {
+                    try
+                    {
+                        await streamPlugin.SendStreamEndAsync(streamSessionId);
+                    }
+                    catch
+                    {
+                        // ignore
+                    }
+                }
+            }
+
+            chatDelivered |= streamed;
 
             var resultText = chatHistory.LastOrDefault(c => c.Role == AuthorRole.Assistant && !string.IsNullOrEmpty(c.Content))?.Content?.Trim() ?? "";
 
@@ -349,78 +396,62 @@ public class AutomationStepExecutor : ITransientDependency
         AutomationExecutionContext context,
         string sessionId,
         IAgentWebChatPlugin webChatPlugin,
+        bool continuesMessage,
         CancellationToken cancellationToken)
     {
         var textBuilder = new StringBuilder();
         var functionCallUpdates = new Dictionary<int, StreamingFunctionCallAccumulator>();
-        var directFunctionCalls = new List<FunctionCallContent>();
         var streamed = false;
 
-        try
+        await foreach (var chunk in chatService.GetStreamingChatMessageContentsAsync(chatHistory, promptSettings, context.Kernel, cancellationToken))
         {
-            await foreach (var chunk in chatService.GetStreamingChatMessageContentsAsync(chatHistory, promptSettings, context.Kernel, cancellationToken))
+            if (!string.IsNullOrEmpty(chunk.Content))
             {
-                if (!string.IsNullOrEmpty(chunk.Content))
-                {
-                    textBuilder.Append(chunk.Content);
+                textBuilder.Append(chunk.Content);
 
-                    if (functionCallUpdates.Count == 0 && directFunctionCalls.Count == 0)
-                    {
-                        await webChatPlugin.SendStreamChunkAsync(sessionId, chunk.Content);
-                        streamed = true;
-                    }
+                if (functionCallUpdates.Count == 0)
+                {
+                    // Rounds of one turn share a single chat message, so a later round starts on a new paragraph.
+                    var text = continuesMessage && !streamed ? $"\n\n{chunk.Content}" : chunk.Content;
+
+                    await webChatPlugin.SendStreamChunkAsync(sessionId, text);
+                    streamed = true;
                 }
+            }
 
-                foreach (var item in chunk.Items)
+            foreach (var item in chunk.Items)
+            {
+                switch (item)
                 {
-                    switch (item)
+                    case StreamingFunctionCallUpdateContent update:
                     {
-                        case StreamingFunctionCallUpdateContent update:
+                        var index = update.FunctionCallIndex;
+
+                        if (!functionCallUpdates.TryGetValue(index, out var accumulator))
                         {
-                            var index = update.FunctionCallIndex;
-
-                            if (!functionCallUpdates.TryGetValue(index, out var accumulator))
-                            {
-                                accumulator = new StreamingFunctionCallAccumulator();
-                                functionCallUpdates[index] = accumulator;
-                            }
-
-                            if (!string.IsNullOrEmpty(update.CallId))
-                            {
-                                accumulator.CallId = update.CallId;
-                            }
-
-                            if (!string.IsNullOrEmpty(update.Name))
-                            {
-                                accumulator.Name = update.Name;
-                            }
-
-                            if (!string.IsNullOrEmpty(update.Arguments))
-                            {
-                                accumulator.Arguments.Append(update.Arguments);
-                            }
-
-                            break;
+                            accumulator = new StreamingFunctionCallAccumulator();
+                            functionCallUpdates[index] = accumulator;
                         }
+
+                        if (!string.IsNullOrEmpty(update.CallId))
+                        {
+                            accumulator.CallId = update.CallId;
+                        }
+
+                        if (!string.IsNullOrEmpty(update.Name))
+                        {
+                            accumulator.Name = update.Name;
+                        }
+
+                        if (!string.IsNullOrEmpty(update.Arguments))
+                        {
+                            accumulator.Arguments.Append(update.Arguments);
+                        }
+
+                        break;
                     }
                 }
             }
-        }
-        catch (OperationCanceledException)
-        {
-            if (streamed)
-            {
-                try
-                {
-                    await webChatPlugin.SendStreamEndAsync(sessionId);
-                }
-                catch
-                {
-                    // ignore
-                }
-            }
-
-            throw;
         }
 
         var result = new ChatMessageContent(AuthorRole.Assistant, textBuilder.ToString());
@@ -434,18 +465,31 @@ public class AutomationStepExecutor : ITransientDependency
             ));
         }
 
-        foreach (var functionCall in directFunctionCalls)
-        {
-            result.Items.Add(functionCall);
-        }
-
-        if (streamed)
-        {
-            await webChatPlugin.SendStreamEndAsync(sessionId);
-        }
 
         return (result, streamed);
     }
+
+    private static PromptExecutionSettings? WithoutTools(PromptExecutionSettings? settings)
+    {
+        if (settings?.FunctionChoiceBehavior == null)
+        {
+            return settings;
+        }
+
+        var clone = settings.Clone();
+        clone.FunctionChoiceBehavior = FunctionChoiceBehavior.None();
+
+        return clone;
+    }
+
+    private static bool IsChatMessageSent(ChatMessageContent toolContent) =>
+        toolContent.Items
+            .OfType<FunctionResultContent>()
+            .Any(
+                x => x.PluginName == "WebChat"
+                     && x.FunctionName == "SendMessage"
+                     && x.Result as string == "Message sent successfully"
+            );
 
     private static IDisposable BeginChatExecutionScope(AutomationExecutionContext context)
     {
