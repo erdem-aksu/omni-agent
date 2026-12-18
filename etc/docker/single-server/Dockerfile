@@ -5,7 +5,7 @@
 # Build context is the repository root; pass the project to publish with
 # --build-arg project=OmniAgent.Blazor (or OmniAgent.HttpApi.Internal.Host).
 
-FROM node:20-bookworm AS ui
+FROM node:24-bookworm AS ui
 
 ARG project
 

@@ -5,7 +5,6 @@ let path = require('path');
 let fs = require('fs');
 const {Transform} = require('stream');
 let gulpif = require('gulp-if');
-let merge = require("merge-stream");
 let glob = require('glob');
 let micromatch = require('micromatch');
 let extendObject = require('extend-object');
@@ -108,7 +107,7 @@ function findDirsAndFiles(patterns) {
     const dirs = [];
     const files = [];
 
-    const list = glob.sync('**/*', {dot: true});
+    const list = glob.sync('**/*', {dot: true, posix: true});
 
     const matches = micromatch(list, normalizeGlob(patterns), {
         dot: true,
@@ -226,7 +225,7 @@ function postCssUrlOptions() {
             var fileName = path.basename(asset.absolutePath);
             var outputPath = path.join(rootPath, '/wwwroot/' + outputFolder + '/');
 
-            gulp.src(asset.absolutePath).pipe(gulp.dest(outputPath));
+            gulp.src(asset.absolutePath.replace(/\\/g, '/'), {encoding: false}).pipe(gulp.dest(outputPath));
 
             return '/' + outputFolder + '/' + fileName;
         }
@@ -234,7 +233,7 @@ function postCssUrlOptions() {
 }
 
 function getTask(source, destination, minify = false) {
-    return gulp.src(source)
+    return gulp.src(source, {encoding: false})
         .pipe(gulpif(function (file) {
             return minify && file.extname.match(/\.(js)$/);
         }, uglify()))
@@ -248,11 +247,12 @@ function getTask(source, destination, minify = false) {
             return minify && file.extname.match(/\.(css|sass|scss)$/);
         }, cleanCss()))
         .pipe(normalizeCrlf())
-        .pipe(gulp.dest(destination));
+        .pipe(gulp.dest(destination))
+        .resume();
 }
 
 function getTailwindTask(source, destination, configPath = './tailwind.config.js') {
-    return gulp.src(source)
+    return gulp.src(source, {encoding: false})
         .pipe(
             gulpif(
                 function (file) {
@@ -266,7 +266,14 @@ function getTailwindTask(source, destination, configPath = './tailwind.config.js
             return file.extname.match(/\.(sass|scss)$/);
         }, sass().on('error', sass.logError)))
         .pipe(normalizeCrlf())
-        .pipe(gulp.dest(destination));
+        .pipe(gulp.dest(destination))
+        .resume();
+}
+
+function waitAll(streams) {
+    return Promise.all(streams.map(stream => new Promise((resolve, reject) => {
+        stream.on('end', resolve).on('error', reject);
+    })));
 }
 
 function buildStyles() {
@@ -310,7 +317,7 @@ function buildStyles() {
         }
     }
 
-    return merge(tasks);
+    return waitAll(tasks);
 }
 
 function watchStyles() {
@@ -368,7 +375,7 @@ function watchStyles() {
         }
     }
 
-    return merge(tasks);
+    return waitAll(tasks);
 }
 
 function build() {
@@ -415,7 +422,7 @@ function build() {
         }
     }
 
-    return merge(tasks);
+    return waitAll(tasks);
 }
 
 function buildDev() {
@@ -478,7 +485,7 @@ function buildDev() {
         }
     }
 
-    return merge(tasks);
+    return waitAll(tasks);
 }
 
 
