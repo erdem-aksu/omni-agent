@@ -67,7 +67,7 @@ public partial class BackgroundJobs
     }
 
     private DateTime? ToUserTime(DateTime? value) =>
-        value.HasValue ? DateTimeHelper.ConvertToTimeZone(value.Value, AppStateManager.TimeZone) : null;
+        value.HasValue ? UserTimeZone.ToLocal(value.Value) : null;
 
     private async Task OpenJobDashboard(MouseEventArgs _args)
     {

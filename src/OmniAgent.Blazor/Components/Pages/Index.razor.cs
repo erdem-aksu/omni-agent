@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Hangfire;
@@ -151,9 +150,9 @@ public partial class Index
         var monitoringApi = JobStorage.GetMonitoringApi();
         var baseStatistics = monitoringApi.GetStatistics();
 
-        var beginDate = DateTimeHelper.ConvertToTimeZone(DateTime.UtcNow, AppStateManager.TimeZone).Date;
-        BackgroundJobStatistics.TodaySucceeded = monitoringApi.HourlySucceededJobs().Where(p => DateTimeHelper.ConvertToTimeZone(p.Key, AppStateManager.TimeZone) >= beginDate).Sum(p => p.Value);
-        BackgroundJobStatistics.TodayFailed = monitoringApi.HourlyFailedJobs().Where(p => DateTimeHelper.ConvertToTimeZone(p.Key, AppStateManager.TimeZone) >= beginDate).Sum(p => p.Value);
+        var beginDate = UserTimeZone.ToLocal(DateTime.UtcNow).Date;
+        BackgroundJobStatistics.TodaySucceeded = monitoringApi.HourlySucceededJobs().Where(p => UserTimeZone.ToLocal(p.Key) >= beginDate).Sum(p => p.Value);
+        BackgroundJobStatistics.TodayFailed = monitoringApi.HourlyFailedJobs().Where(p => UserTimeZone.ToLocal(p.Key) >= beginDate).Sum(p => p.Value);
         BackgroundJobStatistics.Enqueued = baseStatistics.Enqueued;
         BackgroundJobStatistics.Recurring = baseStatistics.Recurring;
     }

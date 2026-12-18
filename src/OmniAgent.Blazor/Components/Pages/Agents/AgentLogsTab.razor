@@ -14,10 +14,10 @@
 {
     <div class="oa-toolbar">
         <div class="w-full sm:w-44">
-            <MudDatePicker Placeholder="@L["LogsFromDate"]" Date="@_fromDate" DateChanged="@OnFromDateChanged" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+            <UtcDatePicker Placeholder="@L["LogsFromDate"]" Date="@_fromDate" DateChanged="@OnFromDateChanged"/>
         </div>
         <div class="w-full sm:w-44">
-            <MudDatePicker Placeholder="@L["LogsToDate"]" Date="@_toDate" DateChanged="@OnToDateChanged" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+            <UtcDatePicker Placeholder="@L["LogsToDate"]" Date="@_toDate" DateChanged="@OnToDateChanged" RangeEnd="true"/>
         </div>
         <ListSort Options="@GetSortOptions()" Value="@nameof(AgentLogDto.CreationTime)" Descending="@_sortDescending" SortChanged="@OnSortChanged"/>
     </div>

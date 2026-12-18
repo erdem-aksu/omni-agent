@@ -19,6 +19,9 @@ public partial class UserManagement
     [Inject]
     private IIdentityUserAppService UserAppService { get; set; } = null!;
 
+    [Inject]
+    private GridRequestFactory GridRequestFactory { get; set; } = null!;
+
     private const string PermissionProviderName = "U";
 
     private MudDataGrid<IdentityUserListDto> Grid { get; set; } = null!;
@@ -67,15 +70,14 @@ public partial class UserManagement
     {
         token.ThrowIfCancellationRequested();
 
-        var input = MudGridTranslator.ToRequestDto<IdentityUserListDto, IdentityUserGridPagedResultRequestDto>(
+        var input = GridRequestFactory.Create<IdentityUserListDto, IdentityUserGridPagedResultRequestDto>(
+            Grid,
             state,
             _ => new IdentityUserGridPagedResultRequestDto
             {
                 Roles = GridRequest.Roles,
                 EmailConfirmed = GridRequest.EmailConfirmed
-            },
-            ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive,
-            localToUtc: LocalToUtc
+            }
         );
 
         try

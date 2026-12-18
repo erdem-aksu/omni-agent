@@ -1,47 +1,57 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using MudBlazor;
 using OmniAgent.Data;
+using Volo.Abp.DependencyInjection;
 using static OmniAgent.Data.GridPagedResultRequestDto;
 
 namespace OmniAgent.Blazor.Services;
 
-public static class MudGridTranslator
+public class GridRequestFactory(UserTimeZoneState userTimeZone) : IScopedDependency
 {
-    public static GridPagedResultRequestDto ToRequestDto<T>(
+    public GridPagedResultRequestDto Create<T>(
+        MudDataGrid<T> grid,
         GridState<T> state,
-        IReadOnlyDictionary<string, string>? fieldMap = null,
-        bool ignoreCase = true,
-        Func<DateTime, DateTime>? localToUtc = null)
+        IReadOnlyDictionary<string, string>? fieldMap = null)
     {
         ArgumentNullException.ThrowIfNull(state);
 
-        var sortDefinitions = state.SortDefinitions.ToList();
-        var filterDefinitions = GetFilterDefinitions(state);
-        var (filters, sorts) = BuildDescriptors(filterDefinitions, sortDefinitions, fieldMap, ignoreCase, localToUtc);
+        var ignoreCase = grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive;
 
         return new GridPagedResultRequestDto
         {
             Skip = state.Page * state.PageSize,
             Top = state.PageSize,
-            Filters = filters,
-            Sorts = sorts
+            Filters = state.FilterDefinitions
+                .OfType<FilterDefinition<T>>()
+                .Select(filter => new GridFilterDescriptor
+                {
+                    Property = MapField(GetFilterField(filter), fieldMap),
+                    FilterValue = FormatFilterValue(filter.Value),
+                    FilterOperator = MapDetailedOperator(filter.Operator?.ToString() ?? string.Empty, ignoreCase)
+                })
+                .ToList(),
+            Sorts = state.SortDefinitions
+                .Select(definition => new GridSortDescriptor
+                {
+                    Property = MapField(definition.SortBy, fieldMap),
+                    SortOrder = definition.Descending ? GridSortOrder.Descending : GridSortOrder.Ascending
+                })
+                .ToList()
         };
     }
 
-    public static TResult ToRequestDto<T, TResult>(
+    public TResult Create<T, TResult>(
+        MudDataGrid<T> grid,
         GridState<T> state,
-        Func<GridPagedResultRequestDto, TResult> create,
-        IReadOnlyDictionary<string, string>? fieldMap = null,
-        bool ignoreCase = true,
-        Func<DateTime, DateTime>? localToUtc = null)
+        Func<GridPagedResultRequestDto, TResult> create)
         where TResult : GridPagedResultRequestDto
     {
-        ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(create);
 
-        var dto = ToRequestDto(state, fieldMap, ignoreCase, localToUtc);
+        var dto = Create(grid, state);
         var result = create(dto);
 
         result.Skip = dto.Skip;
@@ -54,35 +64,10 @@ public static class MudGridTranslator
         return result;
     }
 
-    private static (List<GridFilterDescriptor> Filters, List<GridSortDescriptor> Sorts) BuildDescriptors<T>(
-        IReadOnlyCollection<FilterDefinition<T>> filterDefinitions,
-        IReadOnlyCollection<SortDefinition<T>> sortDefinitions,
-        IReadOnlyDictionary<string, string>? fieldMap,
-        bool ignoreCase,
-        Func<DateTime, DateTime>? localToUtc)
-    {
-        var filters = filterDefinitions
-            .Select(filter => new GridFilterDescriptor
-            {
-                Property = MapField(GetFilterField(filter), fieldMap),
-                FilterValue = (filter.Value is DateTime date && localToUtc != null ? localToUtc(date) : filter.Value)?.ToString(),
-                FilterOperator = MapDetailedOperator(filter.Operator?.ToString() ?? string.Empty, ignoreCase)
-            })
-            .ToList();
-
-        var sorts = sortDefinitions
-            .Select(definition => new GridSortDescriptor
-            {
-                Property = MapField(definition.SortBy, fieldMap),
-                SortOrder = definition.Descending ? GridSortOrder.Descending : GridSortOrder.Ascending
-            })
-            .ToList();
-
-        return (filters, sorts);
-    }
-
-    private static List<FilterDefinition<T>> GetFilterDefinitions<T>(GridState<T> state) =>
-        state.FilterDefinitions.OfType<FilterDefinition<T>>().ToList();
+    private string? FormatFilterValue(object? value) =>
+        value is DateTime date
+            ? userTimeZone.ToUtc(date).ToString("O", CultureInfo.InvariantCulture)
+            : value?.ToString();
 
     private static string GetFilterField<T>(FilterDefinition<T> filter) =>
         filter.Column?.PropertyName ?? filter.Title ?? string.Empty;
@@ -91,7 +76,7 @@ public static class MudGridTranslator
     {
         // MudBlazor 9: FilterOperator nested static classes expose const string values
         // (e.g. FilterOperator.String.Contains == "contains"), and FilterDefinition.Operator is that string.
-        // GridState does not carry FilterCaseSensitivity, so callers pass the grid's setting as ignoreCase:
+        // GridState does not carry FilterCaseSensitivity, so it is read from the grid:
         // CaseInsensitive (OrdinalIgnoreCase) -> ignore-case operators, Default (Ordinal) -> plain operators.
         "not contains" => GridFilterOperator.DoesNotContain,
         "contains" => ignoreCase ? GridFilterOperator.ContainsIgnoreCase : GridFilterOperator.Contains,

@@ -13,6 +13,9 @@ public partial class AuditLogs
     [Inject]
     private IAuditLogAppService AuditLogAppService { get; set; } = null!;
 
+    [Inject]
+    private GridRequestFactory GridRequestFactory { get; set; } = null!;
+
     private MudDataGrid<AuditLogDto> Grid { get; set; } = null!;
 
     private AuditLogDto? _expandedItem;
@@ -36,7 +39,7 @@ public partial class AuditLogs
 
         try
         {
-            var input = MudGridTranslator.ToRequestDto(state, ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive, localToUtc: LocalToUtc);
+            var input = GridRequestFactory.Create(Grid, state);
 
             var result = await AuditLogAppService.GetGridPagedListAsync(input);
 

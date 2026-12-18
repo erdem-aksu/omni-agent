@@ -77,12 +77,12 @@ public partial class AgentLogsTab
 
             if (_fromDate.HasValue)
             {
-                input.Filters.Add(CreationTimeFilter(LocalDateToUtc(_fromDate)!.Value, GridPagedResultRequestDto.GridFilterOperator.GreaterThanOrEquals));
+                input.Filters.Add(CreationTimeFilter(_fromDate.Value, GridPagedResultRequestDto.GridFilterOperator.GreaterThanOrEquals));
             }
 
             if (_toDate.HasValue)
             {
-                input.Filters.Add(CreationTimeFilter(LocalDateToUtc(_toDate.Value.AddDays(1))!.Value, GridPagedResultRequestDto.GridFilterOperator.LessThan));
+                input.Filters.Add(CreationTimeFilter(_toDate.Value, GridPagedResultRequestDto.GridFilterOperator.LessThan));
             }
 
             var result = await AgentLogAppService.GetLogsGridPagedListAsync(Agent.Id.Value, input);
@@ -114,7 +114,7 @@ public partial class AgentLogsTab
     private static GridPagedResultRequestDto.GridFilterDescriptor CreationTimeFilter(DateTime value, GridPagedResultRequestDto.GridFilterOperator filterOperator) => new()
     {
         Property = nameof(AgentLogDto.CreationTime),
-        FilterValue = value.ToString("s", System.Globalization.CultureInfo.InvariantCulture),
+        FilterValue = value.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
         FilterOperator = filterOperator
     };
 

@@ -116,7 +116,7 @@ public partial class Settings
             await DeleteOldFiles();
 
             await CurrentApplicationConfigurationCacheResetService.ResetAsync();
-            await RefreshTimeZoneAsync();
+            await UserTimeZone.RefreshAsync();
 
             Values = await SettingAppService.GetAsync();
             Values.NormalizeValuesType(SettingDefinitions);

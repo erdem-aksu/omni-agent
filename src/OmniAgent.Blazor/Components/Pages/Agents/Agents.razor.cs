@@ -44,10 +44,6 @@ public partial class Agents
 
     private NameValueDto<Guid>? _selectedUser;
 
-    private DateTime? _dateFrom;
-
-    private DateTime? _dateTo;
-
     private GridPagedResultRequestDto.GridSortDescriptor Sort => Filter.Sorts[0];
 
     private int PageSize => Filter.Top!.Value;
@@ -165,15 +161,13 @@ public partial class Agents
 
     private Task OnDateFromChanged(DateTime? value)
     {
-        _dateFrom = value;
-        Filter.CreationTimeFrom = LocalDateToUtc(value);
+        Filter.CreationTimeFrom = value;
         return LoadAsync(0);
     }
 
     private Task OnDateToChanged(DateTime? value)
     {
-        _dateTo = value;
-        Filter.CreationTimeTo = LocalDateToUtc(value?.AddDays(1));
+        Filter.CreationTimeTo = value;
         return LoadAsync(0);
     }
 
@@ -182,8 +176,6 @@ public partial class Agents
         Filter.Search = null;
         Filter.Status = null;
         Filter.UserId = null;
-        _dateFrom = null;
-        _dateTo = null;
         Filter.CreationTimeFrom = null;
         Filter.CreationTimeTo = null;
         _selectedUser = null;

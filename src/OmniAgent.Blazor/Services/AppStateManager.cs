@@ -8,8 +8,6 @@ public class AppStateManager : IScopedDependency
 {
     public bool IsLoading { get; private set; }
 
-    public string? TimeZone { get; set; }
-
     public event EventHandler? LoadingStateChanged;
 
     public void SetLoading(bool isLoading)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
@@ -104,6 +105,41 @@ public class AgentAuditLogAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             }
         );
     }
+
+    [Fact]
+    public async Task Log_Date_Filters_Should_Accept_Utc_And_Reject_Offsetless_Values()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var agent = await CreateAgentAsync(CurrentUserId);
+                var log = await CreateLogAsync(agent.Id, "Dated entry");
+
+                var result = await AgentLogService.GetLogsGridPagedListAsync(
+                    agent.Id,
+                    CreationTimeFilter(log.CreationTime.AddMinutes(-1).ToString("O", CultureInfo.InvariantCulture))
+                );
+
+                result.Data.ShouldContain(x => x.Id == log.Id);
+                await Should.ThrowAsync<ArgumentException>(
+                    () => AgentLogService.GetLogsGridPagedListAsync(agent.Id, CreationTimeFilter("2026-12-18T09:00:00"))
+                );
+            }
+        );
+    }
+
+    private static GridPagedResultRequestDto CreationTimeFilter(string value) => new()
+    {
+        Filters =
+        [
+            new GridPagedResultRequestDto.GridFilterDescriptor
+            {
+                Property = nameof(AgentLogDto.CreationTime),
+                FilterOperator = GridPagedResultRequestDto.GridFilterOperator.GreaterThanOrEquals,
+                FilterValue = value
+            }
+        ]
+    };
 
     private sealed class PermissionGrant
     {

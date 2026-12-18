@@ -15,6 +15,9 @@ public partial class Approvals : IDisposable
     [Inject]
     private IApprovalAppService ApprovalAppService { get; set; } = null!;
 
+    [Inject]
+    private GridRequestFactory GridRequestFactory { get; set; } = null!;
+
     private MudDataGrid<ApprovalRequestDto> Grid { get; set; } = null!;
 
     private List<FileApprovalRequestDto> FileRequests { get; set; } = [];
@@ -137,11 +140,7 @@ public partial class Approvals : IDisposable
     {
         token.ThrowIfCancellationRequested();
 
-        var input = MudGridTranslator.ToRequestDto(
-            state,
-            ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive,
-            localToUtc: LocalToUtc
-        );
+        var input = GridRequestFactory.Create(Grid, state);
 
         try
         {

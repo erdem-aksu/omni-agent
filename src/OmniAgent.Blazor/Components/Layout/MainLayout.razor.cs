@@ -4,8 +4,6 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.JSInterop;
 using OmniAgent.Blazor.Services;
-using Volo.Abp.Settings;
-using Volo.Abp.Timing;
 
 namespace OmniAgent.Blazor.Components.Layout;
 
@@ -18,19 +16,16 @@ public partial class MainLayout : IDisposable
     private IJSRuntime JSRuntime { get; set; } = null!;
 
     [Inject]
-    private ISettingProvider SettingProvider { get; set; } = null!;
-
-    [Inject]
-    private AppStateManager AppStateManager { get; set; } = null!;
+    private UserTimeZoneState UserTimeZone { get; set; } = null!;
 
     private bool sidebarExpanded = true;
-    private bool timeZoneLoaded;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync()
     {
         NavigationManager.LocationChanged += OnLocationChanged;
-        AppStateManager.TimeZone = await SettingProvider.GetOrNullAsync(TimingSettingNames.TimeZone);
-        timeZoneLoaded = true;
+        UserTimeZone.Changed += OnTimeZoneChanged;
+
+        return UserTimeZone.EnsureLoadedAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -58,6 +53,7 @@ public partial class MainLayout : IDisposable
     public void Dispose()
     {
         NavigationManager.LocationChanged -= OnLocationChanged;
+        UserTimeZone.Changed -= OnTimeZoneChanged;
     }
 
     private void SidebarToggleClick()
@@ -71,4 +67,6 @@ public partial class MainLayout : IDisposable
 
         StateHasChanged();
     }
+
+    private void OnTimeZoneChanged(object? sender, EventArgs e) => InvokeAsync(StateHasChanged);
 }

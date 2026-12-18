@@ -211,7 +211,7 @@ public partial class Profile
             await SettingAppService.UpdateForUserAsync(UserSettings);
 
             await CurrentApplicationConfigurationCacheResetService.ResetAsync();
-            await RefreshTimeZoneAsync();
+            await UserTimeZone.RefreshAsync();
 
             await Message.Success(L["SettingsSaved"]);
         }

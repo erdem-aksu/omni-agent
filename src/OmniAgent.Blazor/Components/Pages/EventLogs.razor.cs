@@ -23,6 +23,9 @@ public partial class EventLogs
     [Inject]
     private IEventLogAppService EventLogAppService { get; set; } = null!;
 
+    [Inject]
+    private GridRequestFactory GridRequestFactory { get; set; } = null!;
+
     private MudDataGrid<EventLogDto> Grid { get; set; } = null!;
 
     private EventLogDto? _expandedItem;
@@ -46,7 +49,7 @@ public partial class EventLogs
 
         try
         {
-            var input = MudGridTranslator.ToRequestDto(state, FieldMap, ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive, localToUtc: LocalToUtc);
+            var input = GridRequestFactory.Create(Grid, state, FieldMap);
 
             var result = await EventLogAppService.GetGridPagedListAsync(input);
 

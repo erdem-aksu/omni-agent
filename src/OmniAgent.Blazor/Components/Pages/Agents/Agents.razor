@@ -26,10 +26,10 @@
         </div>
     }
     <div class="w-full sm:w-44">
-        <MudDatePicker Date="@_dateFrom" DateChanged="@OnDateFromChanged" Placeholder="@L["StartDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+        <UtcDatePicker Date="@Filter.CreationTimeFrom" DateChanged="@OnDateFromChanged" Placeholder="@L["StartDate"]"/>
     </div>
     <div class="w-full sm:w-44">
-        <MudDatePicker Date="@_dateTo" DateChanged="@OnDateToChanged" Placeholder="@L["EndDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+        <UtcDatePicker Date="@Filter.CreationTimeTo" DateChanged="@OnDateToChanged" Placeholder="@L["EndDate"]" RangeEnd="true"/>
     </div>
     <ListSort Options="@GetSortOptions()" Value="@Sort.Property" Descending="@(Sort.SortOrder == GridPagedResultRequestDto.GridSortOrder.Descending)" SortChanged="@OnSortChanged"/>
     <div class="oa-chips">

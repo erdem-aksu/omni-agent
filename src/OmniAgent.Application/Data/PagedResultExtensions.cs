@@ -500,6 +500,23 @@ public static class PagedResultExtensions
             return value;
         }
 
+        if (underlyingType == typeof(DateTime))
+        {
+            if (!DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date))
+            {
+                throw new ArgumentException($"Invalid filter value '{value}' for '{property}'.");
+            }
+
+            return date.Kind switch
+            {
+                DateTimeKind.Utc => date,
+                DateTimeKind.Local => date.ToUniversalTime(),
+                _ => throw new ArgumentException(
+                    $"Filter value '{value}' for '{property}' has no UTC offset; send dates in the round-trip UTC format, e.g. '2026-12-18T21:00:00.0000000Z'."
+                )
+            };
+        }
+
         try
         {
             return ConvertFilterValue(value, underlyingType, CultureInfo.InvariantCulture);
@@ -529,11 +546,6 @@ public static class PagedResultExtensions
         if (underlyingType == typeof(Guid))
         {
             return Guid.Parse(value);
-        }
-
-        if (underlyingType == typeof(DateTime))
-        {
-            return DateTime.SpecifyKind(DateTime.Parse(value, culture), DateTimeKind.Utc);
         }
 
         if (underlyingType == typeof(DateTimeOffset))

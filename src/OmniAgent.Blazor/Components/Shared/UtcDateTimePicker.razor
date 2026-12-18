@@ -1,0 +1,28 @@
+@inherits OmniAgentComponentBase
+
+<div class="flex gap-2">
+    <MudDatePicker Date="@LocalDate?.Date" DateChanged="@OnDateChanged" Label="@Label" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+    <MudTimePicker Time="@LocalDate?.TimeOfDay" TimeChanged="@OnTimeChanged" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+</div>
+
+@code {
+
+    [Parameter]
+    public DateTime? Date { get; set; }
+
+    [Parameter]
+    public EventCallback<DateTime?> DateChanged { get; set; }
+
+    [Parameter]
+    public string? Label { get; set; }
+
+    private DateTime? LocalDate => Date.HasValue ? UserTimeZone.ToLocal(Date.Value) : null;
+
+    private Task OnDateChanged(DateTime? day) => SetDateAsync(day, LocalDate?.TimeOfDay);
+
+    private Task OnTimeChanged(TimeSpan? time) => SetDateAsync(LocalDate ?? UserTimeZone.ToLocal(DateTime.UtcNow), time);
+
+    private Task SetDateAsync(DateTime? day, TimeSpan? time) =>
+        DateChanged.InvokeAsync(day.HasValue ? UserTimeZone.ToUtc(day.Value.Date + (time ?? TimeSpan.Zero)) : null);
+
+}

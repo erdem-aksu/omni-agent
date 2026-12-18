@@ -18,6 +18,9 @@ public partial class RoleManagement
     [Inject]
     private IIdentityRoleAppService RoleAppService { get; set; } = null!;
 
+    [Inject]
+    private GridRequestFactory GridRequestFactory { get; set; } = null!;
+
     private const string PermissionProviderName = "R";
 
     private MudDataGrid<IdentityRoleDto> Grid { get; set; } = null!;
@@ -50,7 +53,7 @@ public partial class RoleManagement
 
         try
         {
-            var input = MudGridTranslator.ToRequestDto(state, ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive);
+            var input = GridRequestFactory.Create(Grid, state);
 
             var result = await RoleAppService.GetGridPagedListAsync(input);
 

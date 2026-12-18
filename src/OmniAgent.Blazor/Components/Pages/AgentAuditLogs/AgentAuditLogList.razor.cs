@@ -97,8 +97,8 @@ public partial class AgentAuditLogList
                     Top = state.PageSize,
                     AgentId = _agentFilter,
                     Text = _search,
-                    StartTime = LocalDateToUtc(_dateRange?.Start),
-                    EndTime = LocalDateToUtc(_dateRange?.End?.AddDays(1))
+                    StartTime = _dateRange?.Start,
+                    EndTime = _dateRange?.End
                 }
             );
 

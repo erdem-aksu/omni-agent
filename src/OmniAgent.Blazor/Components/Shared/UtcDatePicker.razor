@@ -1,0 +1,24 @@
+@inherits OmniAgentComponentBase
+
+<MudDatePicker Date="@UserTimeZone.ToLocalDate(Date, RangeEnd ? -1 : 0)" DateChanged="@OnDateChanged" Placeholder="@Placeholder" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+
+@code {
+
+    [Parameter]
+    public DateTime? Date { get; set; }
+
+    [Parameter]
+    public EventCallback<DateTime?> DateChanged { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Placeholder { get; set; } = null!;
+
+    /// <summary>
+    /// Binds the exclusive end of a range: the start of the day after the picked one.
+    /// </summary>
+    [Parameter]
+    public bool RangeEnd { get; set; }
+
+    private Task OnDateChanged(DateTime? value) => DateChanged.InvokeAsync(UserTimeZone.ToUtcDayStart(value, RangeEnd ? 1 : 0));
+
+}
