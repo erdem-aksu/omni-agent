@@ -167,7 +167,7 @@ public static class LocalAccessGuard
         if (string.IsNullOrWhiteSpace(approvalDirectory))
         {
             throw new ArgumentException(
-                "Access denied: approval is required but ApprovalDirectory is not configured."
+                "Access denied: approval is required, but this agent is not connected to a node and no ApprovalDirectory is configured, so nobody can approve it."
             );
         }
 

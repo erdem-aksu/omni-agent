@@ -254,13 +254,22 @@ public class LocalAgentLauncher : ISingletonDependency, IDisposable
 
     private string? GetNodeToken(Agent agent)
     {
-        if (string.IsNullOrEmpty(agent.Node?.Token))
+        if (agent.Node == null)
         {
             return null;
         }
 
         try
         {
+            if (string.IsNullOrEmpty(agent.Node.Token))
+            {
+                var token = NodeTokens.Generate();
+                agent.Node.Token = _stringEncryptionService.Encrypt(token);
+                agent.Node.TokenHash = NodeTokens.Hash(token);
+
+                return token;
+            }
+
             return _stringEncryptionService.Decrypt(agent.Node.Token);
         }
         catch (Exception ex)

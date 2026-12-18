@@ -425,26 +425,39 @@ public class AutomationStepExecutor : ITransientDependency
         var functionCallBuilder = new FunctionCallContentBuilder();
         var hasFunctionCalls = false;
         var streamed = false;
+        var thinkFilter = new ThinkTagStreamFilter();
+
+        async Task AppendAsync(string content)
+        {
+            if (content.Length == 0)
+            {
+                return;
+            }
+
+            textBuilder.Append(content);
+
+            if (!hasFunctionCalls)
+            {
+                // Rounds of one turn share a single chat message, so a later round starts on a new paragraph.
+                var text = continuesMessage && !streamed ? $"\n\n{content}" : content;
+
+                await webChatPlugin.SendStreamChunkAsync(sessionId, text);
+                streamed = true;
+            }
+        }
 
         await foreach (var chunk in chatService.GetStreamingChatMessageContentsAsync(chatHistory, promptSettings, context.Kernel, cancellationToken))
         {
             if (!string.IsNullOrEmpty(chunk.Content))
             {
-                textBuilder.Append(chunk.Content);
-
-                if (!hasFunctionCalls)
-                {
-                    // Rounds of one turn share a single chat message, so a later round starts on a new paragraph.
-                    var text = continuesMessage && !streamed ? $"\n\n{chunk.Content}" : chunk.Content;
-
-                    await webChatPlugin.SendStreamChunkAsync(sessionId, text);
-                    streamed = true;
-                }
+                await AppendAsync(thinkFilter.Push(chunk.Content));
             }
 
             functionCallBuilder.Append(chunk);
             hasFunctionCalls |= chunk.Items.OfType<StreamingFunctionCallUpdateContent>().Any();
         }
+
+        await AppendAsync(thinkFilter.Flush());
 
         var result = new ChatMessageContent(AuthorRole.Assistant, textBuilder.ToString());
 
