@@ -253,7 +253,6 @@ paket-files/
 *.sln.iml
 
 # Use yarn to restore.
-yarn.lock
 package-lock.json
 **/wwwroot/css/*
 **/wwwroot/js/*

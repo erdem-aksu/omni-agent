@@ -1,3 +1,4 @@
 **/wwwroot/libs/** linguist-vendored
 *.sh text eol=lf
 etc/docker/aspnet/apache/conf/** text eol=lf
+src/OmniAgent.Blazor/yarn.lock text eol=lf
