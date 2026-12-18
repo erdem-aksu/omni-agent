@@ -488,6 +488,10 @@ a:focus {
 
     .chat-message-content {
       display: inline;
+
+      > p:last-child {
+        display: inline;
+      }
     }
 
     .streaming-cursor {

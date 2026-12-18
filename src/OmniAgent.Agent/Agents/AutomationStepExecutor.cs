@@ -22,6 +22,8 @@ public class AutomationStepExecutor : ITransientDependency
         "You have reached the tool call limit for this turn. Do not call any more tools. "
         + "Answer the user now with what you have, and say what is left unfinished.";
 
+    private static readonly HashSet<string> ChatDeliveryFunctions = ["SendMessage", "SendStreamChunk", "SendStreamEnd"];
+
     private readonly AutomationStepPromptBuilder _promptBuilder;
     private readonly Dictionary<string, IAgentLanguageModelConfigurer> _languageConfigurers;
     private readonly Dictionary<string, IAgentLanguageModelConfigurer> _protocolConfigurers;
@@ -170,6 +172,11 @@ public class AutomationStepExecutor : ITransientDependency
         try
         {
             var promptSettings = context.Kernel.Data.GetValueOrDefaultAs<PromptExecutionSettings>("PromptExecutionSettings");
+
+            if (isStreamingTarget)
+            {
+                promptSettings = WithoutChatDeliveryTools(promptSettings, context.Kernel);
+            }
 
             var chatService = context.Kernel.GetRequiredService<IChatCompletionService>();
 
@@ -409,7 +416,8 @@ public class AutomationStepExecutor : ITransientDependency
         CancellationToken cancellationToken)
     {
         var textBuilder = new StringBuilder();
-        var functionCallUpdates = new Dictionary<int, StreamingFunctionCallAccumulator>();
+        var functionCallBuilder = new FunctionCallContentBuilder();
+        var hasFunctionCalls = false;
         var streamed = false;
 
         await foreach (var chunk in chatService.GetStreamingChatMessageContentsAsync(chatHistory, promptSettings, context.Kernel, cancellationToken))
@@ -418,7 +426,7 @@ public class AutomationStepExecutor : ITransientDependency
             {
                 textBuilder.Append(chunk.Content);
 
-                if (functionCallUpdates.Count == 0)
+                if (!hasFunctionCalls)
                 {
                     // Rounds of one turn share a single chat message, so a later round starts on a new paragraph.
                     var text = continuesMessage && !streamed ? $"\n\n{chunk.Content}" : chunk.Content;
@@ -428,54 +436,36 @@ public class AutomationStepExecutor : ITransientDependency
                 }
             }
 
-            foreach (var item in chunk.Items)
-            {
-                switch (item)
-                {
-                    case StreamingFunctionCallUpdateContent update:
-                    {
-                        var index = update.FunctionCallIndex;
-
-                        if (!functionCallUpdates.TryGetValue(index, out var accumulator))
-                        {
-                            accumulator = new StreamingFunctionCallAccumulator();
-                            functionCallUpdates[index] = accumulator;
-                        }
-
-                        if (!string.IsNullOrEmpty(update.CallId))
-                        {
-                            accumulator.CallId = update.CallId;
-                        }
-
-                        if (!string.IsNullOrEmpty(update.Name))
-                        {
-                            accumulator.Name = update.Name;
-                        }
-
-                        if (!string.IsNullOrEmpty(update.Arguments))
-                        {
-                            accumulator.Arguments.Append(update.Arguments);
-                        }
-
-                        break;
-                    }
-                }
-            }
+            functionCallBuilder.Append(chunk);
+            hasFunctionCalls |= chunk.Items.OfType<StreamingFunctionCallUpdateContent>().Any();
         }
 
         var result = new ChatMessageContent(AuthorRole.Assistant, textBuilder.ToString());
 
-        foreach (var accumulator in functionCallUpdates.Values)
+        foreach (var functionCall in functionCallBuilder.Build())
         {
-            result.Items.Add(new FunctionCallContent(
-                accumulator.CallId ?? Guid.NewGuid().ToString("N"),
-                accumulator.Name ?? string.Empty,
-                accumulator.Arguments.ToString()
-            ));
+            result.Items.Add(functionCall);
         }
 
-
         return (result, streamed);
+    }
+
+    private static PromptExecutionSettings? WithoutChatDeliveryTools(PromptExecutionSettings? settings, Kernel kernel)
+    {
+        if (settings?.FunctionChoiceBehavior is not AutoFunctionChoiceBehavior auto)
+        {
+            return settings;
+        }
+
+        var functions = kernel.Plugins
+            .SelectMany(plugin => plugin)
+            .Where(function => function.PluginName != "WebChat" || !ChatDeliveryFunctions.Contains(function.Name))
+            .ToList();
+
+        var clone = settings.Clone();
+        clone.FunctionChoiceBehavior = FunctionChoiceBehavior.Auto(functions, autoInvoke: false, options: auto.Options);
+
+        return clone;
     }
 
     private static PromptExecutionSettings? WithoutTools(PromptExecutionSettings? settings)
@@ -530,14 +520,5 @@ public class AutomationStepExecutor : ITransientDependency
         public void Dispose()
         {
         }
-    }
-
-    private sealed class StreamingFunctionCallAccumulator
-    {
-        public string? CallId { get; set; }
-
-        public string? Name { get; set; }
-
-        public StringBuilder Arguments { get; set; } = new();
     }
 }
