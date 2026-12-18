@@ -336,37 +336,44 @@ else
                 @foreach (var pendingAction in GetVisiblePendingActions())
                 {
                     <div class="@($"chat-pending-card {(pendingAction.Status == ChatPendingActionStatus.Pending ? (ChatPendingActionTypes.IsDangerous(pendingAction.ActionType) ? "chat-pending-card-dangerous" : "chat-pending-card-pending") : string.Empty)}")" style="margin: 0.5rem 0.75rem">
-                        <div class="flex flex-row items-center gap-2">
+                        <div class="flex flex-row items-center gap-2" style="@(pendingAction.Status == ChatPendingActionStatus.Pending ? null : "cursor: pointer")" @onclick="@(() => TogglePendingAction(pendingAction))">
                             <i class="material-icons" style="font-size: 18px">@(pendingAction.Status == ChatPendingActionStatus.Pending ? "pending_actions" : pendingAction.Status == ChatPendingActionStatus.Executed ? "check_circle" : pendingAction.Status == ChatPendingActionStatus.Failed ? "error" : "cancel")</i>
                             <span class="text-sm font-medium">@pendingAction.Title</span>
                             <span class="@($"oa-badge {(pendingAction.Status == ChatPendingActionStatus.Pending ? "oa-badge-warning" : pendingAction.Status == ChatPendingActionStatus.Executed ? "oa-badge-success" : pendingAction.Status == ChatPendingActionStatus.Failed ? "oa-badge-danger" : "oa-badge-light")}")">@pendingAction.Status</span>
                             <span class="ml-auto text-xs text-muted">@FormatDateTime(pendingAction.CreationTime, "HH:mm")</span>
-                        </div>
-                        <div class="text-xs text-muted">
-                            @L["ChatPendingActionRequestedBy", pendingAction.RequestedByAgentName ?? string.Empty] • @pendingAction.ActionType
-                            @if (pendingAction.Status == ChatPendingActionStatus.Pending)
+                            @if (pendingAction.Status != ChatPendingActionStatus.Pending)
                             {
-                                <span> • @GetPendingExpiryText(pendingAction)</span>
+                                <i class="material-icons text-muted" style="font-size: 18px">@(_expandedPendingActions.Contains(pendingAction.Id) ? "expand_less" : "expand_more")</i>
                             }
                         </div>
-                        @if (!string.IsNullOrWhiteSpace(FormatPendingParameters(pendingAction)))
+                        @if (pendingAction.Status == ChatPendingActionStatus.Pending || _expandedPendingActions.Contains(pendingAction.Id))
                         {
-                            <div class="text-xs text-muted" style="white-space: pre-wrap; word-break: break-all">@FormatPendingParameters(pendingAction)</div>
-                        }
-                        @if (pendingAction.Status == ChatPendingActionStatus.Executed && !string.IsNullOrWhiteSpace(pendingAction.ResultMessage))
-                        {
-                            <div class="text-xs">@pendingAction.ResultMessage</div>
-                        }
-                        @if (pendingAction.Status == ChatPendingActionStatus.Failed && !string.IsNullOrWhiteSpace(pendingAction.ErrorMessage))
-                        {
-                            <div class="text-xs" style="color: #ef4444">@pendingAction.ErrorMessage</div>
-                        }
-                        @if (pendingAction.Status == ChatPendingActionStatus.Pending)
-                        {
-                            <div class="flex flex-row items-center gap-2">
-                                <MudButton Variant="Variant.Filled" Color="@(ChatPendingActionTypes.IsDangerous(pendingAction.ActionType) ? Color.Error : Color.Primary)" Size="Size.Small" StartIcon="@Icons.Material.Filled.Check" Disabled="@_busyPendingActions.Contains(pendingAction.Id)" OnClick="@(() => ConfirmPendingActionAsync(pendingAction))">@L["ChatPendingActionConfirm"]</MudButton>
-                                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" StartIcon="@Icons.Material.Filled.Close" Disabled="@_busyPendingActions.Contains(pendingAction.Id)" OnClick="@(() => CancelPendingActionAsync(pendingAction))">@L["ChatPendingActionCancel"]</MudButton>
+                            <div class="text-xs text-muted">
+                                @L["ChatPendingActionRequestedBy", pendingAction.RequestedByAgentName ?? string.Empty] • @pendingAction.ActionType
+                                @if (pendingAction.Status == ChatPendingActionStatus.Pending)
+                                {
+                                    <span> • @GetPendingExpiryText(pendingAction)</span>
+                                }
                             </div>
+                            @if (!string.IsNullOrWhiteSpace(FormatPendingParameters(pendingAction)))
+                            {
+                                <div class="text-xs text-muted" style="white-space: pre-wrap; word-break: break-all">@FormatPendingParameters(pendingAction)</div>
+                            }
+                            @if (pendingAction.Status == ChatPendingActionStatus.Executed && !string.IsNullOrWhiteSpace(pendingAction.ResultMessage))
+                            {
+                                <div class="text-xs">@pendingAction.ResultMessage</div>
+                            }
+                            @if (pendingAction.Status == ChatPendingActionStatus.Failed && !string.IsNullOrWhiteSpace(pendingAction.ErrorMessage))
+                            {
+                                <div class="text-xs" style="color: #ef4444">@pendingAction.ErrorMessage</div>
+                            }
+                            @if (pendingAction.Status == ChatPendingActionStatus.Pending)
+                            {
+                                <div class="flex flex-row items-center gap-2">
+                                    <MudButton Variant="Variant.Filled" Color="@(ChatPendingActionTypes.IsDangerous(pendingAction.ActionType) ? Color.Error : Color.Primary)" Size="Size.Small" StartIcon="@Icons.Material.Filled.Check" Disabled="@_busyPendingActions.Contains(pendingAction.Id)" OnClick="@(() => ConfirmPendingActionAsync(pendingAction))">@L["ChatPendingActionConfirm"]</MudButton>
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" StartIcon="@Icons.Material.Filled.Close" Disabled="@_busyPendingActions.Contains(pendingAction.Id)" OnClick="@(() => CancelPendingActionAsync(pendingAction))">@L["ChatPendingActionCancel"]</MudButton>
+                                </div>
+                            }
                         }
                     </div>
                 }

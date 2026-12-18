@@ -112,6 +112,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
     private readonly Dictionary<Guid, AgentActivityDto> _agentActivities = [];
 
     private readonly HashSet<Guid> _busyPendingActions = [];
+    private readonly HashSet<Guid> _expandedPendingActions = [];
 
     private readonly HashSet<Guid> _decidingApprovals = [];
 
@@ -2329,6 +2330,19 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         }
 
         return visible;
+    }
+
+    private void TogglePendingAction(ChatPendingActionDto action)
+    {
+        if (action.Status == ChatPendingActionStatus.Pending)
+        {
+            return;
+        }
+
+        if (!_expandedPendingActions.Remove(action.Id))
+        {
+            _expandedPendingActions.Add(action.Id);
+        }
     }
 
     private string GetPendingExpiryText(ChatPendingActionDto action)
