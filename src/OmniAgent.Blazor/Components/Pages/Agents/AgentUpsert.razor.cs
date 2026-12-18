@@ -78,7 +78,6 @@ public partial class AgentUpsert
     private Dictionary<Guid, NameValueDto<Guid>> LoadedUsers { get; set; } = new();
 
     private AutomationsTab? AutomationsTab { get; set; }
-    private AgentMcpServersTab? McpServersTab { get; set; }
     private AgentKnowledgesTab? KnowledgeTab { get; set; }
     private AgentLogsTab? LogsTab { get; set; }
 
@@ -304,7 +303,7 @@ public partial class AgentUpsert
         _ => "oa-badge-light"
     };
 
-    private async Task FormSubmit()
+    private async Task SaveClick(MouseEventArgs _args)
     {
         if (!await _editContext.ValidateAsync())
         {
@@ -562,8 +561,6 @@ public partial class AgentUpsert
     private Task StartAgentClick(MouseEventArgs _args) => StartAgentAsync();
 
     private Task RefreshClick(MouseEventArgs _args) => RefreshData();
-
-    private Task SaveClick(MouseEventArgs _args) => FormSubmit();
 
     private async Task UpgradeAgentVersionAsync()
     {

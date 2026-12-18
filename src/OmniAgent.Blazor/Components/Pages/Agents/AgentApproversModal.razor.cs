@@ -26,6 +26,8 @@ public partial class AgentApproversModal
 
     private bool IsLoading { get; set; } = true;
 
+    private bool Saving { get; set; }
+
     private IEnumerable<string?> HelpTexts =>
         (Approvers.Count == 0 ? Channels.Take(1) : Channels.Where(x => Approvers.Exists(y => y.Channel == x.Name)))
         .Select(x => x.ApproversHelp)
@@ -52,6 +54,8 @@ public partial class AgentApproversModal
 
     private async Task SaveClick(MouseEventArgs _args)
     {
+        Saving = true;
+
         try
         {
             await ApprovalChannelAppService.UpdateApproversAsync(
@@ -69,6 +73,8 @@ public partial class AgentApproversModal
         {
             await HandleErrorAsync(ex);
         }
+
+        Saving = false;
     }
 
     private void CancelButtonClick(MouseEventArgs _args) => MudDialog.Cancel();

@@ -64,7 +64,7 @@ public partial class AgentKnowledgeUpsertModal
         }
     }
 
-    private async Task FormSubmit()
+    private async Task SaveClick(MouseEventArgs _args)
     {
         if (!await _editContext.ValidateAsync())
         {
@@ -118,8 +118,6 @@ public partial class AgentKnowledgeUpsertModal
             await HandleErrorAsync(e);
         }
     }
-
-    private Task SaveClick(MouseEventArgs _args) => FormSubmit();
 
     private void CancelButtonClick(MouseEventArgs args)
     {

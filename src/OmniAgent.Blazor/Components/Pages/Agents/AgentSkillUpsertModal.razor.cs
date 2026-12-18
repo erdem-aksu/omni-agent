@@ -106,7 +106,7 @@ public partial class AgentSkillUpsertModal
         return new MarkupString(ImageRegex().Replace(html, string.Empty));
     }
 
-    private async Task FormSubmit()
+    private async Task SaveClick(MouseEventArgs _args)
     {
         if (!await _editContext.ValidateAsync())
         {
@@ -128,8 +128,6 @@ public partial class AgentSkillUpsertModal
 
         Saving = false;
     }
-
-    private Task SaveClick(MouseEventArgs _args) => FormSubmit();
 
     private void CancelButtonClick(MouseEventArgs args)
     {

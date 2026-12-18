@@ -337,7 +337,7 @@
             @if (EditingEntity?.Id.HasValue == true)
             {
                 <MudTabPanel Text="@L["McpServers"]" Icon="@Icons.Material.Filled.Hub" PanelClass="pt-5">
-                    <AgentMcpServersTab @ref="McpServersTab" Agent="@EditingEntity"/>
+                    <AgentMcpServersTab Agent="@EditingEntity"/>
                 </MudTabPanel>
             }
 
