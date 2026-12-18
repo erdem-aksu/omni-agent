@@ -24,6 +24,7 @@ public class AutomationStepExecutor : ITransientDependency
 
     private readonly AutomationStepPromptBuilder _promptBuilder;
     private readonly Dictionary<string, IAgentLanguageModelConfigurer> _languageConfigurers;
+    private readonly Dictionary<string, IAgentLanguageModelConfigurer> _protocolConfigurers;
 
     public AutomationStepExecutor(
         AutomationStepPromptBuilder promptBuilder,
@@ -32,6 +33,10 @@ public class AutomationStepExecutor : ITransientDependency
         _promptBuilder = promptBuilder;
         _languageConfigurers = languageConfigurers
             .GroupBy(x => x.ProviderId.Trim().ToLowerInvariant())
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        _protocolConfigurers = languageConfigurers
+            .Where(x => x is IAgentModelProtocolConfigurer)
+            .GroupBy(x => ((IAgentModelProtocolConfigurer) x).ProtocolKind.Trim().ToLowerInvariant())
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
     }
 
@@ -384,9 +389,13 @@ public class AutomationStepExecutor : ITransientDependency
             return false;
         }
 
-        return _languageConfigurers.TryGetValue(context.Agent.ModelConfig.Type, out var languageConfigurer)
-               && languageConfigurer.SupportsStreaming
-               && context.Agent.ModelConfig.ProviderSupportsStreaming != false;
+        var modelConfig = context.Agent.ModelConfig;
+
+        var found = _languageConfigurers.TryGetValue(modelConfig.Type, out var languageConfigurer)
+                    || (modelConfig.ProviderProtocolKind != null
+                        && _protocolConfigurers.TryGetValue(modelConfig.ProviderProtocolKind, out languageConfigurer));
+
+        return found && languageConfigurer!.SupportsStreaming && modelConfig.ProviderSupportsStreaming != false;
     }
 
     private static async Task<(ChatMessageContent Result, bool Streamed)> GetStreamingChatResultAsync(
