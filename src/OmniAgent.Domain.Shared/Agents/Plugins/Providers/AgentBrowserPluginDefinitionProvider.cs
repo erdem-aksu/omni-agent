@@ -50,39 +50,6 @@ public class AgentBrowserPluginDefinitionProvider : AgentPluginDefinitionProvide
                         DefaultValue = "",
                         Description = LS("Plugin.Browser.ProfileDirectoryDescription")
                     }
-                ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Browser.BrowserNavigate"),
-                        Description = LS("Plugin.Browser.BrowserNavigateDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Browser.BrowserGetText"),
-                        Description = LS("Plugin.Browser.BrowserGetTextDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Browser.BrowserClick"),
-                        Description = LS("Plugin.Browser.BrowserClickDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Browser.BrowserFill"),
-                        Description = LS("Plugin.Browser.BrowserFillDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Browser.BrowserScreenshot"),
-                        Description = LS("Plugin.Browser.BrowserScreenshotDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Browser.BrowserClose"),
-                        Description = LS("Plugin.Browser.BrowserCloseDescription")
-                    }
                 ]
             }
         );

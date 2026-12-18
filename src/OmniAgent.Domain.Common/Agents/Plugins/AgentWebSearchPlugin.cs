@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -195,10 +196,9 @@ public class AgentWebSearchPlugin : BaseAgentPlugin, IAgentWebSearchPlugin
         if (textSearch != null)
         {
             functions.Add(
-                Kernel.CreateFunctionFromMethod(
+                CreateTool(
+                    [KernelFunction("SearchWeb")] [Description("Perform a search for content related to the specified query. The search will return the name, value and link for the related content.")]
                     (KernelArguments args) => SearchWebAsync(textSearch, args, count, parameters),
-                    "SearchWeb",
-                    "Perform a search for content related to the specified query. The search will return the name, value and link for the related content.",
                     parameters
                 )
             );

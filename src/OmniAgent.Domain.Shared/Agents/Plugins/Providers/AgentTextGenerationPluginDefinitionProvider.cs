@@ -12,15 +12,7 @@ public class AgentTextGenerationPluginDefinitionProvider : AgentPluginDefinition
                 Description = LS("Plugin.TextGenerationDescription"),
                 Icon = "text_fields",
                 DisplayOrder = 20,
-                PluginType = typeof(IAgentTextGenerationPlugin),
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.TextGeneration.GenerateText"),
-                        Description = LS("Plugin.TextGeneration.GenerateTextDescription")
-                    }
-                ]
+                PluginType = typeof(IAgentTextGenerationPlugin)
             }
         );
     }

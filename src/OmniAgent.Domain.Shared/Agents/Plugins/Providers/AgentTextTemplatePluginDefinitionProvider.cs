@@ -12,15 +12,7 @@ public class AgentTextTemplatePluginDefinitionProvider : AgentPluginDefinitionPr
                 Description = LS("Plugin.TextTemplateDescription"),
                 Icon = "data_object",
                 DisplayOrder = 37,
-                PluginType = typeof(IAgentTextTemplatePlugin),
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.TextTemplate.RenderTemplate"),
-                        Description = LS("Plugin.TextTemplate.RenderTemplateDescription")
-                    }
-                ]
+                PluginType = typeof(IAgentTextTemplatePlugin)
             }
         );
     }

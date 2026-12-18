@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
@@ -25,6 +26,9 @@ public class AgentProcessPlugin : BaseAgentPlugin, IAgentProcessPlugin
         }
     }
 
+    [KernelFunction("RunProcess")]
+    [Description("Runs an allowed command on this machine and returns its output and exit code. Output streams live into chat when running in a chat session.")]
+    [RequiresApprovalByDefault]
     public async Task<string> RunAsync(string command, string arguments, string? workingDirectory = null)
     {
         var executable = LocalAccessGuard.ResolveCommand(AllowedCommands, command);
@@ -34,8 +38,6 @@ public class AgentProcessPlugin : BaseAgentPlugin, IAgentProcessPlugin
         {
             resolvedWorkingDirectory = LocalAccessGuard.ResolvePath(AllowedRoots, workingDirectory);
         }
-
-        await EnsurePluginApprovedAsync($"Run command '{executable} {arguments}'");
 
         var argumentList = string.IsNullOrWhiteSpace(arguments)
             ? []
@@ -64,7 +66,8 @@ public class AgentProcessPlugin : BaseAgentPlugin, IAgentProcessPlugin
                 resolvedWorkingDirectory ?? "(default directory)",
                 ChatActivityReporter.StatusRunning,
                 null,
-                null);
+                null
+            );
         }
 
         var output = await LocalProcessRunner.RunAsync(
@@ -73,7 +76,8 @@ public class AgentProcessPlugin : BaseAgentPlugin, IAgentProcessPlugin
             resolvedWorkingDirectory,
             TimeSpan.FromSeconds(TimeoutSeconds),
             null,
-            outputReporter?.IsEnabled == true ? outputReporter.AppendLineAsync : null);
+            outputReporter?.IsEnabled == true ? outputReporter.AppendLineAsync : null
+        );
 
         stopwatch.Stop();
 
@@ -84,19 +88,10 @@ public class AgentProcessPlugin : BaseAgentPlugin, IAgentProcessPlugin
             await outputReporter.CompleteAsync(
                 success ? ChatActivityReporter.StatusSuccess : ChatActivityReporter.StatusError,
                 output.Length > 800 ? output[..800] : output,
-                stopwatch.ElapsedMilliseconds);
+                stopwatch.ElapsedMilliseconds
+            );
         }
 
         return output;
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(RunAsync, "RunProcess", "Runs an allowed command on this machine and returns its output and exit code. Output streams live into chat when running in a chat session.")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

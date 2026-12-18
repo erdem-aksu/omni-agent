@@ -54,16 +54,18 @@ public static class ChatActivityReporter
                 return;
             }
 
-            var payload = JsonSerializer.Serialize(new
-            {
-                toolCallId,
-                title,
-                detail = Truncate(detail, 2000),
-                status,
-                resultPreview = Truncate(resultPreview, 2000),
-                durationMs,
-                timestampUtc = DateTime.UtcNow
-            });
+            var payload = JsonSerializer.Serialize(
+                new
+                {
+                    toolCallId,
+                    title,
+                    detail = Truncate(detail, 2000),
+                    status,
+                    resultPreview = Truncate(resultPreview, 2000),
+                    durationMs,
+                    timestampUtc = DateTime.UtcNow
+                }
+            );
 
             await webChatPlugin.SendToolActivityAsync(sessionId, toolCallId, payload);
         }

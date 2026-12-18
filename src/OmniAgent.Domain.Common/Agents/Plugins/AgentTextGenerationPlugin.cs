@@ -126,6 +126,8 @@ public class AgentTextGenerationPlugin : BaseAgentPlugin, IAgentTextGenerationPl
         }
     };
 
+    [KernelFunction("GenerateText")]
+    [Description("Generates text based on the provided prompt")]
     public async Task<string> GenerateTextAsync(
         string prompt,
         [Description("Optional maximum number of tokens to generate.")]
@@ -181,15 +183,5 @@ public class AgentTextGenerationPlugin : BaseAgentPlugin, IAgentTextGenerationPl
         }
 
         return clonedSettings;
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(GenerateTextAsync, "GenerateText", "Generates text based on the provided prompt")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

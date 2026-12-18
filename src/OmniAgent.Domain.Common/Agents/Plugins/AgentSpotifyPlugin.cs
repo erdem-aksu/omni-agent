@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Distributed;
@@ -95,6 +95,8 @@ public class AgentSpotifyPlugin : BaseAgentPlugin, IAgentSpotifyPlugin
         }
     }
 
+    [KernelFunction("GetCurrentPlayingTrack")]
+    [Description("Gets the currently playing track information")]
     public async Task<string> GetCurrentPlayingTrackAsync()
     {
         var playback = await GetCurrentPlaybackStateAsync();
@@ -112,21 +114,29 @@ public class AgentSpotifyPlugin : BaseAgentPlugin, IAgentSpotifyPlugin
         return "Unknown track";
     }
 
+    [KernelFunction("PauseTrack")]
+    [Description("Pauses the currently playing track")]
     public async Task PauseTrackAsync()
     {
         await SpotifyClient.Player.PausePlayback();
     }
 
+    [KernelFunction("ResumeTrack")]
+    [Description("Resumes the currently paused track")]
     public async Task ResumeTrackAsync()
     {
         await SpotifyClient.Player.ResumePlayback();
     }
 
+    [KernelFunction("SkipToNextTrack")]
+    [Description("Skips to the next track")]
     public async Task SkipToNextTrackAsync()
     {
         await SpotifyClient.Player.SkipNext();
     }
 
+    [KernelFunction("SkipToPreviousTrack")]
+    [Description("Skips to the previous track")]
     public async Task SkipToPreviousTrackAsync()
     {
         await SpotifyClient.Player.SkipPrevious();
@@ -142,19 +152,5 @@ public class AgentSpotifyPlugin : BaseAgentPlugin, IAgentSpotifyPlugin
         {
             return null;
         }
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(GetCurrentPlayingTrackAsync, "GetCurrentPlayingTrack", "Gets the currently playing track information"),
-            Kernel.CreateFunctionFromMethod(PauseTrackAsync, "PauseTrack", "Pauses the currently playing track"),
-            Kernel.CreateFunctionFromMethod(ResumeTrackAsync, "ResumeTrack", "Resumes the currently paused track"),
-            Kernel.CreateFunctionFromMethod(SkipToNextTrackAsync, "SkipToNextTrack", "Skips to the next track"),
-            Kernel.CreateFunctionFromMethod(SkipToPreviousTrackAsync, "SkipToPreviousTrack", "Skips to the previous track")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

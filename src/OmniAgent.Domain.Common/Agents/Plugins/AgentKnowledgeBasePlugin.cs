@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Text;
 using System.Threading.Tasks;
+using CommunityToolkit.VectorData.Qdrant;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.SemanticKernel;
-using CommunityToolkit.VectorData.Qdrant;
 
 namespace OmniAgent.Agents.Plugins;
 
@@ -13,6 +14,8 @@ public class AgentKnowledgeBasePlugin : BaseAgentPlugin, IAgentKnowledgeBasePlug
     private QdrantDynamicCollection? _vectorStoreCollection;
     private bool _hasKnowledgeBase;
 
+    [KernelFunction("SearchKnowledgeBase")]
+    [Description("Search the knowledge base for relevant information based on a query")]
     public async Task<string?> SearchAsync(string query, int limit = 5)
     {
         if (!_hasKnowledgeBase || _vectorStoreCollection == null)
@@ -62,15 +65,5 @@ public class AgentKnowledgeBasePlugin : BaseAgentPlugin, IAgentKnowledgeBasePlug
 
         _vectorStoreCollection = Kernel.Services.GetService<QdrantDynamicCollection>();
         _hasKnowledgeBase = _vectorStoreCollection != null && await _vectorStoreCollection.CollectionExistsAsync();
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(SearchAsync, "SearchKnowledgeBase", "Search the knowledge base for relevant information based on a query")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

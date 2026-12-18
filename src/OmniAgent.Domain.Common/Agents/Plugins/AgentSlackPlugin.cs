@@ -35,6 +35,8 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
         }
     }
 
+    [KernelFunction("SendMessage")]
+    [Description("Sends a message to a Slack channel")]
     public async Task SendMessageAsync(
         string channel,
         string text,
@@ -56,6 +58,8 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
         );
     }
 
+    [KernelFunction("UploadFile")]
+    [Description("Uploads a file to a Slack channel")]
     public async Task UploadFileAsync(
         string fileName,
         byte[] fileData,
@@ -66,6 +70,8 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
         await SendMessageAsync(channel, $"[File Upload] {fileName}", threadTs);
     }
 
+    [KernelFunction("DeleteMessage")]
+    [Description("Deletes a message from a Slack channel")]
     public async Task DeleteMessageAsync(string timestamp, string channel)
     {
         if (_slackApiClient == null)
@@ -76,6 +82,8 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
         await _slackApiClient.Chat.Delete(timestamp, channel);
     }
 
+    [KernelFunction("GetChannelInfo")]
+    [Description("Gets information about a Slack channel")]
     public async Task<Dictionary<string, string>> GetChannelInfoAsync(string channelId)
     {
         if (_slackApiClient == null)
@@ -97,6 +105,8 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
         };
     }
 
+    [KernelFunction("GetUserInfo")]
+    [Description("Gets information about a Slack user")]
     public async Task<Dictionary<string, string>> GetUserInfoAsync(string userId)
     {
         if (_slackApiClient == null)
@@ -117,6 +127,8 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
         };
     }
 
+    [KernelFunction("GetChannelMessages")]
+    [Description("Gets recent messages from a Slack channel")]
     public async Task<List<Dictionary<string, string>>> GetChannelMessagesAsync(string channelId, int limit = 10)
     {
         if (_slackApiClient == null)
@@ -137,6 +149,8 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
             .ToList();
     }
 
+    [KernelFunction("InviteUserToChannel")]
+    [Description("Invites a user to a Slack channel")]
     public async Task InviteUserToChannelAsync(string channelId, string userId)
     {
         if (_slackApiClient == null)
@@ -147,6 +161,8 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
         await _slackApiClient.Conversations.Invite(channelId, [userId]);
     }
 
+    [KernelFunction("CreateChannel")]
+    [Description("Creates a new Slack channel")]
     public async Task<string> CreateChannelAsync(string channelName, bool isPrivate = false)
     {
         if (_slackApiClient == null)
@@ -158,6 +174,8 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
         return channel.Id;
     }
 
+    [KernelFunction("JoinChannel")]
+    [Description("Joins a Slack channel")]
     public async Task JoinChannelAsync(string channelId)
     {
         if (_slackApiClient == null)
@@ -168,6 +186,8 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
         await _slackApiClient.Conversations.Join(channelId);
     }
 
+    [KernelFunction("LeaveChannel")]
+    [Description("Leaves a Slack channel")]
     public async Task LeaveChannelAsync(string channelId)
     {
         if (_slackApiClient == null)
@@ -176,25 +196,6 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
         }
 
         await _slackApiClient.Conversations.Leave(channelId);
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(SendMessageAsync, "SendMessage", "Sends a message to a Slack channel"),
-            Kernel.CreateFunctionFromMethod(UploadFileAsync, "UploadFile", "Uploads a file to a Slack channel"),
-            Kernel.CreateFunctionFromMethod(DeleteMessageAsync, "DeleteMessage", "Deletes a message from a Slack channel"),
-            Kernel.CreateFunctionFromMethod(GetChannelInfoAsync, "GetChannelInfo", "Gets information about a Slack channel"),
-            Kernel.CreateFunctionFromMethod(GetUserInfoAsync, "GetUserInfo", "Gets information about a Slack user"),
-            Kernel.CreateFunctionFromMethod(GetChannelMessagesAsync, "GetChannelMessages", "Gets recent messages from a Slack channel"),
-            Kernel.CreateFunctionFromMethod(InviteUserToChannelAsync, "InviteUserToChannel", "Invites a user to a Slack channel"),
-            Kernel.CreateFunctionFromMethod(CreateChannelAsync, "CreateChannel", "Creates a new Slack channel"),
-            Kernel.CreateFunctionFromMethod(JoinChannelAsync, "JoinChannel", "Joins a Slack channel"),
-            Kernel.CreateFunctionFromMethod(LeaveChannelAsync, "LeaveChannel", "Leaves a Slack channel")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 
     public async Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)

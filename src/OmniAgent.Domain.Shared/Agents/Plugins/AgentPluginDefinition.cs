@@ -26,8 +26,6 @@ public class AgentPluginDefinition
 
     public List<AgentPluginFieldDefinition> FieldDefinitions { get; init; } = [];
 
-    public List<AgentPluginToolDefinition> ToolDefinitions { get; init; } = [];
-
     public List<AgentPluginUiActionDefinition> UiActionDefinitions { get; init; } = [];
 
     public List<AgentPluginEventDefinition> EventDefinitions { get; init; } = [];

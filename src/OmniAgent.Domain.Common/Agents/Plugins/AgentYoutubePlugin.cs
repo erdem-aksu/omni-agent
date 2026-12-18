@@ -152,6 +152,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("UploadVideo")]
+    [Description("Uploads a video to YouTube")]
     public async Task<string> UploadVideoAsync(
         byte[] videoData,
         string title,
@@ -204,6 +206,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("CommentOnVideo")]
+    [Description("Comments on a YouTube video")]
     public async Task CommentOnVideoAsync(string videoId, string commentText)
     {
         try
@@ -234,6 +238,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("LikeVideo")]
+    [Description("Likes a YouTube video")]
     public async Task LikeVideoAsync(string videoId)
     {
         try
@@ -249,6 +255,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("DislikeVideo")]
+    [Description("Dislikes a YouTube video")]
     public async Task DislikeVideoAsync(string videoId)
     {
         try
@@ -264,6 +272,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("SubscribeToChannel")]
+    [Description("Subscribes to a YouTube channel")]
     public async Task SubscribeToChannelAsync(string channelId)
     {
         try
@@ -291,6 +301,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("UnsubscribeFromChannel")]
+    [Description("Unsubscribes from a YouTube channel")]
     public async Task UnsubscribeFromChannelAsync(string channelId)
     {
         try
@@ -317,6 +329,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("SearchVideos")]
+    [Description("Searches for YouTube videos")]
     public async Task<string[]> SearchVideosAsync(string query, int maxResults = 10)
     {
         try
@@ -338,6 +352,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("GetVideoDetails")]
+    [Description("Gets details of a YouTube video")]
     public async Task<object> GetVideoDetailsAsync(string videoId)
     {
         try
@@ -362,6 +378,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("GetChannelDetails")]
+    [Description("Gets details of a YouTube channel")]
     public async Task<object> GetChannelDetailsAsync(string channelId)
     {
         try
@@ -386,6 +404,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("GetMyChannel")]
+    [Description("Gets the authenticated user's YouTube channel")]
     public async Task<object> GetMyChannelAsync()
     {
         try
@@ -410,6 +430,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("GetChannelVideos")]
+    [Description("Gets videos from a YouTube channel")]
     public async Task<object[]> GetChannelVideosAsync(string channelId, int maxResults = 10)
     {
         try
@@ -444,6 +466,8 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
         }
     }
 
+    [KernelFunction("GetVideoComments")]
+    [Description("Gets comments on a YouTube video")]
     public async Task<object[]> GetVideoCommentsAsync(string videoId, int maxResults = 10)
     {
         try
@@ -493,26 +517,5 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
                 ApplicationName = "OmniAgent"
             }
         );
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(UploadVideoAsync, "UploadVideo", "Uploads a video to YouTube"),
-            Kernel.CreateFunctionFromMethod(CommentOnVideoAsync, "CommentOnVideo", "Comments on a YouTube video"),
-            Kernel.CreateFunctionFromMethod(LikeVideoAsync, "LikeVideo", "Likes a YouTube video"),
-            Kernel.CreateFunctionFromMethod(DislikeVideoAsync, "DislikeVideo", "Dislikes a YouTube video"),
-            Kernel.CreateFunctionFromMethod(SubscribeToChannelAsync, "SubscribeToChannel", "Subscribes to a YouTube channel"),
-            Kernel.CreateFunctionFromMethod(UnsubscribeFromChannelAsync, "UnsubscribeFromChannel", "Unsubscribes from a YouTube channel"),
-            Kernel.CreateFunctionFromMethod(SearchVideosAsync, "SearchVideos", "Searches for YouTube videos"),
-            Kernel.CreateFunctionFromMethod(GetVideoDetailsAsync, "GetVideoDetails", "Gets details of a YouTube video"),
-            Kernel.CreateFunctionFromMethod(GetChannelDetailsAsync, "GetChannelDetails", "Gets details of a YouTube channel"),
-            Kernel.CreateFunctionFromMethod(GetMyChannelAsync, "GetMyChannel", "Gets the authenticated user's YouTube channel"),
-            Kernel.CreateFunctionFromMethod(GetChannelVideosAsync, "GetChannelVideos", "Gets videos from a YouTube channel"),
-            Kernel.CreateFunctionFromMethod(GetVideoCommentsAsync, "GetVideoComments", "Gets comments on a YouTube video")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

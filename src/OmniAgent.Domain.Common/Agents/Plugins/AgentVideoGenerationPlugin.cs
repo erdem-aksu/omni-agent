@@ -15,6 +15,8 @@ public class AgentVideoGenerationPlugin : BaseAgentPlugin, IAgentVideoGeneration
 {
     private IAgentFileProvider FileProvider => LazyServiceProvider.LazyGetRequiredService<IAgentFileProvider>();
 
+    [KernelFunction("GenerateVideo")]
+    [Description("Generates a video based on the provided prompt and returns the video URL. Optional parameters: width, height, imageUrl (for image-to-video), audioUrl (for background music).")]
     public async Task<string> GenerateVideoAsync(
         string prompt,
         [Description("Optional width of the video")]
@@ -78,15 +80,5 @@ public class AgentVideoGenerationPlugin : BaseAgentPlugin, IAgentVideoGeneration
         {
             throw new Exception($"Error generating video: {ex.Message}");
         }
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(GenerateVideoAsync, "GenerateVideo", "Generates a video based on the provided prompt and returns the video URL. Optional parameters: width, height, imageUrl (for image-to-video), audioUrl (for background music).")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

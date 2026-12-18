@@ -75,59 +75,6 @@ public class AgentTwitterPluginDefinitionProvider : AgentPluginDefinitionProvide
                         Description = LS("Plugin.Twitter.AccessTokenSecretDescription")
                     }
                 ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Twitter.PostTweet"),
-                        Description = LS("Plugin.Twitter.PostTweetDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Twitter.LikeTweet"),
-                        Description = LS("Plugin.Twitter.LikeTweetDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Twitter.Retweet"),
-                        Description = LS("Plugin.Twitter.RetweetDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Twitter.ReplyToTweet"),
-                        Description = LS("Plugin.Twitter.ReplyToTweetDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Twitter.QuoteTweet"),
-                        Description = LS("Plugin.Twitter.QuoteTweetDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Twitter.UploadMedia"),
-                        Description = LS("Plugin.Twitter.UploadMediaDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Twitter.FetchMentions"),
-                        Description = LS("Plugin.Twitter.FetchMentionsDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Twitter.FetchHomeTimeline"),
-                        Description = LS("Plugin.Twitter.FetchHomeTimelineDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Twitter.FetchUserPosts"),
-                        Description = LS("Plugin.Twitter.FetchUserPostsDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Twitter.SearchTweets"),
-                        Description = LS("Plugin.Twitter.SearchTweetsDescription")
-                    }
-                ],
                 UiActionDefinitions =
                 [
                     new AgentPluginUiActionDefinition

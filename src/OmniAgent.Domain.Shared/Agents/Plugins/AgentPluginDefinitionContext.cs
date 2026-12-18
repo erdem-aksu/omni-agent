@@ -8,6 +8,7 @@ public class AgentPluginDefinitionContext : IAgentPluginDefinitionContext
 
     public void Add(AgentPluginDefinition definition)
     {
+        definition.FieldDefinitions.Add(AgentPluginToolApproval.CreateFieldDefinition());
         _definitions[definition.Name] = definition;
     }
 

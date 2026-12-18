@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -51,12 +52,16 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
             return false;
         }
 
-        return allowedDomains.Any(domain =>
-            !string.IsNullOrWhiteSpace(domain) &&
-            (string.Equals(uri.Host, domain.Trim(), StringComparison.OrdinalIgnoreCase) ||
-             uri.Host.EndsWith("." + domain.Trim(), StringComparison.OrdinalIgnoreCase)));
+        return allowedDomains.Any(
+            domain =>
+                !string.IsNullOrWhiteSpace(domain) &&
+                (string.Equals(uri.Host, domain.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                 uri.Host.EndsWith("." + domain.Trim(), StringComparison.OrdinalIgnoreCase))
+        );
     }
 
+    [KernelFunction("BrowserNavigate")]
+    [Description("Opens a URL in the browser (headless or visible, per configuration) and returns the final URL and page title")]
     public async Task<string> NavigateAsync(string url)
     {
         await _gate.WaitAsync();
@@ -85,6 +90,8 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
         }
     }
 
+    [KernelFunction("BrowserGetText")]
+    [Description("Returns the visible text of the current page")]
     public async Task<string> GetTextAsync()
     {
         await _gate.WaitAsync();
@@ -100,6 +107,8 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
         }
     }
 
+    [KernelFunction("BrowserClick")]
+    [Description("Clicks the element matching a CSS selector on the current page")]
     public async Task<string> ClickAsync(string selector)
     {
         await _gate.WaitAsync();
@@ -121,6 +130,8 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
         }
     }
 
+    [KernelFunction("BrowserFill")]
+    [Description("Fills an input matching a CSS selector with text")]
     public async Task<string> FillAsync(string selector, string text)
     {
         await _gate.WaitAsync();
@@ -141,6 +152,8 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
         }
     }
 
+    [KernelFunction("BrowserScreenshot")]
+    [Description("Saves a PNG screenshot of the current page and returns its file path")]
     public async Task<string> ScreenshotAsync(string fileName)
     {
         await _gate.WaitAsync();
@@ -169,6 +182,8 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
         }
     }
 
+    [KernelFunction("BrowserClose")]
+    [Description("Closes the browser")]
     public async Task<string> CloseAsync()
     {
         await _gate.WaitAsync();
@@ -247,20 +262,5 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
         _playwright?.Dispose();
         _playwright = null;
         _page = null;
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(NavigateAsync, "BrowserNavigate", "Opens a URL in the browser (headless or visible, per configuration) and returns the final URL and page title"),
-            Kernel.CreateFunctionFromMethod(GetTextAsync, "BrowserGetText", "Returns the visible text of the current page"),
-            Kernel.CreateFunctionFromMethod(ClickAsync, "BrowserClick", "Clicks the element matching a CSS selector on the current page"),
-            Kernel.CreateFunctionFromMethod(FillAsync, "BrowserFill", "Fills an input matching a CSS selector with text"),
-            Kernel.CreateFunctionFromMethod(ScreenshotAsync, "BrowserScreenshot", "Saves a PNG screenshot of the current page and returns its file path"),
-            Kernel.CreateFunctionFromMethod(CloseAsync, "BrowserClose", "Closes the browser")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

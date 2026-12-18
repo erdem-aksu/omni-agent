@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
@@ -21,6 +21,8 @@ public class AgentLogPlugin : BaseAgentPlugin, IAgentLogPlugin
     private int WindowCount;
     private readonly SemaphoreSlim RateLimitSemaphore = new(1, 1);
 
+    [KernelFunction("LogMessage")]
+    [Description("Logs a custom message for the agent.")]
     public async Task LogMessageAsync(string message)
     {
         if (string.IsNullOrWhiteSpace(message))
@@ -66,15 +68,5 @@ public class AgentLogPlugin : BaseAgentPlugin, IAgentLogPlugin
         };
 
         await AgentLogAppService.CreateAgentLogForClientAsync(log);
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(LogMessageAsync, "LogMessage", "Logs a custom message for the agent.")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
@@ -19,25 +19,18 @@ public class DefaultAgentMicrosoftTeamsPlugin : BaseAgentPlugin, IAgentMicrosoft
         await base.InitializeAsync(context);
     }
 
+    [KernelFunction("SendMessage")]
+    [Description("Sends a message to a Microsoft Teams channel")]
     public Task SendMessageAsync(string channelId, string text)
     {
         throw new NotImplementedException();
     }
 
+    [KernelFunction("SendImage")]
+    [Description("Sends an image to a Microsoft Teams channel")]
     public Task SendImageAsync(string channelId, byte[] imageData, string fileName)
     {
         throw new NotImplementedException();
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(SendMessageAsync, "SendMessage", "Sends a message to a Microsoft Teams channel"),
-            Kernel.CreateFunctionFromMethod(SendImageAsync, "SendImage", "Sends an image to a Microsoft Teams channel")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 
     public async Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)

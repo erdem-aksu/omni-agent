@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +15,8 @@ public class AgentAudioGenerationPlugin : BaseAgentPlugin, IAgentAudioGeneration
 {
     private IAgentFileProvider FileProvider => LazyServiceProvider.LazyGetRequiredService<IAgentFileProvider>();
 
+    [KernelFunction("GenerateAudio")]
+    [Description("Generates an audio based on the provided prompt and returns the audio URL. Optional parameters: lyrics (for songs), makeInstrumental (true/false).")]
     public async Task<string> GenerateAudioAsync(
         string prompt,
         string? lyrics = null,
@@ -90,15 +92,5 @@ public class AgentAudioGenerationPlugin : BaseAgentPlugin, IAgentAudioGeneration
         }
 
         return "mp3";
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(GenerateAudioAsync, "GenerateAudio", "Generates an audio based on the provided prompt and returns the audio URL. Optional parameters: lyrics (for songs), makeInstrumental (true/false).")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

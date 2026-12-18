@@ -12,15 +12,7 @@ public class AgentImageGenerationPluginDefinitionProvider : AgentPluginDefinitio
                 Description = LS("Plugin.ImageGenerationDescription"),
                 Icon = "image",
                 DisplayOrder = 21,
-                PluginType = typeof(IAgentImageGenerationPlugin),
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.ImageGeneration.GenerateImage"),
-                        Description = LS("Plugin.ImageGeneration.GenerateImageDescription")
-                    }
-                ]
+                PluginType = typeof(IAgentImageGenerationPlugin)
             }
         );
     }

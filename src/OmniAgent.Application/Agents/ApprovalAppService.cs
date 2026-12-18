@@ -293,9 +293,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
                     x.AgentName,
                     x.AgentUserId,
                     x.PluginName,
-                    ApprovalDirectory = LocalAccessGuard.IsApprovalRequired(x.Configuration)
-                        ? x.Configuration.GetValueOrDefaultAs<string>("ApprovalDirectory")?.Trim()
-                        : null
+                    ApprovalDirectory = x.Configuration.GetValueOrDefaultAs<string>("ApprovalDirectory")?.Trim()
                 }
             )
             .Where(x => !string.IsNullOrWhiteSpace(x.ApprovalDirectory))

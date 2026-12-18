@@ -38,6 +38,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
 
     private readonly SemaphoreSlim _messageSemaphore = new(10);
 
+    [KernelFunction("SendMessage")]
+    [Description("Sends a message to a chat, optionally replying to a specific message. Supports text parsing modes: 'none' (plain, default), 'markdown', 'html', 'markdownv2' for valid Telegram MarkdownV2 syntax.")]
     public async Task SendMessageAsync(
         long chatId,
         string text,
@@ -69,6 +71,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         );
     }
 
+    [KernelFunction("SendMedia")]
+    [Description("Sends media (photo, video, animation, document, audio) to a chat with optional caption. Media source type can be 'url', 'fileid', or 'base64'. Optional filename parameter helps Telegram identify media type for base64 sources. Supports caption parsing modes: 'none' (plain, default), 'markdown', 'html', 'markdownv2' for valid Telegram MarkdownV2 syntax.")]
     public async Task SendMediaAsync(
         long chatId,
         [Description("The source of the media, such as a URL, file ID, or base64-encoded string.")]
@@ -180,6 +184,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         }
     }
 
+    [KernelFunction("SendMediaStream")]
+    [Description("Sends media (photo, video, animation, document, audio) to a chat with optional caption using byte array data. Optional filename parameter helps Telegram identify media type. Supports caption parsing modes: 'none' (plain, default), 'markdown', 'html', 'markdownv2' for valid Telegram MarkdownV2 syntax.")]
     public async Task SendMediaStreamAsync(
         long chatId,
         [Description("The media data as a byte array.")]
@@ -267,6 +273,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         }
     }
 
+    [KernelFunction("SendChatAction")]
+    [Description("Shows activity indicators in Telegram chat. Supported actions: 'typing', 'upload_photo', 'upload_video', 'upload_document'")]
     public async Task SendChatActionAsync(
         long chatId,
         [Description("The chat action: 'typing', 'upload_photo', 'upload_video', or 'upload_document'")]
@@ -289,6 +297,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         await _telegramClient.SendChatAction(chatId, chatAction);
     }
 
+    [KernelFunction("BanUser")]
+    [Description("Bans a user from the chat")]
     public async Task<string> BanUserAsync(
         long chatId,
         long userId,
@@ -306,6 +316,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         return $"{displayName} has been banned from the chat\nReason: {reason}";
     }
 
+    [KernelFunction("KickUser")]
+    [Description("Kicks a user from the chat")]
     public async Task<string> KickUserAsync(
         long chatId,
         long userId,
@@ -325,6 +337,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         return $"{displayName} has been kicked from the chat\nReason: {reason}";
     }
 
+    [KernelFunction("MuteUser")]
+    [Description("Mutes a user for a specified duration")]
     public async Task<string> MuteUserAsync(
         long chatId,
         long userId,
@@ -369,6 +383,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         return $"{displayName} has been muted for {minutes} minutes\nReason: {reason}";
     }
 
+    [KernelFunction("DeleteMessage")]
+    [Description("Deletes a message")]
     public async Task<string> DeleteMessageAsync(
         long chatId,
         long messageId,
@@ -387,6 +403,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         return $"Message from {displayName} has been deleted\nReason: {reason}";
     }
 
+    [KernelFunction("WarnUser")]
+    [Description("Warns a user with a formatted message. Supports text parsing modes: 'none' (plain, default), 'markdown', 'html', 'markdownv2' for valid Telegram MarkdownV2 syntax.")]
     public async Task<string> WarnUserAsync(
         long chatId,
         long userId,
@@ -435,6 +453,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         return $"{displayName} has been warned\nReason: {reason}";
     }
 
+    [KernelFunction("GetChatInfo")]
+    [Description("Gets information about a chat")]
     public async Task<Dictionary<string, string>> GetChatInfoAsync(long chatId)
     {
         if (_telegramClient == null)
@@ -455,6 +475,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         };
     }
 
+    [KernelFunction("GetUserInfo")]
+    [Description("Gets information about a user")]
     public async Task<Dictionary<string, string>> GetUserInfoAsync(long userId)
     {
         if (_telegramClient == null)
@@ -474,6 +496,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         };
     }
 
+    [KernelFunction("GetChatMembers")]
+    [Description("Gets administrators of a chat")]
     public async Task<List<Dictionary<string, string>>> GetChatMembersAsync(long chatId)
     {
         if (_telegramClient == null)
@@ -495,6 +519,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
             .ToList();
     }
 
+    [KernelFunction("PinMessage")]
+    [Description("Pins a message in a chat")]
     public async Task PinMessageAsync(long chatId, long messageId)
     {
         if (_telegramClient == null)
@@ -505,6 +531,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         await _telegramClient.PinChatMessage(chatId, (int) messageId);
     }
 
+    [KernelFunction("UnpinMessage")]
+    [Description("Unpins a message in a chat")]
     public async Task UnpinMessageAsync(long chatId, long messageId)
     {
         if (_telegramClient == null)
@@ -515,6 +543,8 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         await _telegramClient.UnpinChatMessage(chatId, (int) messageId);
     }
 
+    [KernelFunction("LeaveChat")]
+    [Description("Leaves a chat")]
     public async Task LeaveChatAsync(long chatId)
     {
         if (_telegramClient == null)
@@ -523,30 +553,6 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
         }
 
         await _telegramClient.LeaveChat(chatId);
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(SendMessageAsync, "SendMessage", "Sends a message to a chat, optionally replying to a specific message. Supports text parsing modes: 'none' (plain, default), 'markdown', 'html', 'markdownv2' for valid Telegram MarkdownV2 syntax."),
-            Kernel.CreateFunctionFromMethod(SendMediaAsync, "SendMedia", "Sends media (photo, video, animation, document, audio) to a chat with optional caption. Media source type can be 'url', 'fileid', or 'base64'. Optional filename parameter helps Telegram identify media type for base64 sources. Supports caption parsing modes: 'none' (plain, default), 'markdown', 'html', 'markdownv2' for valid Telegram MarkdownV2 syntax."),
-            Kernel.CreateFunctionFromMethod(SendMediaStreamAsync, "SendMediaStream", "Sends media (photo, video, animation, document, audio) to a chat with optional caption using byte array data. Optional filename parameter helps Telegram identify media type. Supports caption parsing modes: 'none' (plain, default), 'markdown', 'html', 'markdownv2' for valid Telegram MarkdownV2 syntax."),
-            Kernel.CreateFunctionFromMethod(SendChatActionAsync, "SendChatAction", "Shows activity indicators in Telegram chat. Supported actions: 'typing', 'upload_photo', 'upload_video', 'upload_document'"),
-            Kernel.CreateFunctionFromMethod(BanUserAsync, "BanUser", "Bans a user from the chat"),
-            Kernel.CreateFunctionFromMethod(KickUserAsync, "KickUser", "Kicks a user from the chat"),
-            Kernel.CreateFunctionFromMethod(MuteUserAsync, "MuteUser", "Mutes a user for a specified duration"),
-            Kernel.CreateFunctionFromMethod(DeleteMessageAsync, "DeleteMessage", "Deletes a message"),
-            Kernel.CreateFunctionFromMethod(WarnUserAsync, "WarnUser", "Warns a user with a formatted message. Supports text parsing modes: 'none' (plain, default), 'markdown', 'html', 'markdownv2' for valid Telegram MarkdownV2 syntax."),
-            Kernel.CreateFunctionFromMethod(GetChatInfoAsync, "GetChatInfo", "Gets information about a chat"),
-            Kernel.CreateFunctionFromMethod(GetUserInfoAsync, "GetUserInfo", "Gets information about a user"),
-            Kernel.CreateFunctionFromMethod(GetChatMembersAsync, "GetChatMembers", "Gets administrators of a chat"),
-            Kernel.CreateFunctionFromMethod(PinMessageAsync, "PinMessage", "Pins a message in a chat"),
-            Kernel.CreateFunctionFromMethod(UnpinMessageAsync, "UnpinMessage", "Unpins a message in a chat"),
-            Kernel.CreateFunctionFromMethod(LeaveChatAsync, "LeaveChat", "Leaves a chat")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 
     public async Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)

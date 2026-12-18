@@ -35,59 +35,6 @@ public class AgentSlackPluginDefinitionProvider : AgentPluginDefinitionProviderB
                         Description = LS("Plugin.Slack.BotTokenDescription")
                     }
                 ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Slack.SendMessage"),
-                        Description = LS("Plugin.Slack.SendMessageDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Slack.UploadFile"),
-                        Description = LS("Plugin.Slack.UploadFileDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Slack.DeleteMessage"),
-                        Description = LS("Plugin.Slack.DeleteMessageDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Slack.GetChannelInfo"),
-                        Description = LS("Plugin.Slack.GetChannelInfoDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Slack.GetUserInfo"),
-                        Description = LS("Plugin.Slack.GetUserInfoDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Slack.GetChannelMessages"),
-                        Description = LS("Plugin.Slack.GetChannelMessagesDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Slack.InviteUserToChannel"),
-                        Description = LS("Plugin.Slack.InviteUserToChannelDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Slack.CreateChannel"),
-                        Description = LS("Plugin.Slack.CreateChannelDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Slack.JoinChannel"),
-                        Description = LS("Plugin.Slack.JoinChannelDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Slack.LeaveChannel"),
-                        Description = LS("Plugin.Slack.LeaveChannelDescription")
-                    }
-                ],
                 EventDefinitions =
                 [
                     new AgentPluginEventDefinition

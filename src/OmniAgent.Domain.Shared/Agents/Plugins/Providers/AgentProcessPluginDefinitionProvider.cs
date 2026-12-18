@@ -45,14 +45,6 @@ public class AgentProcessPluginDefinitionProvider : AgentPluginDefinitionProvide
                     },
                     new AgentPluginFieldDefinition
                     {
-                        Name = "RequireApproval",
-                        DisplayName = LS("Plugin.Approval.RequireApproval"),
-                        ValueType = typeof(bool),
-                        DefaultValue = true,
-                        Description = LS("Plugin.Approval.RequireApprovalDescription")
-                    },
-                    new AgentPluginFieldDefinition
-                    {
                         Name = "ApprovalDirectory",
                         DisplayName = LS("Plugin.Approval.ApprovalDirectory"),
                         ValueType = typeof(string),
@@ -66,14 +58,6 @@ public class AgentProcessPluginDefinitionProvider : AgentPluginDefinitionProvide
                         ValueType = typeof(int),
                         DefaultValue = 300,
                         Description = LS("Plugin.Approval.ApprovalTimeoutSecondsDescription")
-                    }
-                ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Process.RunProcess"),
-                        Description = LS("Plugin.Process.RunProcessDescription")
                     }
                 ]
             }

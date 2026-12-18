@@ -21,6 +21,9 @@ public partial class AgentPluginCard
     [Inject]
     private IAgentPluginAppService AgentPluginAppService { get; set; } = null!;
 
+    [Inject]
+    private AgentPluginToolCatalog ToolCatalog { get; set; } = null!;
+
     [Parameter, EditorRequired]
     public AgentPluginDefinition PluginDefinition { get; set; }
 
@@ -45,6 +48,8 @@ public partial class AgentPluginCard
     private bool _showConfig;
 
     private bool _showTools;
+
+    private List<AgentPluginToolInfo> _tools = [];
 
     private AgentPluginConfigurationDictionary? _editingConfiguration;
 
@@ -106,7 +111,7 @@ public partial class AgentPluginCard
 
         if (!IsExpanded)
         {
-            ExpandConfigure();
+            await ExpandConfigureAsync();
             _showConfig = true;
             _showTools = true;
             _scrolledIntoView = false;
@@ -128,11 +133,12 @@ public partial class AgentPluginCard
         }
     }
 
-    private void ExpandConfigure()
+    private async Task ExpandConfigureAsync()
     {
         _editingConfiguration = ObjectMapper.Map<AgentPluginConfigurationDictionary, AgentPluginConfigurationDictionary>(PluginData.Configuration);
         Validator = new AgentPluginConfigurationValidator(LazyServiceProvider, PluginDefinition, PluginData.IsEnabled, PluginData.Id == null);
         _editContext = new EditContext(_editingConfiguration);
+        _tools = await ToolCatalog.GetToolsAsync(PluginDefinition.Name, _editingConfiguration);
     }
 
     private async Task CollapseConfigure()
@@ -156,6 +162,39 @@ public partial class AgentPluginCard
         await CollapseConfigure();
         await InvokeAsync(StateHasChanged);
     }
+
+    private bool IsToolApprovalRequired(AgentPluginToolInfo tool) =>
+        AgentPluginToolApproval.IsRequired(_editingConfiguration!, tool.Name, tool.RequiresApprovalByDefault);
+
+    private void SetToolsApproval(IEnumerable<AgentPluginToolInfo> tools, bool required)
+    {
+        var approvals = new Dictionary<string, bool>(
+            _editingConfiguration!.GetValueOrDefaultAs<Dictionary<string, bool>>(AgentPluginToolApproval.ConfigurationKey) ?? []
+        );
+
+        foreach (var tool in tools)
+        {
+            if (required == tool.RequiresApprovalByDefault)
+            {
+                approvals.Remove(tool.Name);
+            }
+            else
+            {
+                approvals[tool.Name] = required;
+            }
+        }
+
+        _editingConfiguration.SetValue(AgentPluginToolApproval.ConfigurationKey, approvals);
+    }
+
+    private string GetToolDisplayName(AgentPluginToolInfo tool) =>
+        Localize($"Plugin.{PluginDefinition.Name}.{tool.Name}") ?? tool.Name;
+
+    private string GetToolDescription(AgentPluginToolInfo tool) =>
+        Localize($"Plugin.{PluginDefinition.Name}.{tool.Name}Description") ?? tool.Description;
+
+    private string? Localize(string key) =>
+        L[key] is { ResourceNotFound: false } value ? value.Value : null;
 
     private TimeSpan? GetTimeConfigValue(AgentPluginFieldDefinition field) =>
         _editingConfiguration!.GetValueOrDefaultAs<DateTime?>(field.Name)?.TimeOfDay;

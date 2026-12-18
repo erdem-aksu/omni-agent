@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -92,6 +91,8 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         }
     }
 
+    [KernelFunction("PostTweet")]
+    [Description("Posts a tweet to Twitter")]
     public async Task<string> PostTweetAsync(
         string text,
         [Description("Optional media ID to attach to the tweet.")]
@@ -126,6 +127,8 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         }
     }
 
+    [KernelFunction("LikeTweet")]
+    [Description("Likes a tweet")]
     public async Task LikeTweetAsync(string userId, string tweetId)
     {
         try
@@ -141,6 +144,8 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         }
     }
 
+    [KernelFunction("Retweet")]
+    [Description("Retweets a tweet")]
     public async Task RetweetAsync(string userId, string tweetId)
     {
         try
@@ -156,6 +161,8 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         }
     }
 
+    [KernelFunction("ReplyToTweet")]
+    [Description("Replies to a tweet")]
     public async Task<string> ReplyToTweetAsync(
         string text,
         [Description("The ID of the tweet to reply to.")]
@@ -186,6 +193,8 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         }
     }
 
+    [KernelFunction("QuoteTweet")]
+    [Description("Quotes a tweet")]
     public async Task<string> QuoteTweetAsync(
         string text,
         [Description("The ID of the tweet to quote.")]
@@ -213,6 +222,8 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         }
     }
 
+    [KernelFunction("UploadMedia")]
+    [Description("Uploads media to Twitter")]
     public async Task<string> UploadMediaAsync(
         byte[] mediaData,
         [Description("The type of media, e.g., 'image/jpeg', 'video/mp4'.")]
@@ -231,6 +242,8 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         }
     }
 
+    [KernelFunction("FetchMentions")]
+    [Description("Fetches recent mentions for the authenticated user")]
     public async Task<string[]> FetchMentionsAsync(int count = 20)
     {
         try
@@ -249,6 +262,8 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         }
     }
 
+    [KernelFunction("FetchHomeTimeline")]
+    [Description("Fetches recent tweets from the user's home timeline")]
     public async Task<string[]> FetchHomeTimelineAsync(int count = 20)
     {
         try
@@ -267,6 +282,8 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         }
     }
 
+    [KernelFunction("FetchUserPosts")]
+    [Description("Fetches recent posts from a specific user")]
     public async Task<string[]> FetchUserPostsAsync(string userId, int count = 10)
     {
         try
@@ -283,6 +300,8 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         }
     }
 
+    [KernelFunction("SearchTweets")]
+    [Description("Searches for tweets matching a query")]
     public async Task<string[]> SearchTweetsAsync(string query, int count = 10)
     {
         try
@@ -297,25 +316,6 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
         {
             throw new Exception($"Failed to search tweets: {ex.Message}", ex);
         }
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(PostTweetAsync, "PostTweet", "Posts a tweet to Twitter"),
-            Kernel.CreateFunctionFromMethod(LikeTweetAsync, "LikeTweet", "Likes a tweet"),
-            Kernel.CreateFunctionFromMethod(RetweetAsync, "Retweet", "Retweets a tweet"),
-            Kernel.CreateFunctionFromMethod(ReplyToTweetAsync, "ReplyToTweet", "Replies to a tweet"),
-            Kernel.CreateFunctionFromMethod(QuoteTweetAsync, "QuoteTweet", "Quotes a tweet"),
-            Kernel.CreateFunctionFromMethod(UploadMediaAsync, "UploadMedia", "Uploads media to Twitter"),
-            Kernel.CreateFunctionFromMethod(FetchMentionsAsync, "FetchMentions", "Fetches recent mentions for the authenticated user"),
-            Kernel.CreateFunctionFromMethod(FetchHomeTimelineAsync, "FetchHomeTimeline", "Fetches recent tweets from the user's home timeline"),
-            Kernel.CreateFunctionFromMethod(FetchUserPostsAsync, "FetchUserPosts", "Fetches recent posts from a specific user"),
-            Kernel.CreateFunctionFromMethod(SearchTweetsAsync, "SearchTweets", "Searches for tweets matching a query")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 
     private async Task<User> GetCachedUserAsync()

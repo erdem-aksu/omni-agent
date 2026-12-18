@@ -57,14 +57,6 @@ public class AgentWebExtractPluginDefinitionProvider : AgentPluginDefinitionProv
                     }.SetValidation<int>(
                         (_, rule, _) => rule.InclusiveBetween(1000, 50000)
                     )
-                ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.WebExtract.ExtractContent"),
-                        Description = LS("Plugin.WebExtract.ExtractContentDescription")
-                    }
                 ]
             }
         );

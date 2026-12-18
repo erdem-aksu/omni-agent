@@ -37,14 +37,6 @@ public class AgentFileSystemPluginDefinitionProvider : AgentPluginDefinitionProv
                     },
                     new AgentPluginFieldDefinition
                     {
-                        Name = "RequireApproval",
-                        DisplayName = LS("Plugin.Approval.RequireApproval"),
-                        ValueType = typeof(bool),
-                        DefaultValue = true,
-                        Description = LS("Plugin.Approval.RequireApprovalDescription")
-                    },
-                    new AgentPluginFieldDefinition
-                    {
                         Name = "ApprovalDirectory",
                         DisplayName = LS("Plugin.Approval.ApprovalDirectory"),
                         ValueType = typeof(string),
@@ -58,39 +50,6 @@ public class AgentFileSystemPluginDefinitionProvider : AgentPluginDefinitionProv
                         ValueType = typeof(int),
                         DefaultValue = 300,
                         Description = LS("Plugin.Approval.ApprovalTimeoutSecondsDescription")
-                    }
-                ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.FileSystem.ListDirectory"),
-                        Description = LS("Plugin.FileSystem.ListDirectoryDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.FileSystem.ReadTextFile"),
-                        Description = LS("Plugin.FileSystem.ReadTextFileDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.FileSystem.WriteTextFile"),
-                        Description = LS("Plugin.FileSystem.WriteTextFileDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.FileSystem.CreateDirectory"),
-                        Description = LS("Plugin.FileSystem.CreateDirectoryDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.FileSystem.Move"),
-                        Description = LS("Plugin.FileSystem.MoveDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.FileSystem.Delete"),
-                        Description = LS("Plugin.FileSystem.DeleteDescription")
                     }
                 ]
             }

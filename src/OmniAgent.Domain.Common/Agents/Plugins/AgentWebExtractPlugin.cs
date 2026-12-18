@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -47,10 +48,9 @@ public class AgentWebExtractPlugin : BaseAgentPlugin, IAgentWebExtractPlugin
         if (webExtract != null)
         {
             functions.Add(
-                Kernel.CreateFunctionFromMethod(
+                CreateTool(
+                    [KernelFunction("ExtractWebContent")] [Description("Perform a web extract for the specified URLs. The extract will return the content extracted from the URLs.")]
                     (string urls) => SearchWebAsync(webExtract, urls),
-                    "ExtractWebContent",
-                    "Perform a web extract for the specified URLs. The extract will return the content extracted from the URLs.",
                     new List<KernelParameterMetadata>
                     {
                         new("urls")

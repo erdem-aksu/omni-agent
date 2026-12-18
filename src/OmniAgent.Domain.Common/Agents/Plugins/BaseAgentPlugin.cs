@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Localization;
 using Microsoft.SemanticKernel;
@@ -28,28 +32,42 @@ public abstract class BaseAgentPlugin : IAgentKernelPlugin, ITransientDependency
         return Task.CompletedTask;
     }
 
-    public abstract KernelPlugin CreateKernelPlugin();
+    public virtual KernelPlugin CreateKernelPlugin()
+    {
+        var functions = GetType()
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Where(x => x.IsDefined(typeof(KernelFunctionAttribute)) && IsToolAvailable(x))
+            .OrderBy(x => x.MetadataToken)
+            .Select(x => KernelFunctionFactory.CreateFromMethod(x, this, CreateToolOptions(x)))
+            .ToList();
+
+        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
+    }
+
+    protected virtual bool IsToolAvailable(MethodInfo tool) => true;
 
     // ReSharper disable once MemberCanBeProtected.Global
     public IAbpLazyServiceProvider LazyServiceProvider { get; set; } = null!;
 
     protected IStringLocalizerFactory StringLocalizerFactory => LazyServiceProvider.LazyGetRequiredService<IStringLocalizerFactory>();
 
-    protected IAgentApprovalGate ApprovalGate
-    {
-        get
+    protected static KernelFunction CreateTool(Delegate method, IEnumerable<KernelParameterMetadata>? parameters = null) =>
+        KernelFunctionFactory.CreateFromMethod(method, CreateToolOptions(method.Method, parameters));
+
+    private static KernelFunctionFromMethodOptions CreateToolOptions(
+        MethodInfo method,
+        IEnumerable<KernelParameterMetadata>? parameters = null) =>
+        new()
         {
-            if (LazyServiceProvider == null)
-            {
-                return FileAgentApprovalGate.Instance;
-            }
-
-            return LazyServiceProvider.LazyGetService<IAgentApprovalGate>() ?? FileAgentApprovalGate.Instance;
-        }
-    }
-
-    protected Task EnsurePluginApprovedAsync(string action) =>
-        ApprovalGate.EnsureApprovedAsync(Configuration, action, Definition?.Name);
+            Parameters = parameters,
+            AdditionalMetadata = new ReadOnlyDictionary<string, object?>(
+                new Dictionary<string, object?>
+                {
+                    [AgentPluginToolApproval.DefaultMetadataKey] =
+                        method.GetCustomAttribute<RequiresApprovalByDefaultAttribute>() != null
+                }
+            )
+        };
 
     protected Type? LocalizationResource { get; set; } = typeof(OmniAgentResource);
 

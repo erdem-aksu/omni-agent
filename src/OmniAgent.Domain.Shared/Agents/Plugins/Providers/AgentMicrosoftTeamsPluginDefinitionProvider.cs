@@ -45,19 +45,6 @@ public class AgentMicrosoftTeamsPluginDefinitionProvider : AgentPluginDefinition
                         Description = LS("Plugin.MicrosoftTeams.TenantIdDescription")
                     }
                 ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.MicrosoftTeams.SendMessage"),
-                        Description = LS("Plugin.MicrosoftTeams.SendMessageDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.MicrosoftTeams.SendImage"),
-                        Description = LS("Plugin.MicrosoftTeams.SendImageDescription")
-                    }
-                ],
                 EventDefinitions =
                 [
                     new AgentPluginEventDefinition

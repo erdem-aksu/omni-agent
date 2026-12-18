@@ -18,11 +18,6 @@ public class RemoteApprovalGate : IAgentApprovalGate
 
     public async Task EnsureApprovedAsync(AgentPluginConfigurationDictionary configuration, string action, string? pluginName)
     {
-        if (!LocalAccessGuard.IsApprovalRequired(configuration))
-        {
-            return;
-        }
-
         if (string.IsNullOrWhiteSpace(_configuration["Agent:NodeToken"]))
         {
             await FileAgentApprovalGate.Instance.EnsureApprovedAsync(configuration, action, pluginName);

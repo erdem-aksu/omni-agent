@@ -28,28 +28,13 @@ public class ApprovalGateTests : IDisposable
         }
     }
 
-    private async Task<AgentFileSystemPlugin> CreatePluginAsync(int approvalTimeoutSeconds = 30)
-    {
-        var configuration = new AgentPluginConfigurationDictionary
+    private AgentPluginConfigurationDictionary CreateConfiguration(int approvalTimeoutSeconds = 30) =>
+        new()
         {
             ["AllowedRoots"] = new List<string> { _root },
-            ["AllowDelete"] = true,
-            ["RequireApproval"] = true,
             ["ApprovalDirectory"] = _approvalDirectory,
             ["ApprovalTimeoutSeconds"] = approvalTimeoutSeconds
         };
-
-        var plugin = new AgentFileSystemPlugin();
-        await plugin.InitializeAsync(
-            new AgentKernelPluginContext
-            {
-                Configuration = configuration,
-                Definition = null!,
-                Kernel = null!
-            }
-        );
-        return plugin;
-    }
 
     private async Task<string> WaitForPendingRequestAsync()
     {
@@ -77,31 +62,29 @@ public class ApprovalGateTests : IDisposable
     }
 
     [Fact]
-    public async Task Delete_Should_Wait_For_Approval_Then_Proceed()
+    public async Task Approval_Should_Wait_Until_Approved()
     {
-        var plugin = await CreatePluginAsync();
+        var configuration = CreateConfiguration();
         var filePath = Path.Combine(_root, "delete-me.txt");
         await File.WriteAllTextAsync(filePath, "x");
 
-        var deleteTask = plugin.DeleteAsync(filePath);
+        var deleteTask = LocalAccessGuard.EnsureApprovedAsync(configuration, $"Delete '{filePath}'");
         var pendingPath = await WaitForPendingRequestAsync();
         var id = ApprovalIdFromPending(pendingPath);
         await File.WriteAllTextAsync(Path.Combine(_approvalDirectory, id + ".approved"), "");
 
-        var result = await deleteTask;
-        result.ShouldContain("Deleted");
-        File.Exists(filePath).ShouldBeFalse();
+        await deleteTask;
         Directory.GetFiles(_approvalDirectory, "pending-*.json").ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task Delete_Should_Fail_When_Rejected()
+    public async Task Approval_Should_Fail_When_Rejected()
     {
-        var plugin = await CreatePluginAsync();
+        var configuration = CreateConfiguration();
         var filePath = Path.Combine(_root, "keep-me.txt");
         await File.WriteAllTextAsync(filePath, "x");
 
-        var deleteTask = plugin.DeleteAsync(filePath);
+        var deleteTask = LocalAccessGuard.EnsureApprovedAsync(configuration, $"Delete '{filePath}'");
         var pendingPath = await WaitForPendingRequestAsync();
         var id = ApprovalIdFromPending(pendingPath);
         await File.WriteAllTextAsync(Path.Combine(_approvalDirectory, id + ".rejected"), "");
@@ -112,13 +95,13 @@ public class ApprovalGateTests : IDisposable
     }
 
     [Fact]
-    public async Task Delete_Should_Fail_When_Approval_Times_Out()
+    public async Task Approval_Should_Fail_When_It_Times_Out()
     {
-        var plugin = await CreatePluginAsync(approvalTimeoutSeconds: 1);
+        var configuration = CreateConfiguration(approvalTimeoutSeconds: 1);
         var filePath = Path.Combine(_root, "timeout-me.txt");
         await File.WriteAllTextAsync(filePath, "x");
 
-        var ex = await Should.ThrowAsync<ArgumentException>(async () => await plugin.DeleteAsync(filePath));
+        var ex = await Should.ThrowAsync<ArgumentException>(async () => await LocalAccessGuard.EnsureApprovedAsync(configuration, $"Delete '{filePath}'"));
 
         ex.Message.ShouldContain("timed out");
         File.Exists(filePath).ShouldBeTrue();

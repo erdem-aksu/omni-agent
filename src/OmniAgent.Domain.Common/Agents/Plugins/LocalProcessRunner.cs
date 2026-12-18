@@ -15,7 +15,8 @@ public static class LocalProcessRunner
 
     private static readonly Regex AnsiEscapePattern = new(
         @"\x1B\[[0-9;?]*[ -/]*[@-~]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)|\x1B[@-Z\\-_]",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled
+    );
 
     public static IEnumerable<string> SplitArguments(string arguments)
     {
@@ -115,34 +116,37 @@ public static class LocalProcessRunner
         using var pumpSource = new CancellationTokenSource();
         var pumpTask = onOutputLine == null
             ? Task.CompletedTask
-            : Task.Run(async () =>
-            {
-                while (!pumpSource.IsCancellationRequested)
+            : Task.Run(
+                async () =>
                 {
-                    if (lines.TryDequeue(out var line))
+                    while (!pumpSource.IsCancellationRequested)
                     {
-                        try
+                        if (lines.TryDequeue(out var line))
                         {
-                            await onOutputLine(line);
+                            try
+                            {
+                                await onOutputLine(line);
+                            }
+                            catch
+                            {
+                                // ignore
+                            }
                         }
-                        catch
+                        else
                         {
-                            // ignore
+                            try
+                            {
+                                await Task.Delay(25, pumpSource.Token);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                break;
+                            }
                         }
                     }
-                    else
-                    {
-                        try
-                        {
-                            await Task.Delay(25, pumpSource.Token);
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            break;
-                        }
-                    }
-                }
-            }, pumpSource.Token);
+                },
+                pumpSource.Token
+            );
 
         async Task FlushLinesAsync()
         {
@@ -192,7 +196,10 @@ public static class LocalProcessRunner
             {
                 process.Kill(entireProcessTree: true);
             }
-            catch (InvalidOperationException) { /* ignore */ }
+            catch (InvalidOperationException)
+            {
+                /* ignore */
+            }
 
             await process.WaitForExitAsync(CancellationToken.None);
             await FlushLinesAsync();

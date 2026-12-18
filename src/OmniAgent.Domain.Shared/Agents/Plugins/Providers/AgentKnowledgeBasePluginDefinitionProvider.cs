@@ -12,15 +12,7 @@ public class AgentKnowledgeBasePluginDefinitionProvider : AgentPluginDefinitionP
                 Description = LS("Plugin.KnowledgeBaseDescription"),
                 Icon = "database",
                 DisplayOrder = 31,
-                PluginType = typeof(IAgentKnowledgeBasePlugin),
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.KnowledgeBase.SearchKnowledgeBase"),
-                        Description = LS("Plugin.KnowledgeBase.SearchKnowledgeBaseDescription")
-                    }
-                ]
+                PluginType = typeof(IAgentKnowledgeBasePlugin)
             }
         );
     }

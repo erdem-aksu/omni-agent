@@ -12,15 +12,7 @@ public class AgentAudioGenerationPluginDefinitionProvider : AgentPluginDefinitio
                 Description = LS("Plugin.AudioGenerationDescription"),
                 Icon = "volume_up",
                 DisplayOrder = 23,
-                PluginType = typeof(IAgentAudioGenerationPlugin),
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.AudioGeneration.GenerateAudio"),
-                        Description = LS("Plugin.AudioGeneration.GenerateAudioDescription")
-                    }
-                ]
+                PluginType = typeof(IAgentAudioGenerationPlugin)
             }
         );
     }

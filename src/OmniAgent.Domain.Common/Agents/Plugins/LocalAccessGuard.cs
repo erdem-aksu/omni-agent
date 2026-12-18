@@ -161,21 +161,13 @@ public static class LocalAccessGuard
         );
     }
 
-    public static bool IsApprovalRequired(AgentPluginConfigurationDictionary configuration) =>
-        configuration.GetValueOrDefaultAs<bool?>("RequireApproval") ?? true;
-
     public static async Task EnsureApprovedAsync(AgentPluginConfigurationDictionary configuration, string action)
     {
-        if (!IsApprovalRequired(configuration))
-        {
-            return;
-        }
-
         var approvalDirectory = configuration.GetValueOrDefaultAs<string>("ApprovalDirectory");
         if (string.IsNullOrWhiteSpace(approvalDirectory))
         {
             throw new ArgumentException(
-                "Access denied: RequireApproval is enabled but ApprovalDirectory is not configured."
+                "Access denied: approval is required but ApprovalDirectory is not configured."
             );
         }
 
@@ -347,10 +339,11 @@ public static class LocalAccessGuard
     private static string ResolveLinks(string fullPath)
     {
         var current = Path.GetPathRoot(fullPath) ?? string.Empty;
-        var segments = fullPath[current.Length..].Split(
-            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-            StringSplitOptions.RemoveEmptyEntries
-        );
+        var segments = fullPath[current.Length..]
+            .Split(
+                [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                StringSplitOptions.RemoveEmptyEntries
+            );
 
         foreach (var segment in segments)
         {

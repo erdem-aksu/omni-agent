@@ -20,6 +20,8 @@ public class AgentHttpPlugin : BaseAgentPlugin, IAgentHttpPlugin
 
     private IHttpClientFactory HttpClientFactory => LazyServiceProvider.LazyGetRequiredService<IHttpClientFactory>();
 
+    [KernelFunction("HttpGet")]
+    [Description("Sends an HTTP GET request. Set jsonPath to extract part of a JSON response, maxChars to limit the output size, and cacheMinutes to cache the result — all to save tokens.")]
     public async Task<string> GetAsync(
         string url,
         Dictionary<string, string>? headers = null,
@@ -58,6 +60,8 @@ public class AgentHttpPlugin : BaseAgentPlugin, IAgentHttpPlugin
         return result;
     }
 
+    [KernelFunction("HttpPost")]
+    [Description("Sends an HTTP POST request. Set jsonPath to extract part of a JSON response and maxChars to limit the output size — both save tokens.")]
     public async Task<string> PostAsync(
         string url,
         string content,
@@ -86,6 +90,8 @@ public class AgentHttpPlugin : BaseAgentPlugin, IAgentHttpPlugin
         return ProcessResponse(await ReadResponseWithLimitAsync(response), jsonPath, maxChars);
     }
 
+    [KernelFunction("HttpPut")]
+    [Description("Sends an HTTP PUT request. Set jsonPath to extract part of a JSON response and maxChars to limit the output size — both save tokens.")]
     public async Task<string> PutAsync(
         string url,
         string content,
@@ -114,6 +120,8 @@ public class AgentHttpPlugin : BaseAgentPlugin, IAgentHttpPlugin
         return ProcessResponse(await ReadResponseWithLimitAsync(response), jsonPath, maxChars);
     }
 
+    [KernelFunction("HttpDelete")]
+    [Description("Sends an HTTP DELETE request. Set jsonPath to extract part of a JSON response and maxChars to limit the output size — both save tokens.")]
     public async Task<string> DeleteAsync(
         string url,
         Dictionary<string, string>? headers = null,
@@ -274,18 +282,5 @@ public class AgentHttpPlugin : BaseAgentPlugin, IAgentHttpPlugin
         }
 
         return result.ToString();
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(GetAsync, "HttpGet", "Sends an HTTP GET request. Set jsonPath to extract part of a JSON response, maxChars to limit the output size, and cacheMinutes to cache the result — all to save tokens."),
-            Kernel.CreateFunctionFromMethod(PostAsync, "HttpPost", "Sends an HTTP POST request. Set jsonPath to extract part of a JSON response and maxChars to limit the output size — both save tokens."),
-            Kernel.CreateFunctionFromMethod(PutAsync, "HttpPut", "Sends an HTTP PUT request. Set jsonPath to extract part of a JSON response and maxChars to limit the output size — both save tokens."),
-            Kernel.CreateFunctionFromMethod(DeleteAsync, "HttpDelete", "Sends an HTTP DELETE request. Set jsonPath to extract part of a JSON response and maxChars to limit the output size — both save tokens.")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

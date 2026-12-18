@@ -14,29 +14,6 @@ public class AgentMessagingPluginDefinitionProvider : AgentPluginDefinitionProvi
                 DisplayOrder = 36,
                 ReachesOtherAgents = true,
                 PluginType = typeof(IAgentMessagingPlugin),
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.AgentMessaging.ListAgents"),
-                        Description = LS("Plugin.AgentMessaging.ListAgentsDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.AgentMessaging.DelegateTask"),
-                        Description = LS("Plugin.AgentMessaging.DelegateTaskDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.AgentMessaging.AskAgent"),
-                        Description = LS("Plugin.AgentMessaging.AskAgentDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.AgentMessaging.SendMessageToAgent"),
-                        Description = LS("Plugin.AgentMessaging.SendMessageToAgentDescription")
-                    }
-                ],
                 EventDefinitions =
                 [
                     new AgentPluginEventDefinition

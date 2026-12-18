@@ -76,34 +76,6 @@ public class AgentSpotifyPluginDefinitionProvider : AgentPluginDefinitionProvide
                         IsHiddenToClients = true
                     }
                 ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Spotify.GetCurrentPlayingTrack"),
-                        Description = LS("Plugin.Spotify.GetCurrentPlayingTrackDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Spotify.PauseTrack"),
-                        Description = LS("Plugin.Spotify.PauseTrackDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Spotify.ResumeTrack"),
-                        Description = LS("Plugin.Spotify.ResumeTrackDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Spotify.SkipToNextTrack"),
-                        Description = LS("Plugin.Spotify.SkipToNextTrackDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Spotify.SkipToPreviousTrack"),
-                        Description = LS("Plugin.Spotify.SkipToPreviousTrackDescription")
-                    }
-                ],
                 UiActionDefinitions =
                 [
                     new AgentPluginUiActionDefinition

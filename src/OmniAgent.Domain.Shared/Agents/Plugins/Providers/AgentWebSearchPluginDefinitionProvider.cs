@@ -71,14 +71,6 @@ public class AgentWebSearchPluginDefinitionProvider : AgentPluginDefinitionProvi
                     }.SetValidation<int>(
                         (_, rule, _) => rule.InclusiveBetween(1, 20)
                     )
-                ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.WebSearch.SearchWeb"),
-                        Description = LS("Plugin.WebSearch.SearchWebDescription")
-                    }
                 ]
             }
         );

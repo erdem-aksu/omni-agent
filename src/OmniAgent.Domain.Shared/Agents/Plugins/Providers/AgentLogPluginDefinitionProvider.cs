@@ -12,15 +12,7 @@ public class AgentLogPluginDefinitionProvider : AgentPluginDefinitionProviderBas
                 Description = LS("Plugin.LogDescription"),
                 Icon = "feedback",
                 DisplayOrder = 36,
-                PluginType = typeof(IAgentLogPlugin),
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Log.LogMessage"),
-                        Description = LS("Plugin.Log.LogMessageDescription")
-                    }
-                ]
+                PluginType = typeof(IAgentLogPlugin)
             }
         );
     }

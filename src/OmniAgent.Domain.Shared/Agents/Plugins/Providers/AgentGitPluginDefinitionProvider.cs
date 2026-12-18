@@ -27,24 +27,6 @@ public class AgentGitPluginDefinitionProvider : AgentPluginDefinitionProviderBas
                         DefaultValue = new List<string>(),
                         Description = LS("Plugin.Git.AllowedRootsDescription")
                     }
-                ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Git.GitStatus"),
-                        Description = LS("Plugin.Git.GitStatusDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Git.GitDiff"),
-                        Description = LS("Plugin.Git.GitDiffDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Git.GitLog"),
-                        Description = LS("Plugin.Git.GitLogDescription")
-                    }
                 ]
             }
         );

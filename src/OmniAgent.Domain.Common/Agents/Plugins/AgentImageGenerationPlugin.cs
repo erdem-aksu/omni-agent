@@ -38,6 +38,8 @@ public class AgentImageGenerationPlugin : BaseAgentPlugin, IAgentImageGeneration
         }
     };
 
+    [KernelFunction("GenerateImage")]
+    [Description("Generates an image based on the provided prompt and returns the image URL")]
     public async Task<string> GenerateImageAsync(
         string prompt,
         [Description("Optional width of the generated image in pixels. Default is 1024.")]
@@ -99,15 +101,5 @@ public class AgentImageGenerationPlugin : BaseAgentPlugin, IAgentImageGeneration
         {
             throw new Exception($"Error generating image: {ex.Message}");
         }
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(GenerateImageAsync, "GenerateImage", "Generates an image based on the provided prompt and returns the image URL")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

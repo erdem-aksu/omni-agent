@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -16,6 +17,8 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
 
     private bool AllowDelete => Configuration.GetValueOrDefaultAs<bool>("AllowDelete");
 
+    [KernelFunction("ListDirectory")]
+    [Description("Lists the contents of a directory inside the allowed roots")]
     public Task<string> ListDirectoryAsync(string path)
     {
         var fullPath = Resolve(path);
@@ -38,6 +41,8 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
         return Task.FromResult(lines.Count == 0 ? "(empty directory)" : string.Join("\n", lines));
     }
 
+    [KernelFunction("ReadTextFile")]
+    [Description("Reads a text file inside the allowed roots (limited size)")]
     public async Task<string> ReadTextFileAsync(string path)
     {
         var fullPath = Resolve(path);
@@ -58,6 +63,9 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
             : content;
     }
 
+    [KernelFunction("WriteTextFile")]
+    [Description("Writes text content to a file inside the allowed roots")]
+    [RequiresApprovalByDefault]
     public async Task<string> WriteTextFileAsync(string path, string content, bool overwrite = true)
     {
         var fullPath = ResolveForChange(path);
@@ -65,11 +73,6 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
         if (File.Exists(fullPath) && !overwrite)
         {
             throw new ArgumentException($"File already exists and overwrite is disabled: '{path}'.");
-        }
-
-        if (File.Exists(fullPath))
-        {
-            await EnsurePluginApprovedAsync($"Overwrite file '{fullPath}'");
         }
 
         var directory = Path.GetDirectoryName(fullPath);
@@ -82,6 +85,8 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
         return $"Written {fullPath}";
     }
 
+    [KernelFunction("CreateDirectory")]
+    [Description("Creates a directory inside the allowed roots")]
     public Task<string> CreateDirectoryAsync(string path)
     {
         var fullPath = ResolveForChange(path);
@@ -89,14 +94,15 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
         return Task.FromResult($"Directory ready: {fullPath}");
     }
 
-    public async Task<string> MoveAsync(string sourcePath, string destinationPath)
+    [KernelFunction("Move")]
+    [Description("Moves or renames a file or directory inside the allowed roots")]
+    [RequiresApprovalByDefault]
+    public Task<string> MoveAsync(string sourcePath, string destinationPath)
     {
         var source = ResolveForChange(sourcePath);
         var destination = ResolveForChange(destinationPath);
         LocalAccessGuard.EnsureContainsNoApprovalDirectory(source);
         LocalAccessGuard.EnsureContainsNoApprovalDirectory(destination);
-
-        await EnsurePluginApprovedAsync($"Move '{source}' to '{destination}'");
 
         if (File.Exists(destination) || Directory.Exists(destination))
         {
@@ -122,10 +128,13 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
             throw new ArgumentException($"Source not found: '{sourcePath}'.");
         }
 
-        return $"Moved {source} -> {destination}";
+        return Task.FromResult($"Moved {source} -> {destination}");
     }
 
-    public async Task<string> DeleteAsync(string path)
+    [KernelFunction("Delete")]
+    [Description("Deletes a file or directory inside the allowed roots (only when AllowDelete is enabled)")]
+    [RequiresApprovalByDefault]
+    public Task<string> DeleteAsync(string path)
     {
         if (!AllowDelete)
         {
@@ -136,8 +145,6 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
 
         var fullPath = ResolveForChange(path);
         LocalAccessGuard.EnsureContainsNoApprovalDirectory(fullPath);
-
-        await EnsurePluginApprovedAsync($"Delete '{fullPath}'");
 
         if (Directory.Exists(fullPath))
         {
@@ -152,7 +159,7 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
             throw new ArgumentException($"Path not found: '{path}'.");
         }
 
-        return $"Deleted {fullPath}";
+        return Task.FromResult($"Deleted {fullPath}");
     }
 
     private string Resolve(string path)
@@ -166,27 +173,14 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
         var fullPath = Resolve(path);
         var segments = fullPath.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
 
-        if (segments.Any(x => x.Equals(".git", StringComparison.OrdinalIgnoreCase)
-                              || x.StartsWith("git~", StringComparison.OrdinalIgnoreCase)))
+        if (segments.Any(
+                x => x.Equals(".git", StringComparison.OrdinalIgnoreCase)
+                     || x.StartsWith("git~", StringComparison.OrdinalIgnoreCase)
+            ))
         {
             throw new ArgumentException($"Access denied: '{path}' is inside git metadata.");
         }
 
         return fullPath;
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(ListDirectoryAsync, "ListDirectory", "Lists the contents of a directory inside the allowed roots"),
-            Kernel.CreateFunctionFromMethod(ReadTextFileAsync, "ReadTextFile", "Reads a text file inside the allowed roots (limited size)"),
-            Kernel.CreateFunctionFromMethod(WriteTextFileAsync, "WriteTextFile", "Writes text content to a file inside the allowed roots"),
-            Kernel.CreateFunctionFromMethod(CreateDirectoryAsync, "CreateDirectory", "Creates a directory inside the allowed roots"),
-            Kernel.CreateFunctionFromMethod(MoveAsync, "Move", "Moves or renames a file or directory inside the allowed roots"),
-            Kernel.CreateFunctionFromMethod(DeleteAsync, "Delete", "Deletes a file or directory inside the allowed roots (only when AllowDelete is enabled)")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

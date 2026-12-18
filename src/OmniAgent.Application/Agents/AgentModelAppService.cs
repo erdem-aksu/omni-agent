@@ -96,9 +96,22 @@ public class AgentModelAppService : OmniAgentAppService, IAgentModelAppService
                 o => o.KernelPlugin.Select(
                     f =>
                     {
-                        var toolDefinition = o.PluginDefinition?.ToolDefinitions.FirstOrDefault(a => a.DisplayName.Localize(StringLocalizerFactory).Name.Contains(f.Name, StringComparison.InvariantCultureIgnoreCase));
-                        var displayName = toolDefinition?.DisplayName.Localize(StringLocalizerFactory) ?? f.Name;
                         var pluginDisplayName = o.PluginDefinition?.DisplayName.Localize(StringLocalizerFactory) ?? f.PluginName;
+                        var displayName = f.Name;
+                        var description = f.Description;
+
+                        if (o.PluginDefinition != null)
+                        {
+                            if (L[$"Plugin.{o.PluginDefinition.Name}.{f.Name}"] is { ResourceNotFound: false } localizedDisplayName)
+                            {
+                                displayName = localizedDisplayName.Value;
+                            }
+
+                            if (L[$"Plugin.{o.PluginDefinition.Name}.{f.Name}Description"] is { ResourceNotFound: false } localizedDescription)
+                            {
+                                description = localizedDescription.Value;
+                            }
+                        }
 
                         return new AgentFunctionDto
                         {
@@ -108,7 +121,7 @@ public class AgentModelAppService : OmniAgentAppService, IAgentModelAppService
                             PluginDisplayName = pluginDisplayName,
                             FullyQualifiedName = !string.IsNullOrEmpty(f.PluginName) ? $"{f.PluginName}-{f.Name}" : f.Name,
                             FullyQualifiedDisplayName = !string.IsNullOrEmpty(pluginDisplayName) ? $"{pluginDisplayName} - {displayName}" : displayName,
-                            Description = toolDefinition?.Description?.Localize(StringLocalizerFactory) ?? f.Description,
+                            Description = description,
                             Parameters = [
                                 .. f.Metadata.Parameters.Select(
                                     p =>

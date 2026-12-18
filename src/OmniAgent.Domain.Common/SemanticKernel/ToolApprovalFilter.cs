@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents;
@@ -35,6 +36,19 @@ public class ToolApprovalFilter : IAutoFunctionInvocationFilter
             _ => false
         };
 
+    public static ISet<string> GetRequiredFunctions(Kernel kernel)
+    {
+        if (kernel.Data.TryGetValue(RequiredFunctionsKey, out var value) && value is ISet<string> functions)
+        {
+            return functions;
+        }
+
+        var created = new HashSet<string>();
+        kernel.Data[RequiredFunctionsKey] = created;
+
+        return created;
+    }
+
     public static bool IsApprovalRequired(Kernel kernel, KernelFunction function) =>
         kernel.Data.TryGetValue(RequiredFunctionsKey, out var value)
         && value is ISet<string> functions
@@ -46,15 +60,26 @@ public class ToolApprovalFilter : IAutoFunctionInvocationFilter
     {
         if (IsApprovalRequired(context.Kernel, context.Function))
         {
-            await _approvalGate.EnsureApprovedAsync(
-                $"Call tool '{GetKey(context.Function)}' with {Describe(context.Arguments)}",
-                context.Function.PluginName,
-                TimeoutSeconds
-            );
+            var action = $"Call tool '{GetKey(context.Function)}' with {Describe(context.Arguments)}";
+            var plugin = FindPlugin(context.Kernel, context.Function);
+
+            if (plugin != null)
+            {
+                await _approvalGate.EnsureApprovedAsync(plugin.Configuration, action, plugin.Definition.Name);
+            }
+            else
+            {
+                await _approvalGate.EnsureApprovedAsync(action, context.Function.PluginName, TimeoutSeconds);
+            }
         }
 
         await next(context);
     }
+
+    private static BaseAgentPlugin? FindPlugin(Kernel kernel, KernelFunction function) =>
+        kernel.Data.TryGetValue("Plugins", out var value) && value is IEnumerable<IAgentKernelPlugin> plugins
+            ? plugins.OfType<BaseAgentPlugin>().FirstOrDefault(x => x.Definition.Name == function.PluginName)
+            : null;
 
     private static string Describe(KernelArguments? arguments)
     {

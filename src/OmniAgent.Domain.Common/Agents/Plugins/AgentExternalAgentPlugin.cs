@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -54,6 +55,9 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
         }
     }
 
+    [KernelFunction("RunExternalAgent")]
+    [Description("Runs the configured external agent (e.g. a coding agent or another local AI/CLI agent) with the given prompt and returns its output. Supports profile-based session continuation and live output streaming into chat when enabled.")]
+    [RequiresApprovalByDefault]
     public async Task<string> RunAsync(string prompt, string? additionalArguments = null, string? workingDirectory = null)
     {
         var command = ResolvedCommand;
@@ -75,8 +79,6 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
         {
             resolvedWorkingDirectory = LocalAccessGuard.ResolvePath(AllowedRoots, workingDirectory);
         }
-
-        await EnsurePluginApprovedAsync($"Run external agent '{command}'");
 
         var sessionKey = GetSessionKey(resolvedWorkingDirectory);
         _externalSessions.TryGetValue(sessionKey, out var storedSessionId);
@@ -130,7 +132,8 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
                 prompt,
                 ChatActivityReporter.StatusRunning,
                 null,
-                null);
+                null
+            );
         }
 
         var output = await LocalProcessRunner.RunAsync(
@@ -139,7 +142,8 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
             resolvedWorkingDirectory,
             TimeSpan.FromSeconds(TimeoutSeconds),
             standardInput,
-            outputReporter?.IsEnabled == true ? outputReporter.AppendLineAsync : null);
+            outputReporter?.IsEnabled == true ? outputReporter.AppendLineAsync : null
+        );
 
         stopwatch.Stop();
 
@@ -152,7 +156,8 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
             await outputReporter.CompleteAsync(
                 success ? ChatActivityReporter.StatusSuccess : ChatActivityReporter.StatusError,
                 output.Length > 800 ? output[..800] : output,
-                stopwatch.ElapsedMilliseconds);
+                stopwatch.ElapsedMilliseconds
+            );
         }
 
         return output;
@@ -196,15 +201,5 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
         {
             // ignore invalid user pattern
         }
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(RunAsync, "RunExternalAgent", "Runs the configured external agent (e.g. a coding agent or another local AI/CLI agent) with the given prompt and returns its output. Supports profile-based session continuation and live output streaming into chat when enabled.")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

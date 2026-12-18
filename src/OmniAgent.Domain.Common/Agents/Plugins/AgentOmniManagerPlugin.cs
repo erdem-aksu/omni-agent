@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.ComponentModel;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,21 +25,33 @@ public class AgentOmniManagerPlugin : BaseAgentPlugin, IAgentOmniManagerPlugin, 
         return Task.CompletedTask;
     }
 
+    [KernelFunction("ListAgents")]
+    [Description("Lists all agents owned by the current user with their status, model, enabled plugins, automation counts and live activity. Always call this before referencing or acting on an agent so you use real names and GUIDs; never guess them.")]
     public Task<string> ListAgentsAsync() =>
         ExecuteQueryAsync("ListAgents", "{}");
 
+    [KernelFunction("GetAgentStatus")]
+    [Description("Gets the status, live activity, last log and automation summary for one agent by exact name, partial name or GUID (resolve it with ListAgents first).")]
     public Task<string> GetAgentStatusAsync(string agentReference) =>
         ExecuteQueryAsync("GetAgent", JsonSerializer.Serialize(new { agentReference }));
 
+    [KernelFunction("ListAutomations")]
+    [Description("Lists automations (optionally for one agent) with type, active state, trigger event, schedule and last/next execution.")]
     public Task<string> ListAutomationsAsync(string? agentReference = null) =>
         ExecuteQueryAsync("ListAutomations", JsonSerializer.Serialize(new { agentReference }));
 
+    [KernelFunction("GetRecentAgentLogs")]
+    [Description("Gets recent log entries for an agent. Set onlyErrors to true to focus on failures.")]
     public Task<string> GetRecentAgentLogsAsync(string agentReference, int take = 10, bool onlyErrors = false) =>
         ExecuteQueryAsync("RecentLogs", JsonSerializer.Serialize(new { agentReference, take, onlyErrors }));
 
+    [KernelFunction("ListModelProviders")]
+    [Description("Lists available model providers (id, display name, modalities, function calling/streaming support). Use the id as providerId when proposing CreateAgent.")]
     public Task<string> ListModelProvidersAsync() =>
         ExecuteQueryAsync("ListModelProviders", "{}");
 
+    [KernelFunction("ProposeAction")]
+    [Description("Proposes a management action for the user to confirm with a card in chat. It does NOT execute anything. Action types: StartAgent {agentId}, StopAgent {agentId}, UpgradeAgent {agentId}, DeleteAgent {agentId}, TriggerManualAutomation {automationId, parameters:[{name,value}]}, SetAutomationActive {agentId, automationId, isActive}, SetPluginEnabled {agentId, pluginName, isEnabled}, CreateAutomation {agentId, name, description, automationType (Manual|Scheduled|EventTriggered|Api|FileWatcher), cron, triggerEventName, steps:[{order,name,description,action,executionType (Direct|AIAssisted),parameters:[{name,value}],dependencies}]}, CreateAgent {name, description, providerId, model, endpoint, chatSystemPrompt, plugins:[{pluginName,isEnabled,configuration}], automations:[...]}. Never include secrets (API keys, passwords, tokens) in parameters. After proposing, tell the user a confirmation card is waiting in chat and do not claim the action is done.")]
     public async Task<string> ProposeActionAsync(string actionType, string title, string parametersJson)
     {
         if (_hubBridge == null)
@@ -81,20 +93,5 @@ public class AgentOmniManagerPlugin : BaseAgentPlugin, IAgentOmniManagerPlugin, 
         {
             return $"Error: {ex.Message}";
         }
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<Microsoft.SemanticKernel.KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(ListAgentsAsync, "ListAgents", "Lists all agents owned by the current user with their status, model, enabled plugins, automation counts and live activity. Always call this before referencing or acting on an agent so you use real names and GUIDs; never guess them."),
-            Kernel.CreateFunctionFromMethod(GetAgentStatusAsync, "GetAgentStatus", "Gets the status, live activity, last log and automation summary for one agent by exact name, partial name or GUID (resolve it with ListAgents first)."),
-            Kernel.CreateFunctionFromMethod(ListAutomationsAsync, "ListAutomations", "Lists automations (optionally for one agent) with type, active state, trigger event, schedule and last/next execution."),
-            Kernel.CreateFunctionFromMethod(GetRecentAgentLogsAsync, "GetRecentAgentLogs", "Gets recent log entries for an agent. Set onlyErrors to true to focus on failures."),
-            Kernel.CreateFunctionFromMethod(ListModelProvidersAsync, "ListModelProviders", "Lists available model providers (id, display name, modalities, function calling/streaming support). Use the id as providerId when proposing CreateAgent."),
-            Kernel.CreateFunctionFromMethod(ProposeActionAsync, "ProposeAction", "Proposes a management action for the user to confirm with a card in chat. It does NOT execute anything. Action types: StartAgent {agentId}, StopAgent {agentId}, UpgradeAgent {agentId}, DeleteAgent {agentId}, TriggerManualAutomation {automationId, parameters:[{name,value}]}, SetAutomationActive {agentId, automationId, isActive}, SetPluginEnabled {agentId, pluginName, isEnabled}, CreateAutomation {agentId, name, description, automationType (Manual|Scheduled|EventTriggered|Api|FileWatcher), cron, triggerEventName, steps:[{order,name,description,action,executionType (Direct|AIAssisted),parameters:[{name,value}],dependencies}]}, CreateAgent {name, description, providerId, model, endpoint, chatSystemPrompt, plugins:[{pluginName,isEnabled,configuration}], automations:[...]}. Never include secrets (API keys, passwords, tokens) in parameters. After proposing, tell the user a confirmation card is waiting in chat and do not claim the action is done.")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

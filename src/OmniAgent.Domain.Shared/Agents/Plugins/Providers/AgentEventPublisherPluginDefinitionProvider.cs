@@ -13,30 +13,7 @@ public class AgentEventPublisherPluginDefinitionProvider : AgentPluginDefinition
                 Icon = "event",
                 DisplayOrder = 35,
                 ReachesOtherAgents = true,
-                PluginType = typeof(IAgentEventPublisherPlugin),
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.EventPublisher.PublishEvent"),
-                        Description = LS("Plugin.EventPublisher.PublishEventDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.EventPublisher.PublishEventWithResponse"),
-                        Description = LS("Plugin.EventPublisher.PublishEventWithResponseDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.EventPublisher.PublishAgentEvent"),
-                        Description = LS("Plugin.EventPublisher.PublishAgentEventDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.EventPublisher.PublishAgentEventWithResponse"),
-                        Description = LS("Plugin.EventPublisher.PublishAgentEventWithResponseDescription")
-                    }
-                ]
+                PluginType = typeof(IAgentEventPublisherPlugin)
             }
         );
     }

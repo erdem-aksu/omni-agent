@@ -460,7 +460,7 @@ public class AgentKernelBuilder : ITransientDependency
                 return;
             }
 
-            var pluginData = new List<(IAgentKernelPlugin pluginInstance, KernelPlugin kernelPlugin)>();
+            var pluginData = new List<(IAgentKernelPlugin pluginInstance, KernelPlugin kernelPlugin, AgentPluginConfigurationDictionary configuration)>();
 
             foreach (var plugin in enabledPlugins)
             {
@@ -490,15 +490,24 @@ public class AgentKernelBuilder : ITransientDependency
                 }
 
                 var kernelPlugin = pluginInstance.CreateKernelPlugin();
-                pluginData.Add((pluginInstance, kernelPlugin));
+                pluginData.Add((pluginInstance, kernelPlugin, plugin.Configuration));
             }
 
             var allPlugins = new List<IAgentKernelPlugin>();
+            var approvalRequiredFunctions = ToolApprovalFilter.GetRequiredFunctions(kernel);
 
             foreach (var pd in pluginData.OrderBy(p => p.pluginInstance.Definition.DisplayOrder).ThenBy(p => p.kernelPlugin.Name, StringComparer.Ordinal))
             {
                 kernel.Plugins.Add(pd.kernelPlugin);
                 allPlugins.Add(pd.pluginInstance);
+
+                foreach (var function in pd.kernelPlugin)
+                {
+                    if (AgentPluginToolApproval.IsRequired(pd.configuration, function.Name, function.RequiresApprovalByDefault()))
+                    {
+                        approvalRequiredFunctions.Add(ToolApprovalFilter.GetKey(function));
+                    }
+                }
             }
 
             if (allPlugins.Count > 0)
@@ -552,7 +561,7 @@ public class AgentKernelBuilder : ITransientDependency
 
             var agentMcpAppService = LazyServiceProvider.LazyGetRequiredService<IAgentMcpAppService>();
             var allMcpFunctions = new List<KernelFunction>();
-            var approvalRequiredFunctions = new HashSet<string>();
+            var approvalRequiredFunctions = ToolApprovalFilter.GetRequiredFunctions(kernel);
 
             foreach (var mcpServer in agent.McpServers.Where(s => s.IsActive))
             {
@@ -668,11 +677,6 @@ public class AgentKernelBuilder : ITransientDependency
             if (allMcpFunctions.Count > 0)
             {
                 kernel.Data["McpFunctions"] = allMcpFunctions;
-            }
-
-            if (approvalRequiredFunctions.Count > 0)
-            {
-                kernel.Data[ToolApprovalFilter.RequiredFunctionsKey] = approvalRequiredFunctions;
             }
 
             if (mcpClients.Count > 0)

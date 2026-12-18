@@ -341,7 +341,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 continue;
             }
 
-            if (!canApprove && DisablesApproval(pluginDefinition, pluginInput, pluginEntity))
+            if (!canApprove && await DisablesApprovalAsync(pluginDefinition, pluginInput, pluginEntity))
             {
                 throw new UserFriendlyException(L["AgentDisableApprovalRequiresPermission"]);
             }
@@ -639,11 +639,22 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         }
     }
 
-    private static bool DisablesApproval(AgentPluginDefinition definition, AgentPluginUpsertDto input, AgentPlugin? existing) =>
-        input.IsEnabled &&
-        definition.FieldDefinitions.Any(x => x.Name == "RequireApproval") &&
-        !LocalAccessGuard.IsApprovalRequired(input.Configuration) &&
-        (existing is not { IsEnabled: true } || LocalAccessGuard.IsApprovalRequired(existing.Configuration));
+    private async Task<bool> DisablesApprovalAsync(AgentPluginDefinition definition, AgentPluginUpsertDto input, AgentPlugin? existing)
+    {
+        if (!input.IsEnabled)
+        {
+            return false;
+        }
+
+        var tools = await LazyServiceProvider.LazyGetRequiredService<AgentPluginToolCatalog>().GetToolsAsync(definition.Name);
+
+        return tools.Any(
+            tool => !AgentPluginToolApproval.IsRequired(input.Configuration, tool.Name, tool.RequiresApprovalByDefault) &&
+                    (existing is { IsEnabled: true }
+                        ? AgentPluginToolApproval.IsRequired(existing.Configuration, tool.Name, tool.RequiresApprovalByDefault)
+                        : tool.RequiresApprovalByDefault)
+        );
+    }
 
     private static List<string> GetRequiredPlugins(AgentUpsertDto input) =>
         input.Plugins

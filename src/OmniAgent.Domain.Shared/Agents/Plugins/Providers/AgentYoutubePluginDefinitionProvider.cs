@@ -76,69 +76,6 @@ public class AgentYoutubePluginDefinitionProvider : AgentPluginDefinitionProvide
                         IsHiddenToClients = true
                     }
                 ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.UploadVideo"),
-                        Description = LS("Plugin.Youtube.UploadVideoDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.CommentOnVideo"),
-                        Description = LS("Plugin.Youtube.CommentOnVideoDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.LikeVideo"),
-                        Description = LS("Plugin.Youtube.LikeVideoDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.DislikeVideo"),
-                        Description = LS("Plugin.Youtube.DislikeVideoDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.SubscribeToChannel"),
-                        Description = LS("Plugin.Youtube.SubscribeToChannelDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.UnsubscribeFromChannel"),
-                        Description = LS("Plugin.Youtube.UnsubscribeFromChannelDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.SearchVideos"),
-                        Description = LS("Plugin.Youtube.SearchVideosDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.GetVideoDetails"),
-                        Description = LS("Plugin.Youtube.GetVideoDetailsDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.GetChannelDetails"),
-                        Description = LS("Plugin.Youtube.GetChannelDetailsDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.GetMyChannel"),
-                        Description = LS("Plugin.Youtube.GetMyChannelDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.GetChannelVideos"),
-                        Description = LS("Plugin.Youtube.GetChannelVideosDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Youtube.GetVideoComments"),
-                        Description = LS("Plugin.Youtube.GetVideoCommentsDescription")
-                    }
-                ],
                 UiActionDefinitions =
                 [
                     new AgentPluginUiActionDefinition

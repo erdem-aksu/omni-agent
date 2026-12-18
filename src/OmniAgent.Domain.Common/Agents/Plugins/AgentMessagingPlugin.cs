@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
@@ -24,6 +24,8 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
         return Task.CompletedTask;
     }
 
+    [KernelFunction("ListAgents")]
+    [Description("Lists agents owned by the current user with live status/activity and enabled plugins. Call this before delegating so you use a real agent name or GUID; never guess.")]
     public async Task<string> ListAgentsAsync()
     {
         if (_hubBridge == null)
@@ -43,12 +45,18 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
         }
     }
 
+    [KernelFunction("DelegateTask")]
+    [Description("Delegates a task to another agent asynchronously and returns a task id. The target agent must have an enabled EventTriggered automation for event 'AgentTaskReceived'. If the target is offline the task is queued. When it completes, the result is delivered back into this chat (if linked to a session).")]
     public Task<string> DelegateTaskAsync(string targetAgentReference, string task, string? contextJson = null, int timeoutSeconds = 120) =>
         SendTaskAsync(targetAgentReference, task, contextJson, waitForResponse: false, timeoutSeconds, "AgentTaskReceived");
 
+    [KernelFunction("AskAgent")]
+    [Description("Sends a question/task to another agent and waits for its result (timeout in seconds, max 600). The target agent must have an enabled EventTriggered automation for event 'AgentTaskReceived'. Use for synchronous agent-to-agent requests.")]
     public Task<string> AskAgentAsync(string targetAgentReference, string question, string? contextJson = null, int timeoutSeconds = 120) =>
         SendTaskAsync(targetAgentReference, question, contextJson, waitForResponse: true, timeoutSeconds, "AgentTaskReceived");
 
+    [KernelFunction("SendMessageToAgent")]
+    [Description("Fire-and-forget message to another agent. The target agent must have an enabled EventTriggered automation for event 'AgentMessageReceived'.")]
     public Task<string> SendMessageToAgentAsync(string targetAgentReference, string message, string? contextJson = null) =>
         SendTaskAsync(targetAgentReference, message, contextJson, waitForResponse: false, timeoutSeconds: 120, "AgentMessageReceived");
 
@@ -89,24 +97,12 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
                 parentTaskId,
                 correlationId,
                 depth,
-                eventName);
+                eventName
+            );
         }
         catch (Exception ex)
         {
             return $"Error: {ex.Message}";
         }
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(ListAgentsAsync, "ListAgents", "Lists agents owned by the current user with live status/activity and enabled plugins. Call this before delegating so you use a real agent name or GUID; never guess."),
-            Kernel.CreateFunctionFromMethod(DelegateTaskAsync, "DelegateTask", "Delegates a task to another agent asynchronously and returns a task id. The target agent must have an enabled EventTriggered automation for event 'AgentTaskReceived'. If the target is offline the task is queued. When it completes, the result is delivered back into this chat (if linked to a session)."),
-            Kernel.CreateFunctionFromMethod(AskAgentAsync, "AskAgent", "Sends a question/task to another agent and waits for its result (timeout in seconds, max 600). The target agent must have an enabled EventTriggered automation for event 'AgentTaskReceived'. Use for synchronous agent-to-agent requests."),
-            Kernel.CreateFunctionFromMethod(SendMessageToAgentAsync, "SendMessageToAgent", "Fire-and-forget message to another agent. The target agent must have an enabled EventTriggered automation for event 'AgentMessageReceived'.")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

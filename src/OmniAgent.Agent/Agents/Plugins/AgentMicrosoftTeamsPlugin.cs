@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,6 +34,8 @@ public class AgentMicrosoftTeamsPlugin : BaseAgentPlugin, IAgentMicrosoftTeamsPl
         await base.InitializeAsync(context);
     }
 
+    [KernelFunction("SendMessage")]
+    [Description("Sends a message to a Microsoft Teams channel")]
     public async Task SendMessageAsync(string channelId, string text)
     {
         if (!_activeTurnContexts.TryGetValue(channelId, out var turnContext))
@@ -43,6 +46,8 @@ public class AgentMicrosoftTeamsPlugin : BaseAgentPlugin, IAgentMicrosoftTeamsPl
         await turnContext.SendActivityAsync(MessageFactory.Text(text));
     }
 
+    [KernelFunction("SendImage")]
+    [Description("Sends an image to a Microsoft Teams channel")]
     public async Task SendImageAsync(string channelId, byte[] imageData, string fileName)
     {
         if (!_activeTurnContexts.TryGetValue(channelId, out var turnContext))
@@ -62,17 +67,6 @@ public class AgentMicrosoftTeamsPlugin : BaseAgentPlugin, IAgentMicrosoftTeamsPl
                 }
             )
         );
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(SendMessageAsync, "SendMessage", "Sends a message to a Microsoft Teams channel"),
-            Kernel.CreateFunctionFromMethod(SendImageAsync, "SendImage", "Sends an image to a Microsoft Teams channel")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 
     public Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)

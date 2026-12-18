@@ -39,21 +39,18 @@
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
-            @if (PluginDefinition.FieldDefinitions.Any() || PluginDefinition.ToolDefinitions.Any())
-            {
-                <span class="material-icons leading-none text-muted">@(IsExpanded ? "expand_less" : "expand_more")</span>
-            }
+            <span class="material-icons leading-none text-muted">@(IsExpanded ? "expand_less" : "expand_more")</span>
         </div>
     </div>
 
     @if (IsExpanded && _editingConfiguration != null)
     {
-        @if (_showConfig && PluginDefinition.FieldDefinitions.Any() && !IsLocked)
+        @if (_showConfig && !IsLocked)
         {
         <CascadingValue Value="@_editContext">
             <div class="border-t border-slate-200 pt-4 dark:border-white/10" @onclick:stopPropagation="true">
                 <div class="grid gap-4 lg:grid-cols-2">
-                    @foreach (var field in PluginDefinition.FieldDefinitions.Where(f => !f.IsHiddenToClients))
+                    @foreach (var field in PluginDefinition.FieldDefinitions.Where(f => !f.IsHiddenToClients && !f.IsInternal))
                     {
                         var type = TypeHelper.StripNullable(field.ValueType);
                         var simplifiedType = TypeHelper.GetSimplifiedName(type);
@@ -155,30 +152,34 @@
         </CascadingValue>
         }
 
-        @if (PluginDefinition.ToolDefinitions.Any())
+        @if (_tools.Count > 0)
         {
             <div id="tools-@_elementId" class="scroll-mt-[110px] border-t border-slate-200 pt-4 dark:border-white/10" @onclick:stopPropagation="true">
                 <div class="mb-3 flex cursor-pointer items-center gap-2" @onclick="@ToggleToolsClick">
                     <i class="material-icons text-lg text-primary">bolt</i>
                     <h6 class="m-0 text-sm font-semibold">@L["Tools"]</h6>
-                    <span class="oa-badge oa-badge-light">@PluginDefinition.ToolDefinitions.Count</span>
+                    <span class="oa-badge oa-badge-light">@_tools.Count</span>
                     <span class="material-icons ml-auto leading-none text-muted">@(_showTools ? "expand_less" : "expand_more")</span>
                 </div>
                 @if (_showTools)
                 {
                 <p class="mb-3 text-sm text-muted">@L["PluginToolsDescription"]</p>
+                <div class="mb-3 flex items-center gap-2">
+                    <MudSwitch T="bool" Value="@_tools.All(IsToolApprovalRequired)" ValueChanged="@(required => SetToolsApproval(_tools, required))" Color="Color.Primary" Size="Size.Small"/>
+                    <span class="text-sm">@L["ToolRequireApprovalAll"]</span>
+                </div>
                 <div class="grid gap-2 lg:grid-cols-2">
-                    @foreach (var tool in PluginDefinition.ToolDefinitions)
+                    @foreach (var tool in _tools)
                     {
                         <div class="flex items-start gap-3 rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-white/5">
                             <i class="material-icons mt-0.5 text-lg text-primary">bolt</i>
-                            <div class="min-w-0">
-                                <p class="m-0 text-sm font-semibold">@tool.DisplayName.Localize(StringLocalizerFactory)</p>
-                                @if (tool.Description != null)
-                                {
-                                    <p class="m-0 mt-0.5 text-sm text-muted">@tool.Description.Localize(StringLocalizerFactory)</p>
-                                }
+                            <div class="min-w-0 flex-1">
+                                <p class="m-0 text-sm font-semibold">@GetToolDisplayName(tool)</p>
+                                <p class="m-0 mt-0.5 text-sm text-muted">@GetToolDescription(tool)</p>
                             </div>
+                            <MudTooltip Text="@L["ToolRequireApproval"]">
+                                <MudSwitch T="bool" Value="@IsToolApprovalRequired(tool)" ValueChanged="@(required => SetToolsApproval([tool], required))" Color="Color.Primary" Size="Size.Small"/>
+                            </MudTooltip>
                         </div>
                     }
                 </div>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,6 +36,8 @@ public class AgentEventPublisherPlugin : BaseAgentPlugin, IAgentEventPublisherPl
 
     private List<string> RestrictedEvents => _restrictedEventsLazy!.Value;
 
+    [KernelFunction("PublishEvent")]
+    [Description("Publishes a custom event to the SignalR hub")]
     public async Task PublishEventAsync(string eventName, Dictionary<string, string?> eventData)
     {
         Check.NotNull(EventPublisher, nameof(EventPublisher));
@@ -47,6 +50,8 @@ public class AgentEventPublisherPlugin : BaseAgentPlugin, IAgentEventPublisherPl
         await EventPublisher.PublishEventAsync(eventName, eventData, CancellationToken);
     }
 
+    [KernelFunction("PublishEventWithResponse")]
+    [Description("Publishes a custom event to the SignalR hub and waits for a response")]
     public async Task<List<Dictionary<string, object?>>> PublishEventWithResponseAsync(string eventName, Dictionary<string, string?> eventData)
     {
         Check.NotNull(EventPublisher, nameof(EventPublisher));
@@ -59,6 +64,8 @@ public class AgentEventPublisherPlugin : BaseAgentPlugin, IAgentEventPublisherPl
         return await EventPublisher.PublishEventWithResponseAsync(eventName, eventData, CancellationToken);
     }
 
+    [KernelFunction("PublishAgentEvent")]
+    [Description("Publishes a custom event to the SignalR hub for other agents in the same user account")]
     public async Task PublishAgentEventAsync(string eventName, Dictionary<string, string?> eventData)
     {
         Check.NotNull(EventPublisher, nameof(EventPublisher));
@@ -71,6 +78,8 @@ public class AgentEventPublisherPlugin : BaseAgentPlugin, IAgentEventPublisherPl
         await EventPublisher.PublishAgentEventAsync(eventName, eventData, CancellationToken);
     }
 
+    [KernelFunction("PublishAgentEventWithResponse")]
+    [Description("Publishes a custom event to the SignalR hub for other agents in the same user account and waits for responses")]
     public async Task<List<Dictionary<string, object?>>> PublishAgentEventWithResponseAsync(string eventName, Dictionary<string, string?> eventData)
     {
         Check.NotNull(EventPublisher, nameof(EventPublisher));
@@ -81,19 +90,6 @@ public class AgentEventPublisherPlugin : BaseAgentPlugin, IAgentEventPublisherPl
         }
 
         return await EventPublisher.PublishAgentEventWithResponseAsync(eventName, eventData, CancellationToken);
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(PublishEventAsync, "PublishEvent", "Publishes a custom event to the SignalR hub"),
-            Kernel.CreateFunctionFromMethod(PublishEventWithResponseAsync, "PublishEventWithResponse", "Publishes a custom event to the SignalR hub and waits for a response"),
-            Kernel.CreateFunctionFromMethod(PublishAgentEventAsync, "PublishAgentEvent", "Publishes a custom event to the SignalR hub for other agents in the same user account"),
-            Kernel.CreateFunctionFromMethod(PublishAgentEventWithResponseAsync, "PublishAgentEventWithResponse", "Publishes a custom event to the SignalR hub for other agents in the same user account and waits for responses")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 
     public Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)

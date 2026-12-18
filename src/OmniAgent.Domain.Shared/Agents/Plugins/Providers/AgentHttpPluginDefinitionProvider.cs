@@ -12,30 +12,7 @@ public class AgentHttpPluginDefinitionProvider : AgentPluginDefinitionProviderBa
                 Description = LS("Plugin.HttpDescription"),
                 Icon = "http",
                 DisplayOrder = 34,
-                PluginType = typeof(IAgentHttpPlugin),
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Http.Get"),
-                        Description = LS("Plugin.Http.GetDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Http.Post"),
-                        Description = LS("Plugin.Http.PostDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Http.Put"),
-                        Description = LS("Plugin.Http.PutDescription")
-                    },
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.Http.Delete"),
-                        Description = LS("Plugin.Http.DeleteDescription")
-                    }
-                ]
+                PluginType = typeof(IAgentHttpPlugin)
             }
         );
     }

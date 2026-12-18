@@ -70,14 +70,6 @@ public class AgentExternalAgentPluginDefinitionProvider : AgentPluginDefinitionP
                     },
                     new AgentPluginFieldDefinition
                     {
-                        Name = "RequireApproval",
-                        DisplayName = LS("Plugin.Approval.RequireApproval"),
-                        ValueType = typeof(bool),
-                        DefaultValue = true,
-                        Description = LS("Plugin.Approval.RequireApprovalDescription")
-                    },
-                    new AgentPluginFieldDefinition
-                    {
                         Name = "ApprovalDirectory",
                         DisplayName = LS("Plugin.Approval.ApprovalDirectory"),
                         ValueType = typeof(string),
@@ -115,14 +107,6 @@ public class AgentExternalAgentPluginDefinitionProvider : AgentPluginDefinitionP
                         ValueType = typeof(bool),
                         DefaultValue = true,
                         Description = LS("Plugin.ExternalAgent.StreamOutputDescription")
-                    }
-                ],
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.ExternalAgent.RunExternalAgent"),
-                        Description = LS("Plugin.ExternalAgent.RunExternalAgentDescription")
                     }
                 ]
             }

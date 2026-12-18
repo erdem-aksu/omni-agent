@@ -12,15 +12,7 @@ public class AgentVideoGenerationPluginDefinitionProvider : AgentPluginDefinitio
                 Description = LS("Plugin.VideoGenerationDescription"),
                 Icon = "video_library",
                 DisplayOrder = 22,
-                PluginType = typeof(IAgentVideoGenerationPlugin),
-                ToolDefinitions =
-                [
-                    new AgentPluginToolDefinition
-                    {
-                        DisplayName = LS("Plugin.VideoGeneration.GenerateVideo"),
-                        Description = LS("Plugin.VideoGeneration.GenerateVideoDescription")
-                    }
-                ]
+                PluginType = typeof(IAgentVideoGenerationPlugin)
             }
         );
     }

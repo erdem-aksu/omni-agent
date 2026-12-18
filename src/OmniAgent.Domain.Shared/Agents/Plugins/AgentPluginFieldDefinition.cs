@@ -27,6 +27,8 @@ public class AgentPluginFieldDefinition
 
     public bool IsHiddenToClients { get; init; }
 
+    public bool IsInternal { get; init; }
+
     public object? DefaultValue { get; init; }
 
     public List<NameValue>? SelectItems { get; init; }

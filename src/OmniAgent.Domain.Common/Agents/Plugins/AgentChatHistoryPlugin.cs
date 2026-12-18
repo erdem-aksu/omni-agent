@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.SemanticKernel;
@@ -12,6 +13,8 @@ public class AgentChatHistoryPlugin : BaseAgentPlugin, IAgentChatHistoryPlugin
 
     private readonly TimeSpan _retentionTime = TimeSpan.FromHours(1);
 
+    [KernelFunction("GetChatHistory")]
+    [Description("Get the chat history for a specific conversation")]
     public Task<List<string>> GetChatHistoryAsync(string conversationId)
     {
         var history = MemoryCache.Get<List<string>>($"ChatHistory_{conversationId}") ?? [];
@@ -19,6 +22,8 @@ public class AgentChatHistoryPlugin : BaseAgentPlugin, IAgentChatHistoryPlugin
         return Task.FromResult(history);
     }
 
+    [KernelFunction("AddMessageToHistory")]
+    [Description("Add a message to the chat history for a specific conversation")]
     public async Task AddMessageAsync(string conversationId, string message)
     {
         var chatHistory = await GetChatHistoryAsync(conversationId);
@@ -32,22 +37,12 @@ public class AgentChatHistoryPlugin : BaseAgentPlugin, IAgentChatHistoryPlugin
         MemoryCache.Set($"ChatHistory_{conversationId}", chatHistory, _retentionTime);
     }
 
+    [KernelFunction("ClearChatHistory")]
+    [Description("Clear the chat history for a specific conversation")]
     public Task ClearHistoryAsync(string conversationId)
     {
         MemoryCache.Remove($"ChatHistory_{conversationId}");
 
         return Task.CompletedTask;
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(GetChatHistoryAsync, "GetChatHistory", "Get the chat history for a specific conversation"),
-            Kernel.CreateFunctionFromMethod(AddMessageAsync, "AddMessageToHistory", "Add a message to the chat history for a specific conversation"),
-            Kernel.CreateFunctionFromMethod(ClearHistoryAsync, "ClearChatHistory", "Clear the chat history for a specific conversation")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 }

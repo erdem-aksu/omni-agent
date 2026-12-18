@@ -20,6 +20,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
     private DiscordSocketClient? _discordClient;
     private readonly SemaphoreSlim _messageSemaphore = new(10);
 
+    [KernelFunction("SendMessage")]
+    [Description("Sends a message to a Discord channel, optionally replying to a specific message")]
     public async Task SendMessageAsync(
         ulong channelId,
         string text,
@@ -43,6 +45,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
         );
     }
 
+    [KernelFunction("BanUser")]
+    [Description("Bans a user from the server")]
     public async Task<string> BanUserAsync(ulong guildId, ulong userId, string reason)
     {
         if (_discordClient == null)
@@ -67,6 +71,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
         return $"{user.Mention} has been banned from the server\nReason: {reason}";
     }
 
+    [KernelFunction("KickUser")]
+    [Description("Kicks a user from the server")]
     public async Task<string> KickUserAsync(ulong guildId, ulong userId, string reason)
     {
         if (_discordClient == null)
@@ -91,6 +97,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
         return $"{user.Mention} has been kicked from the server\nReason: {reason}";
     }
 
+    [KernelFunction("MuteUser")]
+    [Description("Mutes a user for a specified duration")]
     public async Task<string> MuteUserAsync(
         ulong guildId,
         ulong userId,
@@ -123,6 +131,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
         return $"{user.Mention} has been muted for {minutes} minutes\nReason: {reason}";
     }
 
+    [KernelFunction("DeleteMessage")]
+    [Description("Deletes a message")]
     public async Task<string> DeleteMessageAsync(ulong guildId, ulong channelId, ulong messageId, string reason)
     {
         if (_discordClient == null)
@@ -141,6 +151,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
         return $"Message has been deleted\nReason: {reason}";
     }
 
+    [KernelFunction("WarnUser")]
+    [Description("Warns a user")]
     public async Task<string> WarnUserAsync(
         ulong guildId,
         ulong channelId,
@@ -168,6 +180,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
         return $"<@{userId}> has been warned\nReason: {reason}";
     }
 
+    [KernelFunction("GetChannelMessages")]
+    [Description("Gets recent messages from a Discord channel")]
     public async Task<List<Dictionary<string, string>>> GetChannelMessagesAsync(ulong channelId, int limit = 10)
     {
         if (_discordClient == null)
@@ -195,6 +209,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
             .ToList();
     }
 
+    [KernelFunction("GetUserInfo")]
+    [Description("Gets information about a Discord user")]
     public async Task<Dictionary<string, string>> GetUserInfoAsync(ulong userId)
     {
         if (_discordClient == null)
@@ -214,6 +230,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
         };
     }
 
+    [KernelFunction("CreateChannel")]
+    [Description("Creates a new Discord channel")]
     public async Task<ulong> CreateChannelAsync(
         ulong guildId,
         string channelName,
@@ -244,6 +262,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
         return channel.Id;
     }
 
+    [KernelFunction("AddRole")]
+    [Description("Adds a role to a user")]
     public async Task AddRoleAsync(ulong userId, ulong roleId)
     {
         if (_discordClient == null)
@@ -270,6 +290,8 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
         }
     }
 
+    [KernelFunction("RemoveRole")]
+    [Description("Removes a role from a user")]
     public async Task RemoveRoleAsync(ulong userId, ulong roleId)
     {
         if (_discordClient == null)
@@ -294,26 +316,6 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
         {
             throw new Exception("Cannot remove role - user not in a guild");
         }
-    }
-
-    public override KernelPlugin CreateKernelPlugin()
-    {
-        var functions = new List<KernelFunction>
-        {
-            Kernel.CreateFunctionFromMethod(SendMessageAsync, "SendMessage", "Sends a message to a Discord channel, optionally replying to a specific message"),
-            Kernel.CreateFunctionFromMethod(BanUserAsync, "BanUser", "Bans a user from the server"),
-            Kernel.CreateFunctionFromMethod(KickUserAsync, "KickUser", "Kicks a user from the server"),
-            Kernel.CreateFunctionFromMethod(MuteUserAsync, "MuteUser", "Mutes a user for a specified duration"),
-            Kernel.CreateFunctionFromMethod(DeleteMessageAsync, "DeleteMessage", "Deletes a message"),
-            Kernel.CreateFunctionFromMethod(WarnUserAsync, "WarnUser", "Warns a user"),
-            Kernel.CreateFunctionFromMethod(GetChannelMessagesAsync, "GetChannelMessages", "Gets recent messages from a Discord channel"),
-            Kernel.CreateFunctionFromMethod(GetUserInfoAsync, "GetUserInfo", "Gets information about a Discord user"),
-            Kernel.CreateFunctionFromMethod(CreateChannelAsync, "CreateChannel", "Creates a new Discord channel"),
-            Kernel.CreateFunctionFromMethod(AddRoleAsync, "AddRole", "Adds a role to a user"),
-            Kernel.CreateFunctionFromMethod(RemoveRoleAsync, "RemoveRole", "Removes a role from a user")
-        };
-
-        return Kernel.CreatePluginFromFunctions(Definition.Name, functions);
     }
 
     public async Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)
