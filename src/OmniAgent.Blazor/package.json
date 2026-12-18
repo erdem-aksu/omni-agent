@@ -23,14 +23,14 @@
     "gulp": "^5.0.1",
     "gulp-clean-css": "^4.3.0",
     "gulp-if": "^3.0.0",
-    "gulp-postcss": "^8.0.0",
-    "gulp-sass": "^5.1.0",
+    "gulp-postcss": "^10.0.0",
+    "gulp-sass": "^6.0.1",
     "gulp-uglify-es": "^3.0.0",
     "micromatch": "^4.0.4",
-    "postcss": "^8.4.49",
+    "postcss": "^8.5.35",
     "postcss-scss": "^4.0.9",
-    "postcss-url": "^9.0.0",
-    "sass": "~1.49.0",
-    "tailwindcss": "^3.4.17"
+    "postcss-url": "^10.1.4",
+    "sass": "~1.109.0",
+    "tailwindcss": "^4.3.5"
   }
 }
