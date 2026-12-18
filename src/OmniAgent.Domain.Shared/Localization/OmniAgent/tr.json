@@ -42,6 +42,8 @@
     "AfterStepsFormat": "{0} sonra",
     "Agent": "Ajan",
     "AgentAlreadyUpToDate": "Agent zaten güncel durumda.",
+    "AgentCannotBeStarted": "Agent başlatılamaz, durumu: {0}.",
+    "AgentCannotBeStopped": "Agent durdurulamaz, durumu: {0}.",
     "AgentAuditEmptyText": "Ajanların yaptığı işlemler burada görünür.",
     "AgentAuditEmptyTitle": "Henüz ajan etkinliği yok",
     "AgentAuditLog": "Agent Denetim Günlüğü",

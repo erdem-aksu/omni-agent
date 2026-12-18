@@ -42,6 +42,8 @@
     "AfterStepsFormat": "after {0}",
     "Agent": "Agent",
     "AgentAlreadyUpToDate": "Agent is already up to date.",
+    "AgentCannotBeStarted": "Agent cannot be started because its status is {0}.",
+    "AgentCannotBeStopped": "Agent cannot be stopped because its status is {0}.",
     "AgentAuditEmptyText": "Actions taken by agents will appear here.",
     "AgentAuditEmptyTitle": "No agent activity yet",
     "AgentAuditLog": "Agent Audit Log",

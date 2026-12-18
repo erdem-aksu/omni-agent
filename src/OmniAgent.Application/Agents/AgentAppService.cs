@@ -854,11 +854,12 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
         var userId = CurrentUser.GetId();
 
-        var entity = await _agentRepository.GetAsync(
-            x => x.Id == id
-                 && (hasPermission || x.UserId == userId)
-                 && (x.Status == AgentStatus.Stopped || x.Status == AgentStatus.Error)
-        );
+        var entity = await _agentRepository.GetAsync(x => x.Id == id && (hasPermission || x.UserId == userId));
+
+        if (entity.Status is not (AgentStatus.Stopped or AgentStatus.Error))
+        {
+            throw new UserFriendlyException(L["AgentCannotBeStarted", entity.Status]);
+        }
 
         await _hangfireJobManager.EnqueueAsync<IAgentUpdateJob>(
             new AgentUpdateJobArgs(entity.Id)
@@ -875,11 +876,12 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
         var userId = CurrentUser.GetId();
 
-        var entity = await _agentRepository.GetAsync(
-            x => x.Id == id
-                 && (hasPermission || x.UserId == userId)
-                 && x.Status == AgentStatus.Running
-        );
+        var entity = await _agentRepository.GetAsync(x => x.Id == id && (hasPermission || x.UserId == userId));
+
+        if (entity.Status != AgentStatus.Running)
+        {
+            throw new UserFriendlyException(L["AgentCannotBeStopped", entity.Status]);
+        }
 
         await _hangfireJobManager.EnqueueAsync<IAgentUpdateJob>(
             new AgentUpdateJobArgs(entity.Id)
