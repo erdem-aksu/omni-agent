@@ -103,7 +103,7 @@ public class AgentSkillClientAppService : OmniAgentAppService, IAgentSkillClient
         var changes = files.Select(x => new AgentSkillProposals.FileChange(x.Path, x.Content))
             .Concat(deletedFiles.Select(x => new AgentSkillProposals.FileChange(x, null)))
             .ToList();
-        var normalizedName = name.ToLower();
+        var normalizedName = name.ToLowerInvariant();
         var skill = await AsyncExecuter.FirstOrDefaultAsync(
             (await _agentSkillRepository.WithDetailsAsync(x => x.Files))
             .Where(x => x.UserId == agent.UserId && x.Name.ToLower() == normalizedName)

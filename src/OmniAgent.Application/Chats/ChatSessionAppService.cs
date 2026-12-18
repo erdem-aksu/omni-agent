@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using OmniAgent.Agents;
+using OmniAgent.Data;
 using OmniAgent.Permissions;
 using Volo.Abp;
 using Volo.Abp.Authorization;
@@ -41,7 +42,39 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
     }
 
     [Authorize]
-    public async Task<List<ChatSessionListDto>> GetListAsync()
+    public async Task<PagedListDto<ChatSessionListDto>> GetPagedListAsync(ChatSessionListRequestDto input)
+    {
+        var canViewAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
+        var userId = CurrentUser.GetId();
+        var agents = await _agentRepository.GetQueryableAsync();
+        var search = input.Search?.Trim().ToLowerInvariant();
+
+        var query = (await _chatSessionRepository.GetQueryableAsync())
+            .Where(x => (canViewAll && !input.OwnedOnly) || x.UserId == userId)
+            .WhereIf(input.AgentId.HasValue, x => x.AgentId == input.AgentId)
+            .WhereIf(input.Mode.HasValue, x => x.Mode == input.Mode)
+            .WhereIf(
+                !string.IsNullOrEmpty(search),
+                x => x.Title.ToLower().Contains(search!)
+                     || agents.Any(a => a.Id == x.AgentId && a.Name.ToLower().Contains(search!))
+            );
+
+        var page = await query.ToPagedListAsync<ChatSession, ChatSession>(
+            input,
+            AsyncExecuter,
+            query: q => q.OrderByDescending(x => x.LastMessageAt).ThenByDescending(x => x.CreationTime)
+        );
+
+        var agentNames = await GetAgentNamesAsync(page.Items.Select(x => x.AgentId));
+        var participants = await GetParticipantsAsync(page.Items.Select(x => x.Id));
+
+        var items = page.Items.Select(x => MapToListDto(x, agentNames, participants)).ToList();
+
+        return new PagedListDto<ChatSessionListDto>(items, page.TotalCount, page.PageSize, page.PageIndex);
+    }
+
+    [Authorize]
+    public async Task<List<ChatSessionRegistrationDto>> GetRegistrationsAsync()
     {
         var canViewAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
         var userId = CurrentUser.GetId();
@@ -49,14 +82,25 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         var sessions = await AsyncExecuter.ToListAsync(
             (await _chatSessionRepository.GetQueryableAsync())
             .Where(x => canViewAll || x.UserId == userId)
-            .OrderByDescending(x => x.LastMessageAt)
-            .ThenByDescending(x => x.CreationTime)
+            .Select(
+                x => new
+                {
+                    x.Id,
+                    x.AgentId,
+                    ParticipantAgentIds = x.Participants.Select(p => p.AgentId).ToList()
+                }
+            )
         );
 
-        var agentNames = await GetAgentNamesAsync(sessions.Select(x => x.AgentId).Distinct());
-        var participants = await GetParticipantsAsync(sessions.Select(x => x.Id));
-
-        return sessions.Select(x => MapToListDto(x, agentNames, participants)).ToList();
+        return sessions
+            .Select(
+                x => new ChatSessionRegistrationDto
+                {
+                    SessionId = x.Id,
+                    AgentIds = [x.AgentId, .. x.ParticipantAgentIds]
+                }
+            )
+            .ToList();
     }
 
     [Authorize]

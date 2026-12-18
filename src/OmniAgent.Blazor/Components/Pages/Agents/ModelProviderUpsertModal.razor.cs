@@ -78,14 +78,7 @@ public partial class ModelProviderUpsertModal
         {
             try
             {
-                var providers = await AgentModelProviderAppService.GetListAsync();
-                var entity = providers.FirstOrDefault(x => x.EntityId == Id.Value);
-
-                if (entity == null)
-                {
-                    MudDialog.Cancel();
-                    return;
-                }
+                var entity = await AgentModelProviderAppService.GetAsync(Id.Value);
 
                 EditingEntity = new AgentModelProviderUpsertDto
                 {
@@ -130,17 +123,12 @@ public partial class ModelProviderUpsertModal
         }
     }
 
-    private void AddField()
-    {
+    private void AddField() =>
         EditingEntity?.Fields.Add(new AgentModelProviderFieldUpsertDto { Modality = AgentModelModality.Language, Type = "string" });
-    }
 
-    private void RemoveField(AgentModelProviderFieldUpsertDto field)
-    {
-        EditingEntity?.Fields.Remove(field);
-    }
+    private void RemoveField(AgentModelProviderFieldUpsertDto field) => EditingEntity?.Fields.Remove(field);
 
-    private async Task FormSubmit()
+    private async Task SaveClick(MouseEventArgs _args)
     {
         if (!await _editContext.ValidateAsync())
         {
@@ -163,10 +151,5 @@ public partial class ModelProviderUpsertModal
         Saving = false;
     }
 
-    private Task SaveClick(MouseEventArgs _args) => FormSubmit();
-
-    private void CancelButtonClick(MouseEventArgs args)
-    {
-        MudDialog.Cancel();
-    }
+    private void CancelButtonClick(MouseEventArgs _args) => MudDialog.Cancel();
 }

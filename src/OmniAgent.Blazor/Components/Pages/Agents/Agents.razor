@@ -2,7 +2,7 @@
 @layout MainLayout
 @using OmniAgent.Blazor.Components.Layout
 @attribute [Authorize]
-@using OmniAgent.Agents
+@using OmniAgent.Data
 @inherits OmniAgentComponentBase
 
 <PageTitle>@L["Agents"]</PageTitle>
@@ -12,59 +12,54 @@
 <PageHeader Icon="smart_toy" Title="@L["Agents"]" Subtitle="@L["AgentsPageSubtitle"]">
     @if (CanUpgradeAllAgents)
     {
-        <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Update" OnClick="@UpgradeAllAgentsVersionClick">@L["UpgradeAllAgentsVersion"]</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Update" OnClick="@UpgradeAllAgentsVersionAsync">@L["UpgradeAllAgentsVersion"]</MudButton>
     }
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewAgentClick">@L["NewAgent"]</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" Href="/agents/new">@L["NewAgent"]</MudButton>
 </PageHeader>
 
 <div class="oa-toolbar">
-    <ListSearch Value="@(_search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["Search"]"/>
-    @if (CanViewAllAgents && UserOptions.Count > 1)
+    <ListSearch Value="@(Filter.Search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["Search"]"/>
+    @if (CanViewAllAgents)
     {
         <div class="oa-filter">
-            <MudSelect T="Guid?" Value="@_userFilter" ValueChanged="@OnUserFilterChanged" Clearable="true" Placeholder="@L["Creator"]" Margin="Margin.Dense" Variant="Variant.Outlined">
-                @foreach (var user in UserOptions)
-                {
-                    <MudSelectItem Value="@user.Id">@user.Label</MudSelectItem>
-                }
-            </MudSelect>
+            <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@_selectedUser" ValueChanged="@OnUserFilterChanged" ItemsProvider="@LoadUsersAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)" Placeholder="@L["Creator"]" Clearable="true"/>
         </div>
     }
     <div class="w-full sm:w-44">
-        <MudDatePicker Date="@_dateFrom" DateChanged="@OnDateFromChanged" Placeholder="@L["StartDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+        <MudDatePicker Date="@Filter.CreationTimeFrom" DateChanged="@OnDateFromChanged" Placeholder="@L["StartDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
     </div>
     <div class="w-full sm:w-44">
-        <MudDatePicker Date="@_dateTo" DateChanged="@OnDateToChanged" Placeholder="@L["EndDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+        <MudDatePicker Date="@Filter.CreationTimeTo" DateChanged="@OnDateToChanged" Placeholder="@L["EndDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
     </div>
-    <ListSort Options="@GetSortOptions()" Value="@_sortBy" Descending="@_sortDescending" SortChanged="@OnSortChanged"/>
+    <ListSort Options="@GetSortOptions()" Value="@Sort.Property" Descending="@(Sort.SortOrder == GridPagedResultRequestDto.GridSortOrder.Descending)" SortChanged="@OnSortChanged"/>
     <div class="oa-chips">
-        <FilterChip Text="@L["All"]" Count="@CountFor(null)" Selected="@(_statusFilter == null)" OnClick="@(() => SetStatusFilter(null))"/>
+        <FilterChip Text="@L["All"]" Count="@CountFor(null)" Selected="@(Filter.Status == null)" OnClick="@(() => SetStatusFilter(null))"/>
         @foreach (var status in StatusValues)
         {
-            <FilterChip Text="@GetStatusName(status)" Count="@CountFor(status)" Selected="@(_statusFilter == status)" OnClick="@(() => SetStatusFilter(status))"/>
+            <FilterChip Text="@GetStatusName(status)" Count="@CountFor(status)" Selected="@(Filter.Status == status)" OnClick="@(() => SetStatusFilter(status))"/>
         }
     </div>
 </div>
 
 @if (!IsLoading)
 {
-    @if (Items.Count == 0)
+    if (Items.Total == 0 && !HasFilters)
     {
         <EmptyState Class="mb-8" Icon="smart_toy" Title="@L["AgentsEmptyTitle"]" Description="@L["AgentsEmptyText"]">
             <Actions>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewAgentClick">@L["NewAgent"]</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" Href="/agents/new">@L["NewAgent"]</MudButton>
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Storefront" Href="/library">@L["BrowseLibrary"]</MudButton>
             </Actions>
         </EmptyState>
     }
-    else if (Filtered.Count == 0)
+    else if (Items.Total == 0)
     {
         <EmptyState Class="mb-8" Filtered="true" OnClearFilters="@ClearFilters"/>
     }
     else
     {
         <div class="oa-item-grid mb-8">
-            @foreach (var item in PagedItems)
+            @foreach (var item in Items.Data)
             {
                 <div class="oa-card group relative flex h-full cursor-pointer flex-col gap-3 p-5 transition duration-300 hover:-translate-y-0.5 hover:border-emerald-400/50 hover:shadow-xl">
                     <div class="flex items-start gap-3">
@@ -72,7 +67,7 @@
                             <i class="material-icons text-2xl leading-none">smart_toy</i>
                         </span>
                         <div class="min-w-0 flex-1">
-                            <a href="@(item.IsShared ? "/chat" : $"{AgentListPath}/{item.Id}")" class="line-clamp-1 font-semibold leading-snug text-card-foreground after:absolute after:inset-0 after:content-['']">@item.Name</a>
+                            <a href="@(item.IsShared ? "/chat" : $"/agents/{item.Id}")" class="line-clamp-1 font-semibold leading-snug text-card-foreground after:absolute after:inset-0 after:content-['']">@item.Name</a>
                             <span class="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
                                 <span class="inline-block h-2 w-2 shrink-0 rounded-full @GetStatusDotClass(item.Status)"></span>@GetStatusName(item.Status)
                             </span>
@@ -90,11 +85,11 @@
                                 }
                                 else
                                 {
-                                    <MudMenuItem OnClick="@(() => OpenUpsertAsync(item))">@L["Edit"]</MudMenuItem>
+                                    <MudMenuItem Href="@($"/agents/{item.Id}")">@L["Edit"]</MudMenuItem>
                                     <MudMenuItem OnClick="@(() => ShareAsync(item))">@L["Share"]</MudMenuItem>
-                                    <MudMenuItem OnClick="@(() => ApproversAsync(item))">@L["TelegramApprovers"]</MudMenuItem>
+                                    <MudMenuItem OnClick="@(() => ApproversAsync(item))">@L["Approvers"]</MudMenuItem>
                                     <MudMenuItem Href="@($"/api/library/export/{item.Id}")">@L["ExportRecipe"]</MudMenuItem>
-                                    @if (CanUpgradeAllAgents)
+                                    if (CanUpgradeAllAgents)
                                     {
                                         <MudMenuItem OnClick="@(() => RegenerateClientTokenAsync(item))">@L["RegenerateAgentToken"]</MudMenuItem>
                                     }
@@ -104,7 +99,10 @@
                         </span>
                     </div>
 
-                    <span class="line-clamp-2 min-h-[2.5rem] text-sm text-muted-foreground">@item.Description</span>
+                    @if (!string.IsNullOrWhiteSpace(item.Description))
+                    {
+                        <span class="line-clamp-2 text-sm text-muted-foreground">@item.Description</span>
+                    }
 
                     <div class="flex flex-wrap items-center gap-2">
                         <span class="@($"oa-badge {(item.Version == AgentLatestVersion ? "oa-badge-success" : "oa-badge-warning")}")">@item.Version</span>
@@ -171,7 +169,7 @@
         </div>
 
         <div class="-mt-4 mb-8">
-            <ListPager Page="@(_page - 1)" PageChanged="@(value => OnPageChanged(value + 1))" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@Filtered.Count" PageSizeOptions="@([12, 24, 48, 96])"/>
+            <ListPager Page="@PageIndex" PageChanged="@LoadAsync" PageSize="@PageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@Items.Total" PageSizeOptions="@([12, 24, 48, 96])"/>
         </div>
     }
 }

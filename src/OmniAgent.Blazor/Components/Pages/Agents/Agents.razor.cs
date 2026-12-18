@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
 using OmniAgent.Agents;
 using OmniAgent.Blazor.Components.Pages.Nodes;
+using OmniAgent.Blazor.Components.Shared;
 using OmniAgent.Data;
 using OmniAgent.Extensions;
 using OmniAgent.Permissions;
@@ -20,7 +21,7 @@ public partial class Agents
     [Inject]
     private IAgentAppService AgentAppService { get; set; } = null!;
 
-    private List<AgentListDto> Items { get; set; } = [];
+    private AgentGridPagedResultDto Items { get; set; } = new() { Data = [] };
 
     private bool IsLoading { get; set; } = true;
 
@@ -29,73 +30,28 @@ public partial class Agents
 
     private string? AgentLatestVersion { get; set; }
 
-    private string? _search;
+    private AgentGridPagedResultRequestDto Filter { get; } = new()
+    {
+        Top = 12,
+        Sorts =
+        [
+            new GridPagedResultRequestDto.GridSortDescriptor
+            {
+                Property = nameof(AgentListDto.CreationTime),
+                SortOrder = GridPagedResultRequestDto.GridSortOrder.Descending
+            }
+        ]
+    };
 
-    private AgentStatus? _statusFilter;
+    private NameValueDto<Guid>? _selectedUser;
 
-    private Guid? _userFilter;
+    private GridPagedResultRequestDto.GridSortDescriptor Sort => Filter.Sorts[0];
 
-    private DateTime? _dateFrom;
+    private int PageSize => Filter.Top!.Value;
 
-    private DateTime? _dateTo;
-
-    private string _sortBy = nameof(AgentListDto.CreationTime);
-
-    private bool _sortDescending = true;
-
-    private int _page = 1;
-
-    private const string AgentListPath = "/agents";
-
-    private int _pageSize = 24;
-
-    private const int PageChunkSize = 1000;
+    private int PageIndex => (Filter.Skip ?? 0) / PageSize;
 
     private static readonly AgentStatus[] StatusValues = Enum.GetValues<AgentStatus>();
-
-    private List<(Guid Id, string Label)> UserOptions => Items
-        .Where(x => x.CreatorId.HasValue)
-        .GroupBy(x => x.CreatorId!.Value)
-        .Select(g => (Id: g.Key, Label: GetUserLabel(g.First())))
-        .OrderBy(x => x.Label, StringComparer.CurrentCultureIgnoreCase)
-        .ToList();
-
-    private List<AgentListDto> Filtered
-    {
-        get
-        {
-            var filtered = Items
-                .Where(x => _statusFilter == null || x.Status == _statusFilter)
-                .Where(x => _userFilter == null || x.CreatorId == _userFilter)
-                .Where(x => _dateFrom == null || x.CreationTime >= _dateFrom.Value)
-                .Where(x => _dateTo == null || x.CreationTime < _dateTo.Value.AddDays(1))
-                .Where(
-                    x => string.IsNullOrWhiteSpace(_search)
-                         || ContainsText(x.Name, _search)
-                         || (CanViewAllAgents
-                             && (ContainsText(x.UserName, _search) || ContainsText(x.UserEmail, _search) || ContainsText(x.ServerName, _search)))
-                );
-
-            Func<AgentListDto, object?> keySelector = _sortBy switch
-            {
-                nameof(AgentListDto.Name) => x => x.Name,
-                nameof(AgentListDto.LastModificationTime) => x => x.LastModificationTime,
-                _ => x => x.CreationTime
-            };
-
-            var comparer = _sortBy == nameof(AgentListDto.Name)
-                ? Comparer<object?>.Create((x, y) => StringComparer.CurrentCultureIgnoreCase.Compare(x as string, y as string))
-                : Comparer<object?>.Default;
-
-            return _sortDescending
-                ? filtered.OrderByDescending(keySelector, comparer).ToList()
-                : filtered.OrderBy(keySelector, comparer).ToList();
-        }
-    }
-
-    private int PageCount => Math.Max(1, (int)Math.Ceiling(Filtered.Count / (double)_pageSize));
-
-    private List<AgentListDto> PagedItems => Filtered.Skip((_page - 1) * _pageSize).Take(_pageSize).ToList();
 
     protected override async Task OnInitializedAsync()
     {
@@ -104,50 +60,23 @@ public partial class Agents
 
         AgentLatestVersion = await SettingProvider.GetOrNullAsync(OmniAgentSettings.Agent.LatestVersion);
 
-        await LoadAsync();
+        await LoadAsync(0);
     }
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(int pageIndex)
     {
         IsLoading = true;
 
         try
         {
-            // The server clamps each page to 1000 rows, so fetch every
-            // page and keep the full list for client-side filtering.
-            var loaded = new List<AgentListDto>();
-            var skip = 0;
+            Filter.Skip = pageIndex * PageSize;
 
-            while (true)
+            Items = await AgentAppService.GetGridPagedListAsync(Filter);
+
+            if (Items.Data.Count == 0 && Items.Total > 0 && pageIndex > 0)
             {
-                var result = await AgentAppService.GetGridPagedListAsync(
-                    new AgentGridPagedResultRequestDto
-                    {
-                        IncludeAllUsers = CanViewAllAgents,
-                        IncludeShared = true,
-                        Skip = skip,
-                        Top = PageChunkSize,
-                        Sorts =
-                        [
-                            new GridPagedResultRequestDto.GridSortDescriptor
-                            {
-                                Property = nameof(AgentListDto.CreationTime),
-                                SortOrder = GridPagedResultRequestDto.GridSortOrder.Descending
-                            }
-                        ]
-                    }
-                );
-
-                loaded.AddRange(result.Data);
-                skip += result.Data.Count;
-
-                if (result.Data.Count == 0 || skip >= result.Total)
-                {
-                    break;
-                }
+                await LoadAsync((Items.Total - 1) / PageSize);
             }
-
-            Items = loaded;
         }
         catch (Exception ex)
         {
@@ -155,21 +84,20 @@ public partial class Agents
         }
         finally
         {
-            _page = Math.Clamp(_page, 1, PageCount);
             IsLoading = false;
         }
     }
 
-    private void OnSearchChanged(string value)
+    private Task OnSearchChanged(string value)
     {
-        _search = value;
-        _page = 1;
+        Filter.Search = value;
+        return LoadAsync(0);
     }
 
-    private void OnPageSizeChanged(int pageSize)
+    private Task OnPageSizeChanged(int pageSize)
     {
-        _pageSize = pageSize;
-        _page = 1;
+        Filter.Top = pageSize;
+        return LoadAsync(0);
     }
 
     private Dictionary<string, string> GetSortOptions() => new()
@@ -179,60 +107,93 @@ public partial class Agents
         { nameof(AgentListDto.Name), L["Name"] }
     };
 
-    private void SetStatusFilter(AgentStatus? value)
+    private Task SetStatusFilter(AgentStatus? value)
     {
-        _statusFilter = value;
-        _page = 1;
+        Filter.Status = value;
+        return LoadAsync(0);
     }
 
-    private void OnPageChanged(int page) => _page = Math.Clamp(page, 1, PageCount);
-
-    private void OnUserFilterChanged(Guid? value)
+    private Task OnUserFilterChanged(NameValueDto<Guid>? value)
     {
-        _userFilter = value;
-        _page = 1;
+        _selectedUser = value;
+        Filter.UserId = value?.Value;
+        return LoadAsync(0);
     }
 
-    private void OnSortChanged((string? Value, bool Descending) sort)
+    private async Task<VirtualizedAutocompleteResult<NameValueDto<Guid>>> LoadUsersAsync(VirtualizedAutocompleteRequest request, CancellationToken token)
     {
-        _sortBy = sort.Value ?? nameof(AgentListDto.CreationTime);
-        _sortDescending = sort.Descending;
-        _page = 1;
+        try
+        {
+            var result = await AgentAppService.GetUserSelectListAsync(
+                new GridPagedResultRequestDto
+                {
+                    Skip = request.StartIndex,
+                    Top = request.Count,
+                    Filters = string.IsNullOrWhiteSpace(request.SearchText)
+                        ? []
+                        :
+                        [
+                            new GridPagedResultRequestDto.GridFilterDescriptor
+                            {
+                                Property = "Name",
+                                FilterOperator = GridPagedResultRequestDto.GridFilterOperator.ContainsIgnoreCase,
+                                FilterValue = request.SearchText
+                            }
+                        ]
+                }
+            );
+
+            return new VirtualizedAutocompleteResult<NameValueDto<Guid>>(result.Data, result.Total);
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
+
+        return new VirtualizedAutocompleteResult<NameValueDto<Guid>>([], 0);
     }
 
-    private void OnDateFromChanged(DateTime? value)
+    private Task OnSortChanged((string? Value, bool Descending) sort)
     {
-        _dateFrom = value;
-        _page = 1;
+        Sort.Property = sort.Value ?? nameof(AgentListDto.CreationTime);
+        Sort.SortOrder = sort.Descending ? GridPagedResultRequestDto.GridSortOrder.Descending : GridPagedResultRequestDto.GridSortOrder.Ascending;
+        return LoadAsync(0);
     }
 
-    private void OnDateToChanged(DateTime? value)
+    private Task OnDateFromChanged(DateTime? value)
     {
-        _dateTo = value;
-        _page = 1;
+        Filter.CreationTimeFrom = value;
+        return LoadAsync(0);
     }
 
-    private static string GetUserLabel(AgentListDto dto) =>
-        !string.IsNullOrWhiteSpace(dto.UserName)
-            ? dto.UserName
-            : !string.IsNullOrWhiteSpace(dto.UserEmail)
-                ? dto.UserEmail
-                : dto.CreatorId?.ToString() ?? string.Empty;
-
-    private void ClearFilters()
+    private Task OnDateToChanged(DateTime? value)
     {
-        _search = null;
-        _statusFilter = null;
-        _userFilter = null;
-        _dateFrom = null;
-        _dateTo = null;
-        _sortBy = nameof(AgentListDto.CreationTime);
-        _sortDescending = true;
-        _page = 1;
+        Filter.CreationTimeTo = value;
+        return LoadAsync(0);
+    }
+
+    private Task ClearFilters()
+    {
+        Filter.Search = null;
+        Filter.Status = null;
+        Filter.UserId = null;
+        Filter.CreationTimeFrom = null;
+        Filter.CreationTimeTo = null;
+        _selectedUser = null;
+        Sort.Property = nameof(AgentListDto.CreationTime);
+        Sort.SortOrder = GridPagedResultRequestDto.GridSortOrder.Descending;
+        return LoadAsync(0);
     }
 
     private int CountFor(AgentStatus? status) =>
-        status == null ? Items.Count : Items.Count(x => x.Status == status);
+        status == null ? Items.StatusCounts.Values.Sum() : Items.StatusCounts.GetValueOrDefault(status.Value);
+
+    private bool HasFilters =>
+        !string.IsNullOrWhiteSpace(Filter.Search)
+        || Filter.Status != null
+        || Filter.UserId != null
+        || Filter.CreationTimeFrom != null
+        || Filter.CreationTimeTo != null;
 
     private async Task DeleteEntityAsync(AgentListDto entity)
     {
@@ -242,7 +203,7 @@ public partial class Agents
             {
                 await AgentAppService.DeleteAsync(entity.Id);
 
-                await LoadAsync();
+                await LoadAsync(PageIndex);
             }
         }
         catch (Exception ex)
@@ -299,7 +260,7 @@ public partial class Agents
 
     private Task ApproversAsync(AgentListDto entity) =>
         AppDialogService.OpenAsync<AgentApproversModal>(
-            $"{L["TelegramApprovers"]} - {entity.Name}",
+            $"{L["Approvers"]} - {entity.Name}",
             new Dictionary<string, object?>
             {
                 { nameof(AgentApproversModal.AgentId), entity.Id }
@@ -310,17 +271,6 @@ public partial class Agents
                 FullWidth = true
             }
         );
-
-    private Task UpgradeAllAgentsVersionClick(MouseEventArgs _args) => UpgradeAllAgentsVersionAsync();
-
-    private Task NewAgentClick(MouseEventArgs _args) => OpenUpsertAsync();
-
-    private Task OpenUpsertAsync(AgentListDto? entity = null)
-    {
-        NavigationManager.NavigateTo($"{AgentListPath}/{entity?.Id.ToString() ?? "new"}");
-
-        return Task.CompletedTask;
-    }
 
     private async Task UpgradeAllAgentsVersionAsync()
     {
@@ -333,20 +283,17 @@ public partial class Agents
         {
             await AgentAppService.UpgradeAllAgentVersionsAsync();
 
-            await LoadAsync();
+            await LoadAsync(PageIndex);
+
+            await Message.Success(L["SuccessMessage"]);
         }
         catch (Exception ex)
         {
             await HandleErrorAsync(ex);
         }
-
-        await Message.Success(L["SuccessMessage"]);
     }
 
     private string GetStatusName(AgentStatus status) => status.GetLocalizedName(L);
-
-    private static bool ContainsText(string? value, string search) =>
-        !string.IsNullOrEmpty(value) && value.Contains(search, StringComparison.CurrentCultureIgnoreCase);
 
     private static string GetStatusDotClass(AgentStatus status) => status switch
     {

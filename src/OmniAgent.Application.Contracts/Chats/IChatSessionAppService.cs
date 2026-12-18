@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using OmniAgent.Data;
 using Volo.Abp.Application.Services;
 
 namespace OmniAgent.Chats;
 
 public interface IChatSessionAppService : IApplicationService
 {
-    Task<List<ChatSessionListDto>> GetListAsync();
+    Task<PagedListDto<ChatSessionListDto>> GetPagedListAsync(ChatSessionListRequestDto input);
+
+    Task<List<ChatSessionRegistrationDto>> GetRegistrationsAsync();
 
     Task<ChatSessionDto> GetAsync(Guid id);
 

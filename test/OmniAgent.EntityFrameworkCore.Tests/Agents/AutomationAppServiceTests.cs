@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using OmniAgent.Data;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
 using Shouldly;
@@ -178,14 +179,113 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
                 autoSave: true
             );
 
-            var visible = await AutomationService.GetListAsync(new AutomationListRequestDto { AgentId = agent.Id });
+            var visible = (await AutomationService.GetPagedListAsync(new AutomationListRequestDto { AgentId = agent.Id })).Items;
             visible.Select(x => x.Name).ShouldBe(["Visible"]);
             visible[0].AgentName.ShouldBe(agent.Name);
             visible[0].StepCount.ShouldBe(1);
 
-            var all = await AutomationService.GetListAsync(new AutomationListRequestDto { AgentId = agent.Id, IncludeSystem = true });
-            all.Count.ShouldBe(2);
-            all.ShouldContain(x => x.IsSystem && x.Name == "Chat");
+            var all = await AutomationService.GetPagedListAsync(new AutomationListRequestDto { AgentId = agent.Id, IncludeSystem = true });
+            all.TotalCount.ShouldBe(2);
+            all.Items.ShouldContain(x => x.IsSystem && x.Name == "Chat");
+        });
+    }
+
+    [Fact]
+    public async Task GetAgentSelectList_Should_Search_Page_And_Count()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var first = await CreateAgentAsync();
+            var second = await CreateAgentAsync();
+
+            await AutomationService.SaveAsync(NewSaveDto(first.Id, "One"));
+            await AutomationService.SaveAsync(NewSaveDto(first.Id, "Two"));
+            await AutomationService.SaveAsync(NewSaveDto(second.Id, "Three"));
+
+            var all = await AutomationService.GetAgentSelectListAsync(new AutomationAgentSelectRequestDto());
+            all.Data.Select(x => x.Value).ShouldBe([first.Id, second.Id], ignoreOrder: true);
+
+            var paged = await AutomationService.GetAgentSelectListAsync(new AutomationAgentSelectRequestDto { Skip = 0, Top = 1 });
+            paged.Total.ShouldBe(2);
+            paged.Data.Count.ShouldBe(1);
+
+            var searched = await AutomationService.GetAgentSelectListAsync(
+                new AutomationAgentSelectRequestDto
+                {
+                    Filters =
+                    [
+                        new GridPagedResultRequestDto.GridFilterDescriptor
+                        {
+                            Property = "Name",
+                            FilterOperator = GridPagedResultRequestDto.GridFilterOperator.ContainsIgnoreCase,
+                            FilterValue = second.Name.ToUpper()
+                        }
+                    ]
+                }
+            );
+            searched.Data.ShouldHaveSingleItem().Value.ShouldBe(second.Id);
+
+            var paused = await AutomationService.GetPagedListAsync(new AutomationListRequestDto { AgentId = first.Id, IsActive = false });
+            paused.TotalCount.ShouldBe(0);
+            paused.ActiveCount.ShouldBe(2);
+            paused.PausedCount.ShouldBe(0);
+        });
+    }
+
+    [Fact]
+    public async Task GetGridPagedList_Should_Return_Status_Counts_And_Owner_Select_List()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync();
+            var agentService = ServiceProvider.GetRequiredService<IAgentAppService>();
+
+            var running = await agentService.GetGridPagedListAsync(
+                new AgentGridPagedResultRequestDto { Search = agent.Name, Status = AgentStatus.Running }
+            );
+            running.Total.ShouldBe(0);
+            running.StatusCounts.ShouldContainKeyAndValue(AgentStatus.Stopped, 1);
+
+            var users = await agentService.GetUserSelectListAsync(
+                new GridPagedResultRequestDto
+                {
+                    Filters =
+                    [
+                        new GridPagedResultRequestDto.GridFilterDescriptor
+                        {
+                            Property = "Name",
+                            FilterOperator = GridPagedResultRequestDto.GridFilterOperator.ContainsIgnoreCase,
+                            FilterValue = CurrentUserId.ToString("N").ToUpper()
+                        }
+                    ]
+                }
+            );
+            users.Data.ShouldHaveSingleItem().Value.ShouldBe(CurrentUserId);
+        });
+    }
+    [Fact]
+    public async Task GetNodePagedList_Should_Filter_By_Tag_And_Return_Status_Counts()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var nodeRepository = ServiceProvider.GetRequiredService<IRepository<Node, Guid>>();
+
+            await nodeRepository.InsertAsync(
+                new Node { Name = $"node-{Guid.NewGuid():N}", Host = "localhost", Config = "{}", MaxAgents = 1, Tags = ["gpu", "eu"] },
+                autoSave: true
+            );
+            await nodeRepository.InsertAsync(
+                new Node { Name = $"node-{Guid.NewGuid():N}", Host = "localhost", Config = "{}", MaxAgents = 1, Tags = ["gpu", "us"] },
+                autoSave: true
+            );
+
+            var nodeService = ServiceProvider.GetRequiredService<INodeAppService>();
+
+            var tagged = await nodeService.GetPagedListAsync(new NodeListRequestDto { Tag = "us", Status = NodeStatusFilter.Online });
+            tagged.TotalCount.ShouldBe(0);
+            tagged.OfflineCount.ShouldBe(1);
+            tagged.OnlineCount.ShouldBe(0);
+            tagged.DisabledCount.ShouldBe(0);
         });
     }
 }

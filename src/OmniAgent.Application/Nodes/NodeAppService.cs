@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -37,9 +39,60 @@ public class NodeAppService : OmniAgentAppService, INodeAppService
     }
 
     [Authorize(OmniAgentPermissions.Nodes.Default)]
-    public async Task<GridPagedResultDto<NodeListDto>> GetGridPagedListAsync(GridPagedResultRequestDto input)
+    public async Task<NodePagedListDto> GetPagedListAsync(NodeListRequestDto input)
     {
-        return await _nodeRepository.ToPagedResultAsync<Node, NodeListDto>(input, AppObjectMapper);
+        var onlineSince = _clock.Now.AddSeconds(-NodeConsts.OnlineThresholdSeconds);
+        var search = input.Search?.Trim().ToLowerInvariant();
+
+        input.OrderBy ??= nameof(NodeListDto.Name);
+
+        var query = (await _nodeRepository.GetQueryableAsync())
+            .WhereIf(!string.IsNullOrEmpty(search), x => x.Name.ToLower().Contains(search!))
+            .WhereIf(input.Kind.HasValue, x => x.Kind == input.Kind)
+            .WhereIf(!string.IsNullOrWhiteSpace(input.Tag), x => x.Tags.Contains(input.Tag!));
+
+        var statusCounts = (await AsyncExecuter.ToListAsync(
+            query
+                .GroupBy(
+                    x => x.IsDisabled
+                        ? NodeStatusFilter.Disabled
+                        : x.OfflineSinceUtc == null && x.LastHeartbeatAtUtc >= onlineSince
+                            ? NodeStatusFilter.Online
+                            : NodeStatusFilter.Offline
+                )
+                .Select(g => new { Status = g.Key, Count = g.Count() })
+        )).ToDictionary(x => x.Status, x => x.Count);
+
+        var page = await query
+            .WhereIf(
+                input.Status == NodeStatusFilter.Online,
+                x => !x.IsDisabled && x.OfflineSinceUtc == null && x.LastHeartbeatAtUtc >= onlineSince
+            )
+            .WhereIf(
+                input.Status == NodeStatusFilter.Offline,
+                x => !x.IsDisabled && (x.OfflineSinceUtc != null || x.LastHeartbeatAtUtc == null || x.LastHeartbeatAtUtc < onlineSince)
+            )
+            .WhereIf(input.Status == NodeStatusFilter.Disabled, x => x.IsDisabled)
+            .ToPagedListAsync<NodeListDto>(input, AsyncExecuter, AppObjectMapper);
+
+        return new NodePagedListDto(page)
+        {
+            OnlineCount = statusCounts.GetValueOrDefault(NodeStatusFilter.Online),
+            OfflineCount = statusCounts.GetValueOrDefault(NodeStatusFilter.Offline),
+            DisabledCount = statusCounts.GetValueOrDefault(NodeStatusFilter.Disabled)
+        };
+    }
+
+    [Authorize(OmniAgentPermissions.Nodes.Default)]
+    public async Task<GridPagedResultDto<NameValueDto>> GetTagSelectListAsync(GridPagedResultRequestDto input)
+    {
+        var tags = (await _nodeRepository.GetQueryableAsync())
+            .SelectMany(x => x.Tags)
+            .Distinct()
+            .OrderBy(x => x)
+            .Select(x => new NameValueDto { Name = x, Value = x });
+
+        return await tags.ToPagedResultAsync(input, AsyncExecuter);
     }
 
     [Authorize(OmniAgentPermissions.Nodes.Default)]

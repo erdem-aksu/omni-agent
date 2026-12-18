@@ -7,7 +7,9 @@ namespace OmniAgent.Nodes;
 
 public interface INodeAppService : IApplicationService
 {
-    Task<GridPagedResultDto<NodeListDto>> GetGridPagedListAsync(GridPagedResultRequestDto input);
+    Task<NodePagedListDto> GetPagedListAsync(NodeListRequestDto input);
+
+    Task<GridPagedResultDto<NameValueDto>> GetTagSelectListAsync(GridPagedResultRequestDto input);
 
     Task<NodeDto> GetAsync(Guid id);
 

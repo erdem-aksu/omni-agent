@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using OmniAgent.Agents.Approvals;
 using OmniAgent.Agents.Jobs;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Agents.Providers;
@@ -79,30 +80,64 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
     }
 
     [Authorize]
-    public async Task<GridPagedResultDto<AgentListDto>> GetGridPagedListAsync(AgentGridPagedResultRequestDto input)
+    public async Task<AgentGridPagedResultDto> GetGridPagedListAsync(AgentGridPagedResultRequestDto input)
     {
-        var includeAllUsers = input.IncludeAllUsers && await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
+        var includeAllUsers = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
         var userId = CurrentUser.GetId();
+        var search = input.Search?.Trim().ToLowerInvariant();
 
-        // Filtering or sorting on a hidden property would reveal its value, so shared agents are left out then.
-        var sharedAgentIds = !includeAllUsers && input.IncludeShared && !UsesRestrictedSharedProperty(input)
+        var sharedAgentIds = !includeAllUsers && !UsesRestrictedSharedProperty(input)
             ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId)
             : [];
 
-        var result = await _agentRepository.ToPagedResultAsync<Agent, AgentListDto>(
-            input,
-            AppObjectMapper,
-            query: q => includeAllUsers ? q : q.Where(x => x.UserId == userId || sharedAgentIds.Contains(x.Id))
+        var query = (await _agentRepository.GetQueryableAsync())
+            .Where(x => includeAllUsers || x.UserId == userId || sharedAgentIds.Contains(x.Id))
+            .WhereIf(includeAllUsers && input.UserId.HasValue, x => x.UserId == input.UserId)
+            .WhereIf(input.CreationTimeFrom.HasValue, x => x.CreationTime >= input.CreationTimeFrom!.Value)
+            .WhereIf(input.CreationTimeTo.HasValue, x => x.CreationTime < input.CreationTimeTo!.Value.AddDays(1))
+            .WhereIf(
+                !string.IsNullOrEmpty(search),
+                x => x.Name.ToLower().Contains(search!)
+                     || (includeAllUsers
+                         && (x.User.UserName.ToLower().Contains(search!)
+                             || x.User.Email.ToLower().Contains(search!)
+                             || x.Node.Name.ToLower().Contains(search!)))
+            );
+
+        var statusCounts = await AsyncExecuter.ToListAsync(
+            query.GroupBy(x => x.Status).Select(g => new { Status = g.Key, Count = g.Count() })
         );
 
-        await FillActiveCountsAsync(result.Data);
+        var page = await query
+            .WhereIf(input.Status.HasValue, x => x.Status == input.Status)
+            .ToPagedResultAsync<AgentListDto>(input, AsyncExecuter, AppObjectMapper);
+
+        await FillActiveCountsAsync(page.Data);
 
         if (sharedAgentIds.Count > 0)
         {
-            await RedactSharedAgentsAsync(result.Data, sharedAgentIds, userId);
+            await RedactSharedAgentsAsync(page.Data, sharedAgentIds, userId);
         }
 
-        return result;
+        return new AgentGridPagedResultDto
+        {
+            Data = page.Data,
+            Total = page.Total,
+            StatusCounts = statusCounts.ToDictionary(x => x.Status, x => x.Count)
+        };
+    }
+
+    [Authorize(OmniAgentPermissions.Agents.Default)]
+    public async Task<GridPagedResultDto<NameValueDto<Guid>>> GetUserSelectListAsync(GridPagedResultRequestDto input)
+    {
+        var users = (await _agentRepository.GetQueryableAsync()).Select(x => x.User).Distinct();
+
+        return await users.ToPagedResultAsync<NameValueDto<Guid>>(
+            input,
+            AsyncExecuter,
+            AppObjectMapper,
+            q => q.OrderBy(x => x.Name).ThenBy(x => x.Value)
+        );
     }
 
     private static bool UsesRestrictedSharedProperty(GridPagedResultRequestDto input) =>
@@ -310,10 +345,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             }
 
             if (pluginDefinition.Name == "Telegram"
-                && TelegramApprovalBotManager.IsSameBot(
-                    pluginInput.Configuration.GetValueOrDefaultAs<string>("BotToken"),
-                    await LazyServiceProvider.LazyGetRequiredService<TelegramApprovalBotManager>().GetTokenAsync()
-                ))
+                && await LazyServiceProvider.LazyGetRequiredService<TelegramApprovalChannel>()
+                    .IsApprovalBotAsync(pluginInput.Configuration.GetValueOrDefaultAs<string>("BotToken")))
             {
                 throw new UserFriendlyException(L["TelegramApprovalBotTokenInUse"]);
             }
@@ -536,7 +569,6 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
 
         var ids = skillIds.ToHashSet();
 
-        // Only the owner may choose skills, and only their own; administrators cannot do it for them.
         if (entity.UserId != userId
             || await _agentSkillRepository.CountAsync(x => ids.Contains(x.Id) && x.UserId == userId) != ids.Count)
         {

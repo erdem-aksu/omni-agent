@@ -30,7 +30,9 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
             return Task.FromResult(new AgentDto { Id = Guid.NewGuid(), Name = input.Name, Version = input.Version });
         }
 
-        public Task<GridPagedResultDto<AgentListDto>> GetGridPagedListAsync(AgentGridPagedResultRequestDto input) => throw new NotImplementedException();
+        public Task<AgentGridPagedResultDto> GetGridPagedListAsync(AgentGridPagedResultRequestDto input) => throw new NotImplementedException();
+
+        public Task<GridPagedResultDto<NameValueDto<Guid>>> GetUserSelectListAsync(GridPagedResultRequestDto input) => throw new NotImplementedException();
 
         public Task<GridPagedResultDto<NameValueDto<Guid>>> GetSelectListAsync(GridPagedResultRequestDto input) => throw new NotImplementedException();
 

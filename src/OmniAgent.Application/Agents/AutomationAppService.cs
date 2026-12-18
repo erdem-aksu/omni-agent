@@ -47,25 +47,35 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
-    public async Task<List<ManagedAutomationSummaryDto>> GetListAsync(AutomationListRequestDto input)
+    public async Task<AutomationPagedListDto> GetPagedListAsync(AutomationListRequestDto input)
     {
         var includeAllUsers = input.IncludeAllUsers && await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
         var userId = CurrentUser.GetId();
+        var search = input.Search?.Trim().ToLowerInvariant();
 
-        var sharedAgentIds = !includeAllUsers && input.IncludeShared
-            ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId)
-            : [];
-
-        var query = (await _agentAutomationRepository.WithDetailsAsync(x => x.Agent))
-            .Where(x => includeAllUsers || x.Agent.UserId == userId || sharedAgentIds.Contains(x.AgentId))
+        var query = (await GetAccessibleQueryAsync(includeAllUsers, input.IncludeSystem))
             .WhereIf(input.AgentId.HasValue, x => x.AgentId == input.AgentId)
-            .WhereIf(!input.IncludeSystem, x => !x.IsSystem);
+            .WhereIf(input.HasExecution, x => x.LastExecution != null)
+            .WhereIf(
+                !string.IsNullOrEmpty(search),
+                x => x.Name.ToLower().Contains(search!)
+                     || (x.Description != null && x.Description.ToLower().Contains(search!))
+                     || x.Agent.Name.ToLower().Contains(search!)
+            );
 
-        var automations = await AsyncExecuter.ToListAsync(query);
+        var activeCounts = (await AsyncExecuter.ToListAsync(
+            query.GroupBy(x => x.IsActive).Select(g => new { IsActive = g.Key, Count = g.Count() })
+        )).ToDictionary(x => x.IsActive, x => x.Count);
 
-        return automations
-            .OrderBy(x => x.Agent.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+        var page = await query
+            .WhereIf(input.IsActive.HasValue, x => x.IsActive == input.IsActive)
+            .ToPagedListAsync<Automation, Automation>(
+                input,
+                AsyncExecuter,
+                query: q => q.OrderBy(x => x.Agent.Name).ThenBy(x => x.Name)
+            );
+
+        var items = page.Items
             .Select(
                 x => new ManagedAutomationSummaryDto
                 {
@@ -87,6 +97,61 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                 }
             )
             .ToList();
+
+        return new AutomationPagedListDto(items, page.TotalCount, page.PageSize, page.PageIndex)
+        {
+            ActiveCount = activeCounts.GetValueOrDefault(true),
+            PausedCount = activeCounts.GetValueOrDefault(false)
+        };
+    }
+
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task<GridPagedResultDto<NameValueDto<Guid>>> GetAgentSelectListAsync(AutomationAgentSelectRequestDto input)
+    {
+        var includeAllUsers = input.IncludeAllUsers && await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
+
+        var agents = (await GetAccessibleQueryAsync(includeAllUsers, input.IncludeSystem))
+            .Select(x => x.Agent)
+            .Distinct();
+
+        return await ToAgentSelectListAsync(agents, input);
+    }
+
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task<GridPagedResultDto<NameValueDto<Guid>>> GetTargetAgentSelectListAsync(GridPagedResultRequestDto input) =>
+        await ToAgentSelectListAsync(await GetTargetAgentQueryAsync(), input);
+
+    private Task<GridPagedResultDto<NameValueDto<Guid>>> ToAgentSelectListAsync(
+        IQueryable<Agent> agents,
+        GridPagedResultRequestDto input) =>
+        agents.ToPagedResultAsync<NameValueDto<Guid>>(
+            input,
+            AsyncExecuter,
+            AppObjectMapper,
+            q => q.OrderBy(x => x.Name).ThenBy(x => x.Value)
+        );
+
+    private async Task<IQueryable<Agent>> GetTargetAgentQueryAsync()
+    {
+        var canManageAgents = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
+        var userId = CurrentUser.GetId();
+
+        return (await _agentRepository.GetQueryableAsync()).Where(x => canManageAgents || x.UserId == userId);
+    }
+
+    private async Task<IQueryable<Automation>> GetAccessibleQueryAsync(bool includeAllUsers, bool includeSystem)
+    {
+        var userId = CurrentUser.GetId();
+
+        var sharedAgentIds = !includeAllUsers
+            ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId)
+            : [];
+
+        return (await _agentAutomationRepository.WithDetailsAsync(x => x.Agent))
+            .Where(x => includeAllUsers || x.Agent.UserId == userId || sharedAgentIds.Contains(x.AgentId))
+            .WhereIf(!includeSystem, x => !x.IsSystem);
     }
 
     [Authorize]
@@ -115,9 +180,8 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
             return ToEditDto(existing, existing.Agent.Name);
         }
 
-        var canManageAgents = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
-        var userId = CurrentUser.GetId();
-        var agent = await _agentRepository.GetAsync(x => x.Id == input.AgentId && (canManageAgents || x.UserId == userId));
+        var agent = await AsyncExecuter.FirstOrDefaultAsync((await GetTargetAgentQueryAsync()).Where(x => x.Id == input.AgentId))
+                    ?? throw new EntityNotFoundException(typeof(Agent), input.AgentId);
 
         var created = AutomationMerger.Create(ObjectMapper, input.Automation);
         created.AgentId = agent.Id;

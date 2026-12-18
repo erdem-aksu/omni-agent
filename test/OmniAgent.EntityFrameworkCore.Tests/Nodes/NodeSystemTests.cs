@@ -7,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using OmniAgent.Agents;
 using OmniAgent.BackgroundJobs;
-using OmniAgent.Data;
 using OmniAgent.Emailing;
 using OmniAgent.EntityFrameworkCore;
 using Shouldly;
@@ -193,8 +192,8 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
             )
         );
 
-        var list = await NodeAppService.GetGridPagedListAsync(new GridPagedResultRequestDto { Top = 1000 });
-        var item = list.Data.Single(x => x.Id == node.Id);
+        var list = await NodeAppService.GetPagedListAsync(new NodeListRequestDto { Search = node.Name });
+        var item = list.Items.Single(x => x.Id == node.Id);
 
         item.Tags.ShouldBe(new[] { "gpu" });
         item.IsDisabled.ShouldBeTrue();

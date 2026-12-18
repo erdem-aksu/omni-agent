@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentValidation;
 using Humanizer;
@@ -19,6 +20,7 @@ using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Blazor.Components.Shared;
 using OmniAgent.Clock;
+using OmniAgent.Data;
 using OmniAgent.Extensions;
 using OmniAgent.Helpers;
 using OmniAgent.Localization;
@@ -56,9 +58,9 @@ public partial class AutomationUpsert
 
     private AgentUpsertDto Agent { get; set; } = new();
 
-    private List<AgentListDto> UserAgents { get; set; } = [];
+    private NameValueDto<Guid>? SelectedAgent { get; set; }
 
-    private Guid? SelectedAgentId { get; set; }
+    private bool HasTargetAgents { get; set; }
 
     private Guid ExistingAgentId { get; set; }
 
@@ -113,7 +115,7 @@ public partial class AutomationUpsert
 
     private bool IsDirty => !IsLoading && Snapshot(EditingEntity) != _snapshot;
 
-    private Guid CurrentAgentId => IsNew ? SelectedAgentId ?? Guid.Empty : ExistingAgentId;
+    private Guid CurrentAgentId => IsNew ? SelectedAgent?.Value ?? Guid.Empty : ExistingAgentId;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -164,13 +166,32 @@ public partial class AutomationUpsert
                 };
                 IsSystem = false;
 
-                var agents = await AgentAppService.GetGridPagedListAsync(new AgentGridPagedResultRequestDto { Top = 200 });
-                UserAgents = agents.Data.OrderByDescending(x => x.Status == AgentStatus.Running).ThenBy(x => x.Name).ToList();
-                SelectedAgentId = QueryAgentId ?? UserAgents.FirstOrDefault()?.Id;
+                var agents = await AutomationAppService.GetTargetAgentSelectListAsync(new GridPagedResultRequestDto { Top = 1 });
+                HasTargetAgents = agents.Total > 0;
 
-                if (SelectedAgentId.HasValue)
+                var queryAgent = QueryAgentId.HasValue && HasTargetAgents
+                    ? (await AutomationAppService.GetTargetAgentSelectListAsync(
+                        new GridPagedResultRequestDto
+                        {
+                            Top = 1,
+                            Filters =
+                            [
+                                new GridPagedResultRequestDto.GridFilterDescriptor
+                                {
+                                    Property = nameof(NameValueDto<Guid>.Value),
+                                    FilterOperator = GridPagedResultRequestDto.GridFilterOperator.Equals,
+                                    FilterValue = QueryAgentId.Value.ToString()
+                                }
+                            ]
+                        }
+                    )).Data.FirstOrDefault()
+                    : null;
+
+                SelectedAgent = queryAgent ?? agents.Data.FirstOrDefault();
+
+                if (SelectedAgent != null)
                 {
-                    await LoadAgentContextAsync(SelectedAgentId.Value);
+                    await LoadAgentContextAsync(SelectedAgent.Value);
                 }
                 else
                 {
@@ -218,18 +239,53 @@ public partial class AutomationUpsert
         LoadAvailableEvents();
     }
 
-    private async Task OnAgentChanged(Guid? agentId)
+    private async Task<VirtualizedAutocompleteResult<NameValueDto<Guid>>> LoadTargetAgentsAsync(
+        VirtualizedAutocompleteRequest request,
+        CancellationToken token)
     {
-        SelectedAgentId = agentId;
+        try
+        {
+            var result = await AutomationAppService.GetTargetAgentSelectListAsync(
+                new GridPagedResultRequestDto
+                {
+                    Skip = request.StartIndex,
+                    Top = request.Count,
+                    Filters = string.IsNullOrWhiteSpace(request.SearchText)
+                        ? []
+                        :
+                        [
+                            new GridPagedResultRequestDto.GridFilterDescriptor
+                            {
+                                Property = nameof(NameValueDto<Guid>.Name),
+                                FilterOperator = GridPagedResultRequestDto.GridFilterOperator.ContainsIgnoreCase,
+                                FilterValue = request.SearchText
+                            }
+                        ]
+                }
+            );
 
-        if (!agentId.HasValue)
+            return new VirtualizedAutocompleteResult<NameValueDto<Guid>>(result.Data, result.Total);
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
+
+        return new VirtualizedAutocompleteResult<NameValueDto<Guid>>([], 0);
+    }
+
+    private async Task OnAgentChanged(NameValueDto<Guid>? agent)
+    {
+        SelectedAgent = agent;
+
+        if (agent == null)
         {
             return;
         }
 
         try
         {
-            await LoadAgentContextAsync(agentId.Value);
+            await LoadAgentContextAsync(agent.Value);
 
             foreach (var step in EditingEntity.Steps)
             {
@@ -373,7 +429,7 @@ public partial class AutomationUpsert
             return;
         }
 
-        if (IsNew && !SelectedAgentId.HasValue)
+        if (IsNew && SelectedAgent == null)
         {
             await Notify.Warn(L["SelectAgentFirst"]);
             return;

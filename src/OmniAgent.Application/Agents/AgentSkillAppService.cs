@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
+using OmniAgent.Data;
 using Volo.Abp;
 using Volo.Abp.Auditing;
 using Volo.Abp.Data;
@@ -49,24 +50,33 @@ public class AgentSkillAppService : OmniAgentAppService, IAgentSkillAppService
     public async Task<List<AgentSkillDto>> GetListAsync()
     {
         var userId = CurrentUser.GetId();
-        var entities = await _agentSkillRepository.GetListAsync(x => x.UserId == userId);
+        var query = (await _agentSkillRepository.GetQueryableAsync()).Where(x => x.UserId == userId);
 
-        // Counted in the query so that the file contents are not loaded.
-        var fileCountQuery = (await _agentSkillRepository.GetQueryableAsync())
-            .Where(x => x.UserId == userId)
-            .Select(x => new { x.Id, x.Files.Count });
-        var fileCounts = (await AsyncExecuter.ToListAsync(fileCountQuery)).ToDictionary(x => x.Id, x => x.Count);
+        return await AsyncExecuter.ToListAsync(
+            AppObjectMapper.ProjectTo<AgentSkill, AgentSkillDto>(query).OrderBy(x => x.Name)
+        );
+    }
 
-        return entities
-            .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(x =>
-                {
-                    var dto = ObjectMapper.Map<AgentSkill, AgentSkillDto>(x);
-                    dto.FileCount = fileCounts.GetValueOrDefault(x.Id);
-                    return dto;
-                }
-            )
-            .ToList();
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task<PagedListDto<AgentSkillDto>> GetPagedListAsync(PagedListRequestDto input)
+    {
+        var userId = CurrentUser.GetId();
+        var search = input.Search?.Trim().ToLowerInvariant();
+
+        input.OrderBy ??= nameof(AgentSkillDto.Name);
+
+        return await _agentSkillRepository.ToPagedListAsync<AgentSkill, AgentSkillDto>(
+            input,
+            AppObjectMapper,
+            query: q => q
+                .Where(x => x.UserId == userId)
+                .WhereIf(
+                    !string.IsNullOrEmpty(search),
+                    x => x.Name.ToLower().Contains(search!)
+                         || (x.Description != null && x.Description.ToLower().Contains(search!))
+                )
+        );
     }
 
     [Authorize]
@@ -247,7 +257,6 @@ public class AgentSkillAppService : OmniAgentAppService, IAgentSkillAppService
         return result;
     }
 
-    // Only reachable by a signed in user who owns the skill; agent workers have no user.
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task ApproveProposalAsync(Guid id, string? skillConcurrencyStamp)
@@ -298,7 +307,7 @@ public class AgentSkillAppService : OmniAgentAppService, IAgentSkillAppService
     private async Task SaveAsync(AgentSkill entity, AgentSkillUpsertDto input, bool isNew)
     {
         var name = input.Name.Trim();
-        var normalizedName = name.ToLower();
+        var normalizedName = name.ToLowerInvariant();
 
         if (await _agentSkillRepository.AnyAsync(
                 x => x.UserId == entity.UserId && x.Id != entity.Id && x.Name.ToLower() == normalizedName

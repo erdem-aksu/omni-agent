@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CronExpressionDescriptor;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
 using OmniAgent.Agents;
+using OmniAgent.Blazor.Components.Shared;
+using OmniAgent.Data;
 using OmniAgent.Extensions;
 using OmniAgent.Permissions;
 
@@ -18,26 +20,17 @@ public partial class AutomationList
     [Inject]
     private IAutomationAppService AutomationAppService { get; set; } = null!;
 
-    [Inject]
-    private IAgentAppService AgentAppService { get; set; } = null!;
+    private AutomationPagedListDto Items { get; set; } = new();
 
-    private List<ManagedAutomationSummaryDto> Items { get; set; } = [];
+    private AutomationListRequestDto Filter { get; } = new() { PageSize = 12 };
+
+    private NameValueDto<Guid>? _selectedAgent;
 
     private bool IsLoading { get; set; } = true;
 
     private bool CanViewAllUsers { get; set; }
 
     private bool HasAgents { get; set; } = true;
-
-    private string? _search;
-
-    private bool? _statusFilter;
-
-    private Guid? _agentFilter;
-
-    private bool _showSystem;
-
-    private bool _allUsers;
 
     private static readonly (bool? Value, string LabelKey)[] StatusOptions =
     [
@@ -46,22 +39,7 @@ public partial class AutomationList
         (false, "Paused")
     ];
 
-    private List<ManagedAutomationSummaryDto> Filtered => Items
-        .Where(x => _statusFilter == null || x.IsActive == _statusFilter)
-        .Where(x => _agentFilter == null || x.AgentId == _agentFilter)
-        .Where(
-            x => string.IsNullOrWhiteSpace(_search)
-                 || ContainsText(x.Name, _search)
-                 || ContainsText(x.Description, _search)
-                 || ContainsText(x.AgentName, _search)
-        )
-        .ToList();
-
-    private List<(Guid Id, string Name)> AgentOptions => Items
-        .GroupBy(x => x.AgentId)
-        .Select(x => (x.Key, x.First().AgentName ?? string.Empty))
-        .OrderBy(x => x.Item2, StringComparer.CurrentCultureIgnoreCase)
-        .ToList();
+    private bool HasActiveFilters => !string.IsNullOrWhiteSpace(Filter.Search) || Filter.IsActive != null || Filter.AgentId != null;
 
     protected override async Task OnInitializedAsync()
     {
@@ -69,31 +47,31 @@ public partial class AutomationList
 
         try
         {
-            var agents = await AgentAppService.GetGridPagedListAsync(new AgentGridPagedResultRequestDto { Top = 1 });
+            var agents = await AutomationAppService.GetTargetAgentSelectListAsync(new GridPagedResultRequestDto { Top = 1 });
             HasAgents = agents.Total > 0;
         }
-        catch
+        catch (Exception ex)
         {
-            // ignore
+            await HandleErrorAsync(ex);
         }
 
-        await LoadAsync();
+        await LoadAsync(0);
     }
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(int pageIndex)
     {
         IsLoading = true;
 
         try
         {
-            Items = await AutomationAppService.GetListAsync(
-                new AutomationListRequestDto
-                {
-                    IncludeAllUsers = _allUsers,
-                    IncludeSystem = _showSystem,
-                    IncludeShared = true
-                }
-            );
+            Filter.PageIndex = pageIndex;
+
+            Items = await AutomationAppService.GetPagedListAsync(Filter);
+
+            if (Items.Items.Count == 0 && Items.TotalCount > 0 && pageIndex > 0)
+            {
+                await LoadAsync(Items.TotalPages - 1);
+            }
         }
         catch (Exception ex)
         {
@@ -106,34 +84,101 @@ public partial class AutomationList
     }
 
     private void NewAutomationClick(MouseEventArgs _args) =>
-        NavigationManager.NavigateTo(_agentFilter.HasValue ? $"/automations/new?agentId={_agentFilter}" : "/automations/new");
+        NavigationManager.NavigateTo(Filter.AgentId.HasValue ? $"/automations/new?agentId={Filter.AgentId}" : "/automations/new");
 
-    private void OnSearchChanged(string value) => _search = value;
-
-    private void OnAgentFilterChanged(Guid? value) => _agentFilter = value;
-
-    private void SetStatusFilter(bool? value) => _statusFilter = value;
-
-    private void ClearFilters()
+    private Task OnSearchChanged(string value)
     {
-        _search = null;
-        _statusFilter = null;
-        _agentFilter = null;
+        Filter.Search = value;
+        return LoadAsync(0);
     }
 
-    private async Task OnShowSystemChanged(bool value)
+    private Task OnAgentFilterChanged(NameValueDto<Guid>? value)
     {
-        _showSystem = value;
-        await LoadAsync();
+        _selectedAgent = value;
+        Filter.AgentId = value?.Value;
+        return LoadAsync(0);
     }
 
-    private async Task OnAllUsersChanged(bool value)
+    private async Task<VirtualizedAutocompleteResult<NameValueDto<Guid>>> LoadAgentsAsync(VirtualizedAutocompleteRequest request, CancellationToken token)
     {
-        _allUsers = value;
-        await LoadAsync();
+        try
+        {
+            var result = await AutomationAppService.GetAgentSelectListAsync(
+                new AutomationAgentSelectRequestDto
+                {
+                    IncludeAllUsers = Filter.IncludeAllUsers,
+                    IncludeSystem = Filter.IncludeSystem,
+                    Skip = request.StartIndex,
+                    Top = request.Count,
+                    Filters = string.IsNullOrWhiteSpace(request.SearchText)
+                        ? []
+                        :
+                        [
+                            new GridPagedResultRequestDto.GridFilterDescriptor
+                            {
+                                Property = nameof(NameValueDto<Guid>.Name),
+                                FilterOperator = GridPagedResultRequestDto.GridFilterOperator.ContainsIgnoreCase,
+                                FilterValue = request.SearchText
+                            }
+                        ]
+                }
+            );
+
+            return new VirtualizedAutocompleteResult<NameValueDto<Guid>>(result.Data, result.Total);
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
+
+        return new VirtualizedAutocompleteResult<NameValueDto<Guid>>([], 0);
     }
 
-    private int CountFor(bool? status) => status == null ? Items.Count : Items.Count(x => x.IsActive == status);
+    private Task SetStatusFilter(bool? value)
+    {
+        Filter.IsActive = value;
+        return LoadAsync(0);
+    }
+
+    private Task ClearFilters()
+    {
+        Filter.Search = null;
+        Filter.IsActive = null;
+        Filter.AgentId = null;
+        _selectedAgent = null;
+        return LoadAsync(0);
+    }
+
+    private Task OnPageChanged(int page) => LoadAsync(page);
+
+    private Task OnPageSizeChanged(int pageSize)
+    {
+        Filter.PageSize = pageSize;
+        return LoadAsync(0);
+    }
+
+    private Task OnShowSystemChanged(bool value)
+    {
+        Filter.IncludeSystem = value;
+        Filter.AgentId = null;
+        _selectedAgent = null;
+        return LoadAsync(0);
+    }
+
+    private Task OnAllUsersChanged(bool value)
+    {
+        Filter.IncludeAllUsers = value;
+        Filter.AgentId = null;
+        _selectedAgent = null;
+        return LoadAsync(0);
+    }
+
+    private int CountFor(bool? status) => status switch
+    {
+        null => Items.ActiveCount + Items.PausedCount,
+        true => Items.ActiveCount,
+        false => Items.PausedCount
+    };
 
     private async Task ToggleActiveAsync(ManagedAutomationSummaryDto item, bool isActive)
     {
@@ -151,7 +196,7 @@ public partial class AutomationList
                 }
             );
 
-            item.IsActive = isActive;
+            await LoadAsync(Filter.PageIndex);
         }
         catch (Exception ex)
         {
@@ -177,12 +222,9 @@ public partial class AutomationList
 
         if (result is true)
         {
-            await LoadAsync();
+            await LoadAsync(Filter.PageIndex);
         }
     }
-
-    private static bool ContainsText(string? value, string search) =>
-        !string.IsNullOrEmpty(value) && value.Contains(search, StringComparison.CurrentCultureIgnoreCase);
 
     private static string GetRunStateKey(ManagedAutomationSummaryDto item) => item.Status switch
     {

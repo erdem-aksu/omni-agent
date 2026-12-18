@@ -48,14 +48,14 @@ else
     <div class="chat-layout">
         <aside class="chat-sidebar @(_isSidebarOpen ? "chat-sidebar-open" : "")">
             <div class="chat-sidebar-search">
-                <MudTextField T="string" Value="@SearchText" ValueChanged="@OnChatSearchChanged" Placeholder="@L["Search"]" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                <MudTextField T="string" Value="@SessionFilter.Search" ValueChanged="@OnChatSearchChanged" Placeholder="@L["Search"]" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
                               Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"/>
             </div>
             <div class="chat-session-list">
                 @foreach (var group in SessionGroups)
                 {
                     <div class="chat-session-group-title">@group.Key</div>
-                    @foreach (var session in group)
+                    foreach (var session in group)
                     {
                         <div class="chat-session-item @(session.Id == ActiveSession?.Id ? "chat-session-item-active" : "")" @onclick="() => SelectSessionAsync(session)">
                             <div class="chat-session-info">
@@ -85,6 +85,12 @@ else
                 @if (!SessionGroups.Any())
                 {
                     <div class="chat-session-empty">@L["ChatNoSessions"]</div>
+                }
+                @if (_hasMoreSessions)
+                {
+                    <div class="flex justify-center">
+                        <MudIconButton Icon="@Icons.Material.Filled.ExpandMore" Size="Size.Small" Disabled="@_isLoadingSessions" OnClick="@LoadMoreSessionsAsync"/>
+                    </div>
                 }
             </div>
             <div class="chat-fleet-section">
@@ -144,7 +150,7 @@ else
                 <div class="chat-messages-container flex flex-col">
                     @foreach (var message in ChatMessages)
                     {
-                        @if (message.Role == ChatMessageRole.System)
+                        if (message.Role == ChatMessageRole.System)
                         {
                             <div class="chat-message-wrapper flex flex-row justify-center">
                                 <div class="chat-system-message">
@@ -162,6 +168,10 @@ else
                                         {
                                             <i class="material-icons animate-spin" style="font-size: 16px">sync</i>
                                         }
+                                        else if (message.ToolStatus == ToolStatusAwaitingApproval)
+                                        {
+                                            <i class="material-icons" style="font-size: 16px; color: #f59e0b">pending_actions</i>
+                                        }
                                         else if (message.ToolStatus == "error")
                                         {
                                             <i class="material-icons" style="font-size: 16px; color: #ef4444">error</i>
@@ -171,6 +181,10 @@ else
                                             <i class="material-icons" style="font-size: 16px; color: #22c55e">check_circle</i>
                                         }
                                         <span class="chat-tool-title">@message.ToolTitle</span>
+                                        @if (message.ToolStatus == ToolStatusAwaitingApproval)
+                                        {
+                                            <span class="oa-badge oa-badge-warning">@L["ChatToolAwaitingApproval"]</span>
+                                        }
                                         @if (!string.IsNullOrEmpty(GetToolDurationText(message)))
                                         {
                                             <span class="text-muted">@GetToolDurationText(message)</span>
@@ -354,6 +368,33 @@ else
                                 <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" StartIcon="@Icons.Material.Filled.Close" Disabled="@_busyPendingActions.Contains(pendingAction.Id)" OnClick="@(() => CancelPendingActionAsync(pendingAction))">@L["ChatPendingActionCancel"]</MudButton>
                             </div>
                         }
+                    </div>
+                }
+
+                @foreach (var approval in _pendingApprovals)
+                {
+                    <div class="chat-pending-card chat-pending-card-dangerous" style="margin: 0.5rem 0.75rem 0">
+                        <div class="flex flex-row items-center gap-2">
+                            <i class="material-icons" style="font-size: 18px">pending_actions</i>
+                            <span class="text-sm font-medium">@L["ChatApprovalTitle"]</span>
+                            <span class="oa-badge oa-badge-warning">@L["ChatToolAwaitingApproval"]</span>
+                        </div>
+                        <OverflowText Text="@approval.Action" Title="@L["Action"]" Lines="3"/>
+                        <div class="text-xs text-muted">
+                            @if (!string.IsNullOrWhiteSpace(approval.AgentName))
+                            {
+                                <span>@L["AgentName"]: @approval.AgentName • </span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(approval.PluginName))
+                            {
+                                <span>@L["PluginName"]: @approval.PluginName • </span>
+                            }
+                            <span>@L["ExpiresAt"]: @approval.ExpiresAtUtc.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)</span>
+                        </div>
+                        <div class="flex flex-row items-center gap-2">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Check" Disabled="@_decidingApprovals.Contains(approval.Id)" OnClick="@(() => DecideApprovalAsync(approval, true))">@L["Approve"]</MudButton>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Close" Disabled="@_decidingApprovals.Contains(approval.Id)" OnClick="@(() => DecideApprovalAsync(approval, false))">@L["Reject"]</MudButton>
+                        </div>
                     </div>
                 }
 

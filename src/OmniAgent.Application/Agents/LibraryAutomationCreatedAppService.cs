@@ -51,13 +51,14 @@ public class LibraryAutomationCreatedAppService : OmniAgentAppService, ILibraryA
     public async Task<PagedListDto<LibraryAutomationCreatedDto>> GetCreatedLibraryAutomationsAsync(LibraryAutomationCreatedListRequestDto input)
     {
         var userId = CurrentUser.GetId();
+        var search = input.Search?.Trim().ToLowerInvariant();
 
         var result = await _templateRepository.ToPagedListAsync<LibraryAutomation, LibraryAutomationCreatedDto>(
             input,
             AppObjectMapper,
             query: q => q.Where(x => x.UserId == userId)
                 .If(input.Status.HasValue, iq => iq.Where(x => x.Status == input.Status!.Value))
-                .If(!string.IsNullOrWhiteSpace(input.Search), iq => iq.Where(x => x.Name.ToLower().Contains(input.Search!.ToLower()) || (x.Description != null && x.Description.ToLower().Contains(input.Search!.ToLower()))))
+                .If(!string.IsNullOrEmpty(search), iq => iq.Where(x => x.Name.ToLower().Contains(search!) || (x.Description != null && x.Description.ToLower().Contains(search!))))
         );
 
         foreach (var dto in result.Items)

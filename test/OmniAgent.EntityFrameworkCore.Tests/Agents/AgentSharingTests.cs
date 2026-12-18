@@ -57,7 +57,7 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
 
                 using (SignIn(scenario.Member))
                 {
-                    var agents = await AgentService.GetGridPagedListAsync(new AgentGridPagedResultRequestDto { IncludeShared = true });
+                    var agents = await AgentService.GetGridPagedListAsync(new AgentGridPagedResultRequestDto());
                     var shared = agents.Data.ShouldHaveSingleItem();
 
                     shared.Id.ShouldBe(scenario.Agent.Id);
@@ -69,8 +69,9 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
                     shared.PluginsCount.ShouldBe(0);
                     shared.McpServersCount.ShouldBe(0);
 
-                    var automations = await AutomationService.GetListAsync(new AutomationListRequestDto { IncludeShared = true });
-                    automations.ShouldHaveSingleItem().IsShared.ShouldBeTrue();
+                    var automations = await AutomationService.GetPagedListAsync(new AutomationListRequestDto());
+                    automations.Items.ShouldHaveSingleItem().IsShared.ShouldBeTrue();
+                    (await AutomationService.GetTargetAgentSelectListAsync(new GridPagedResultRequestDto())).Total.ShouldBe(0);
 
                     await AutomationService.TriggerManualAutomationAsync(
                         new TriggerManualAutomationRequestDto { AutomationId = scenario.Automation.Id }
@@ -106,14 +107,14 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
                 {
                     memberSession = await ChatService.CreateAsync(new CreateChatSessionDto { AgentId = scenario.Agent.Id });
 
-                    (await ChatService.GetListAsync()).ShouldHaveSingleItem().Id.ShouldBe(memberSession.Id);
+                    (await ChatService.GetPagedListAsync(new ChatSessionListRequestDto())).Items.ShouldHaveSingleItem().Id.ShouldBe(memberSession.Id);
                     await Should.ThrowAsync<EntityNotFoundException>(() => ChatService.GetAsync(ownerSession.Id));
                     await Should.ThrowAsync<EntityNotFoundException>(() => ChatService.AppendMessageAsync(UserMessage(ownerSession.Id)));
                 }
 
                 using (SignIn(scenario.Owner))
                 {
-                    (await ChatService.GetListAsync()).ShouldHaveSingleItem().Id.ShouldBe(ownerSession.Id);
+                    (await ChatService.GetPagedListAsync(new ChatSessionListRequestDto())).Items.ShouldHaveSingleItem().Id.ShouldBe(ownerSession.Id);
                     await Should.ThrowAsync<EntityNotFoundException>(() => ChatService.GetAsync(memberSession.Id));
                 }
             }
@@ -153,11 +154,11 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
                         () => ServiceProvider.GetRequiredService<ILibraryAutomationPublicAppService>().ExportAsync(agentId)
                     );
                     await Should.ThrowAsync<AbpAuthorizationException>(
-                        () => ServiceProvider.GetRequiredService<IApprovalAppService>().GetPendingAsync()
+                        () => ServiceProvider.GetRequiredService<IApprovalAppService>().GetPendingGridPagedListAsync(new GridPagedResultRequestDto())
                     );
-                    await Should.ThrowAsync<AbpAuthorizationException>(
+                    await Should.ThrowAsync<UserFriendlyException>(
                         () => ServiceProvider.GetRequiredService<IApprovalAppService>()
-                            .DecideAsync(new ApprovalDecideDto { RequestId = Guid.NewGuid(), Approved = true })
+                            .DecideAsync(new ApprovalDecideDto { Id = Guid.NewGuid(), Approved = true })
                     );
 
                     var logs = await ServiceProvider.GetRequiredService<IAgentLogAppService>()
@@ -285,7 +286,6 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
                     var result = await AgentService.GetGridPagedListAsync(
                         new AgentGridPagedResultRequestDto
                         {
-                            IncludeShared = true,
                             Filters =
                             [
                                 new GridPagedResultRequestDto.GridFilterDescriptor
@@ -444,7 +444,7 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
 
                 using (SignIn(scenario.Member))
                 {
-                    var sessionIds = (await ChatService.GetListAsync()).Select(x => x.Id).ToList();
+                    var sessionIds = (await ChatService.GetPagedListAsync(new ChatSessionListRequestDto())).Items.Select(x => x.Id).ToList();
 
                     AgentActivityRedaction.CanSeeText(chatting, sessionIds, isSharedAgent: true).ShouldBeTrue();
                     AgentActivityRedaction.CanSeeText(automation, sessionIds, isSharedAgent: true).ShouldBeFalse();
@@ -452,7 +452,7 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
 
                 using (SignIn(scenario.Owner))
                 {
-                    var sessionIds = (await ChatService.GetListAsync()).Select(x => x.Id).ToList();
+                    var sessionIds = (await ChatService.GetPagedListAsync(new ChatSessionListRequestDto())).Items.Select(x => x.Id).ToList();
 
                     AgentActivityRedaction.CanSeeText(chatting, sessionIds, isSharedAgent: false).ShouldBeFalse();
                     AgentActivityRedaction.CanSeeText(automation, sessionIds, isSharedAgent: false).ShouldBeTrue();
@@ -502,10 +502,10 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
 
     private async Task ShouldHaveNoAccessAsync(Scenario scenario)
     {
-        var agents = await AgentService.GetGridPagedListAsync(new AgentGridPagedResultRequestDto { IncludeShared = true });
+        var agents = await AgentService.GetGridPagedListAsync(new AgentGridPagedResultRequestDto());
 
         agents.Total.ShouldBe(0);
-        (await AutomationService.GetListAsync(new AutomationListRequestDto { IncludeShared = true })).ShouldBeEmpty();
+        (await AutomationService.GetPagedListAsync(new AutomationListRequestDto())).Items.ShouldBeEmpty();
         (await ChatService.GetChatableAgentsAsync()).ShouldBeEmpty();
 
         await Should.ThrowAsync<EntityNotFoundException>(

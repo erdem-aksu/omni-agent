@@ -17,7 +17,7 @@
 
 <PageTitle>@(!EditingEntity.Id.HasValue ? L["AddAgent"] : $"{L["EditAgent"]} - {InitialEntityName}")</PageTitle>
 
-<PageHeader Icon="smart_toy" Title="@(!EditingEntity.Id.HasValue ? L["AddAgent"] : $"{L["EditAgent"]} - {InitialEntityName}")" Subtitle="@L["AutomationEditorSubtitle"]" BackHref="@AgentListPath" BackText="@L["Agents"]">
+<PageHeader Icon="smart_toy" Title="@(!EditingEntity.Id.HasValue ? L["AddAgent"] : $"{L["EditAgent"]} - {InitialEntityName}")" Subtitle="@L["AutomationEditorSubtitle"]" BackHref="/agents" BackText="@L["Agents"]">
     <TitleSuffix>
         @if (EditingEntity.Id.HasValue)
         {

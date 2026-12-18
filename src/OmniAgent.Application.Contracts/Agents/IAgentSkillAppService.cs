@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using OmniAgent.Data;
 using Volo.Abp.Application.Services;
 
 namespace OmniAgent.Agents;
@@ -8,6 +9,8 @@ namespace OmniAgent.Agents;
 public interface IAgentSkillAppService : IApplicationService
 {
     Task<List<AgentSkillDto>> GetListAsync();
+
+    Task<PagedListDto<AgentSkillDto>> GetPagedListAsync(PagedListRequestDto input);
 
     Task<AgentSkillDto> GetAsync(Guid id);
 

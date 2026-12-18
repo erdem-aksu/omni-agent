@@ -7,7 +7,9 @@ namespace OmniAgent.Agents;
 
 public interface IAgentAppService : IApplicationService
 {
-    Task<GridPagedResultDto<AgentListDto>> GetGridPagedListAsync(AgentGridPagedResultRequestDto input);
+    Task<AgentGridPagedResultDto> GetGridPagedListAsync(AgentGridPagedResultRequestDto input);
+
+    Task<GridPagedResultDto<NameValueDto<Guid>>> GetUserSelectListAsync(GridPagedResultRequestDto input);
 
     Task<GridPagedResultDto<NameValueDto<Guid>>> GetSelectListAsync(GridPagedResultRequestDto input);
 

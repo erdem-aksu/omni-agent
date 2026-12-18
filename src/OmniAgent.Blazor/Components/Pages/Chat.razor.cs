@@ -42,12 +42,19 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
     private IChatPendingActionAppService ChatPendingActionAppService { get; set; } = null!;
 
     [Inject]
+    private IApprovalAppService ApprovalAppService { get; set; } = null!;
+
+    [Inject]
     private AgentActivityRegistry AgentActivityRegistry { get; set; } = null!;
 
     [Parameter]
     public Guid? CurrentSessionId { get; set; }
 
     private List<ChatSessionListDto> Sessions { get; set; } = [];
+
+    private bool _hasMoreSessions;
+
+    private bool _isLoadingSessions;
 
     private List<ChatableAgentDto> ChatableAgents { get; set; } = [];
 
@@ -57,10 +64,10 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
     private string CurrentMessage { get; set; } = string.Empty;
 
-    private string SearchText { get; set; } = string.Empty;
+    private ChatSessionListRequestDto SessionFilter { get; } = new();
 
     private void OnChatSearchChanged(string? value) =>
-        ComponentDebouncer.Debounce(300, () => InvokeAsync(() => SearchText = value ?? string.Empty));
+        ComponentDebouncer.Debounce(300, () => InvokeAsync(() => ApplySessionSearchAsync(value ?? string.Empty)));
 
     private bool IsLoading { get; set; } = true;
 
@@ -106,8 +113,14 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
     private readonly HashSet<Guid> _busyPendingActions = [];
 
+    private readonly HashSet<Guid> _decidingApprovals = [];
+
+    private List<ApprovalRequestDto> _pendingApprovals = [];
+
+
     private readonly List<PendingAttachment> _attachments = [];
 
+    private const string ToolStatusAwaitingApproval = "awaiting_approval";
     private const int MaxMessageLength = 8000;
     private const int MaxTitleLength = 60;
     private const int MaxHistoryMessages = 50;
@@ -202,9 +215,6 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
     private List<IGrouping<string, ChatSessionListDto>> SessionGroups =>
         Sessions
-            .Where(x => string.IsNullOrWhiteSpace(SearchText)
-                        || x.Title.Contains(SearchText, StringComparison.OrdinalIgnoreCase)
-                        || x.AgentName.Contains(SearchText, StringComparison.OrdinalIgnoreCase))
             .GroupBy(x => x.AgentName)
             .ToList();
 
@@ -226,15 +236,13 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                 }
             }
 
-            Sessions = await ChatSessionAppService.GetListAsync();
+            await LoadSessionsPageAsync(0);
 
-            foreach (var session in Sessions)
+            foreach (var registration in await ChatSessionAppService.GetRegistrationsAsync())
             {
-                EnsureRegistered(session.Id, session.AgentId);
-
-                foreach (var participantId in session.ParticipantAgentIds)
+                foreach (var agentId in registration.AgentIds)
                 {
-                    EnsureRegistered(session.Id, participantId);
+                    EnsureRegistered(registration.SessionId, agentId);
                 }
             }
 
@@ -277,6 +285,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             _loadedSessionId = null;
             ActiveSession = null;
             ChatMessages = [];
+            _pendingApprovals = [];
             _attachments.Clear();
         }
     }
@@ -289,6 +298,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
             ActiveSession = session;
             _loadedSessionId = sessionId;
+            _pendingApprovals = [];
 
             EnsureRegistered(session.Id, session.AgentId);
 
@@ -299,6 +309,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
             ChatMessages = session.Messages.Select(ToUiMessage).ToList();
             await RefreshPendingActionsAsync(session.Id);
+            await RefreshPendingApprovalsAsync(session.Id);
             _attachments.Clear();
             _isSidebarOpen = false;
 
@@ -340,6 +351,70 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         }
     }
 
+    private async Task LoadSessionsPageAsync(int pageIndex)
+    {
+        var search = SessionFilter.Search;
+
+        SessionFilter.PageIndex = pageIndex;
+
+        var page = await ChatSessionAppService.GetPagedListAsync(SessionFilter);
+
+        if (search != SessionFilter.Search)
+        {
+            return;
+        }
+
+        if (pageIndex == 0)
+        {
+            Sessions = [.. page.Items];
+        }
+        else
+        {
+            Sessions.AddRange(page.Items);
+        }
+
+        _hasMoreSessions = page.HasNextPage;
+    }
+
+    private async Task ApplySessionSearchAsync(string search)
+    {
+        SessionFilter.Search = search;
+
+        try
+        {
+            await LoadSessionsPageAsync(0);
+        }
+        catch (Exception ex)
+        {
+            await HandleErrorAsync(ex);
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task LoadMoreSessionsAsync()
+    {
+        if (_isLoadingSessions)
+        {
+            return;
+        }
+
+        _isLoadingSessions = true;
+
+        try
+        {
+            await LoadSessionsPageAsync(SessionFilter.PageIndex + 1);
+        }
+        catch (Exception ex)
+        {
+            await HandleErrorAsync(ex);
+        }
+        finally
+        {
+            _isLoadingSessions = false;
+        }
+    }
+
     private Task SelectSessionAsync(ChatSessionListDto session)
     {
         _isSidebarOpen = false;
@@ -354,18 +429,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         {
             var session = await ChatSessionAppService.CreateAsync(new CreateChatSessionDto { AgentId = agent.Id });
 
-            Sessions.Insert(0, new ChatSessionListDto
-            {
-                Id = session.Id,
-                AgentId = session.AgentId,
-                Mode = session.Mode,
-                SynthesizeWithCoordinator = session.SynthesizeWithCoordinator,
-                ParticipantAgentIds = session.ParticipantAgentIds,
-                AgentName = session.AgentName,
-                Title = session.Title,
-                LastMessageAt = session.LastMessageAt,
-                CreationTime = session.CreationTime
-            });
+            await LoadSessionsPageAsync(0);
 
             EnsureRegistered(session.Id, session.AgentId);
             NavigationManager.NavigateTo($"/chat/{session.Id.ToString()}");
@@ -395,19 +459,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         {
             try
             {
-                Sessions = await ChatSessionAppService.GetListAsync();
-
-                var created = Sessions.FirstOrDefault(x => x.Id == sessionId);
-
-                if (created != null)
-                {
-                    EnsureRegistered(created.Id, created.AgentId);
-
-                    foreach (var participantId in created.ParticipantAgentIds)
-                    {
-                        EnsureRegistered(created.Id, participantId);
-                    }
-                }
+                await LoadSessionsPageAsync(0);
 
                 NavigationManager.NavigateTo($"/chat/{sessionId.ToString()}");
             }
@@ -1483,6 +1535,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
                 await CollectSynthesisReplyAsync(sessionId, agentId, response);
                 await RefreshPendingActionsAsync(sessionId);
+                await RefreshPendingApprovalsIfAnyAsync(sessionId);
 
                 await ScrollChatToBottom();
                 StateHasChanged();
@@ -1692,6 +1745,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         }
 
         await RefreshPendingActionsAsync(sessionId);
+        await RefreshPendingApprovalsIfAnyAsync(sessionId);
 
         await ScrollChatToBottom();
         StateHasChanged();
@@ -1916,7 +1970,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             {
                 ScheduleTypingTimeout(sessionId, agentId);
 
-                var isFinal = parsed.Status != "running";
+                var isFinal = parsed.Status != "running" && parsed.Status != ToolStatusAwaitingApproval;
                 ChatSessionMessageDto? savedMessage = null;
 
                 if (isFinal)
@@ -1936,6 +1990,11 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                 if (!IsActiveSession(sessionId))
                 {
                     return;
+                }
+
+                if (parsed.Status == ToolStatusAwaitingApproval || _pendingApprovals.Count > 0)
+                {
+                    await RefreshPendingApprovalsAsync(sessionId);
                 }
 
                 var existing = ChatMessages.FirstOrDefault(x =>
@@ -2014,6 +2073,63 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         catch
         {
             // ignore
+        }
+    }
+
+    private Task RefreshPendingApprovalsIfAnyAsync(Guid sessionId) =>
+        _pendingApprovals.Count > 0 && IsActiveSession(sessionId)
+            ? RefreshPendingApprovalsAsync(sessionId)
+            : Task.CompletedTask;
+
+    private async Task RefreshPendingApprovalsAsync(Guid sessionId)
+    {
+        try
+        {
+            var approvals = await ApprovalAppService.GetPendingByChatSessionAsync(sessionId);
+
+            if (IsActiveSession(sessionId))
+            {
+                _pendingApprovals = approvals;
+            }
+        }
+        catch (Exception ex)
+        {
+            await HandleErrorAsync(ex);
+        }
+    }
+
+    private async Task DecideApprovalAsync(ApprovalRequestDto approval, bool approved)
+    {
+        if (_decidingApprovals.Contains(approval.Id))
+        {
+            return;
+        }
+
+        if (!approved && !await Message.Confirm(L["ApprovalRejectConfirmation", approval.Action]))
+        {
+            return;
+        }
+
+        _decidingApprovals.Add(approval.Id);
+
+        try
+        {
+            await ApprovalAppService.DecideAsync(new ApprovalDecideDto { Id = approval.Id, Approved = approved });
+
+            await Message.Success(approved ? L["ApprovalApproved"] : L["ApprovalRejected"]);
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
+        finally
+        {
+            _decidingApprovals.Remove(approval.Id);
+        }
+
+        if (ActiveSession != null)
+        {
+            await RefreshPendingApprovalsAsync(ActiveSession.Id);
         }
     }
 
@@ -2296,11 +2412,31 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             : activityText;
     }
 
-    private Task OpenAgentFromFleetAsync(ChatableAgentDto agent)
+    private async Task OpenAgentFromFleetAsync(ChatableAgentDto agent)
     {
-        var existing = Sessions.FirstOrDefault(x => x.AgentId == agent.Id && x.Mode == ChatSessionMode.Direct);
+        try
+        {
+            var existing = (await ChatSessionAppService.GetPagedListAsync(new ChatSessionListRequestDto
+            {
+                OwnedOnly = true,
+                AgentId = agent.Id,
+                Mode = ChatSessionMode.Direct,
+                PageSize = 1
+            })).Items.FirstOrDefault();
 
-        return existing != null ? SelectSessionAsync(existing) : CreateSessionAsync(agent);
+            if (existing != null)
+            {
+                await SelectSessionAsync(existing);
+            }
+            else
+            {
+                await CreateSessionAsync(agent);
+            }
+        }
+        catch (Exception ex)
+        {
+            await HandleErrorAsync(ex);
+        }
     }
 
     public ValueTask DisposeAsync()

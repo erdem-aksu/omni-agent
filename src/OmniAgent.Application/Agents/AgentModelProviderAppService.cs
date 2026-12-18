@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Localization;
 using Newtonsoft.Json;
 using OmniAgent.Agents.Providers;
+using OmniAgent.Data;
 using OmniAgent.Localization;
 using OmniAgent.Permissions;
 using OmniAgent.Providers;
@@ -29,19 +31,53 @@ public class AgentModelProviderAppService : OmniAgentAppService, IAgentModelProv
     }
 
     [Authorize]
-    public async Task<List<AgentModelProviderDefinitionDto>> GetListAsync()
+    public Task<List<AgentModelProviderDefinitionDto>> GetBuiltInListAsync(string? search)
     {
+        search = search?.Trim();
+        var compareInfo = CultureInfo.CurrentCulture.CompareInfo;
+
         var definitions = _agentModelProviderManager.GetAllDefinitions()
             .Select(MapToDto)
+            .WhereIf(
+                !string.IsNullOrEmpty(search),
+                x => compareInfo.IndexOf(x.DisplayName, search!, CompareOptions.IgnoreCase) >= 0
+                     || compareInfo.IndexOf(x.Id, search!, CompareOptions.IgnoreCase) >= 0
+                     || (x.ProtocolKind != null && compareInfo.IndexOf(x.ProtocolKind, search!, CompareOptions.IgnoreCase) >= 0)
+            )
+            .OrderBy(x => x.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
-        var dbProviders = await _agentModelProviderRepository.GetListAsync();
-        definitions.AddRange(dbProviders.Select(MapToDto));
-
-        return definitions
-            .OrderBy(x => x.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        return Task.FromResult(definitions);
     }
+
+    [Authorize]
+    public async Task<PagedListDto<AgentModelProviderDefinitionDto>> GetPagedListAsync(PagedListRequestDto input)
+    {
+        var search = input.Search?.Trim().ToLowerInvariant();
+
+        input.OrderBy ??= nameof(AgentModelProvider.DisplayName);
+
+        var page = await _agentModelProviderRepository.ToPagedListAsync<AgentModelProvider, AgentModelProvider>(
+            input,
+            query: q => q.WhereIf(
+                !string.IsNullOrEmpty(search),
+                x => x.DisplayName.ToLower().Contains(search!)
+                     || x.Slug.ToLower().Contains(search!)
+                     || x.ProtocolKind.ToLower().Contains(search!)
+            )
+        );
+
+        return new PagedListDto<AgentModelProviderDefinitionDto>(
+            page.Items.Select(MapToDto).ToList(),
+            page.TotalCount,
+            page.PageSize,
+            page.PageIndex
+        );
+    }
+
+    [Authorize(OmniAgentPermissions.Agents.Default)]
+    public async Task<AgentModelProviderDefinitionDto> GetAsync(Guid id) =>
+        MapToDto(await _agentModelProviderRepository.GetAsync(id));
 
     [Authorize(OmniAgentPermissions.Agents.Default)]
     public async Task<AgentModelProviderDefinitionDto> UpsertAsync(AgentModelProviderUpsertDto input)

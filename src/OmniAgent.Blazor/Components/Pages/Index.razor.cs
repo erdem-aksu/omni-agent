@@ -46,16 +46,13 @@ public partial class Index
 
     private int PendingApprovalCount { get; set; }
 
-    private List<ManagedAutomationSummaryDto> RecentRuns { get; set; } = [];
+    private IReadOnlyList<ManagedAutomationSummaryDto> RecentRuns { get; set; } = [];
 
-    protected override async Task OnInitializedAsync()
-    {
-        await LoadStatistics();
-    }
+    protected override Task OnInitializedAsync() => LoadStatisticsAsync();
 
-    private Task RefreshClick(MouseEventArgs _args) => LoadStatistics();
+    private Task RefreshClick(MouseEventArgs _args) => LoadStatisticsAsync();
 
-    private async Task LoadStatistics()
+    private async Task LoadStatisticsAsync()
     {
         using var loading = AppStateManager.SetLoading();
 
@@ -77,7 +74,7 @@ public partial class Index
                 [
                     new GridPagedResultRequestDto.GridSortDescriptor
                     {
-                        Property = "CreationTime",
+                        Property = nameof(AgentListDto.CreationTime),
                         SortOrder = GridPagedResultRequestDto.GridSortOrder.Descending
                     }
                 ]
@@ -91,8 +88,6 @@ public partial class Index
 
         await LoadPendingApprovalsAsync();
         await LoadRecentRunsAsync();
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task LoadPendingApprovalsAsync()
@@ -104,21 +99,37 @@ public partial class Index
             return;
         }
 
-        var approvals = await ApprovalAppService.GetPendingAsync();
+        var approvals = await ApprovalAppService.GetPendingGridPagedListAsync(
+            new GridPagedResultRequestDto
+            {
+                Top = 3,
+                Sorts =
+                [
+                    new GridPagedResultRequestDto.GridSortDescriptor
+                    {
+                        Property = nameof(ApprovalRequestDto.RequestedAtUtc),
+                        SortOrder = GridPagedResultRequestDto.GridSortOrder.Descending
+                    }
+                ]
+            }
+        );
 
-        PendingApprovalCount = approvals.Count;
-        PendingApprovals = approvals.OrderByDescending(x => x.RequestedAtUtc).Take(3).ToList();
+        PendingApprovalCount = approvals.Total;
+        PendingApprovals = approvals.Data;
     }
 
     private async Task LoadRecentRunsAsync()
     {
-        var automations = await AutomationAppService.GetListAsync(new AutomationListRequestDto { IncludeShared = true });
+        var automations = await AutomationAppService.GetPagedListAsync(
+            new AutomationListRequestDto
+            {
+                HasExecution = true,
+                PageSize = 3,
+                OrderBy = $"{nameof(ManagedAutomationSummaryDto.LastExecution)} desc"
+            }
+        );
 
-        RecentRuns = automations
-            .Where(x => x.LastExecution.HasValue)
-            .OrderByDescending(x => x.LastExecution)
-            .Take(3)
-            .ToList();
+        RecentRuns = automations.Items;
     }
 
     private static string GetRunStateKey(AutomationStatus status) => status switch

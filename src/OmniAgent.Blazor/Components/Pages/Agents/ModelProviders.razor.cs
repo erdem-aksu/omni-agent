@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
 using OmniAgent.Agents;
+using OmniAgent.Data;
 
 namespace OmniAgent.Blazor.Components.Pages.Agents;
 
@@ -14,26 +15,63 @@ public partial class ModelProviders
     [Inject]
     private IAgentModelProviderAppService AgentModelProviderAppService { get; set; } = null!;
 
-    private List<AgentModelProviderDefinitionDto>? _providers;
+    private static readonly int[] PageSizeOptions = [12, 24, 48, 96];
 
-    protected override async Task OnInitializedAsync()
-    {
-        await LoadProvidersAsync();
-    }
+    private PagedListDto<AgentModelProviderDefinitionDto>? _providers;
 
-    private async Task LoadProvidersAsync()
+    private List<AgentModelProviderDefinitionDto> _builtInProviders = [];
+
+    private PagedListRequestDto Filter { get; } = new() { PageSize = PageSizeOptions[0] };
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         try
         {
-            _providers = await AgentModelProviderAppService.GetListAsync();
-            await InvokeAsync(StateHasChanged);
+            _builtInProviders = await AgentModelProviderAppService.GetBuiltInListAsync(Filter.Search);
         }
         catch (Exception ex)
         {
-            _providers ??= [];
+            await HandleErrorAsync(ex);
+        }
+
+        await LoadProvidersAsync(0);
+    }
+
+    private async Task LoadProvidersAsync(int pageIndex)
+    {
+        try
+        {
+            Filter.PageIndex = pageIndex;
+
+            _providers = await AgentModelProviderAppService.GetPagedListAsync(Filter);
+
+            if (_providers.Items.Count == 0 && _providers.TotalCount > 0 && pageIndex > 0)
+            {
+                await LoadProvidersAsync(_providers.TotalPages - 1);
+            }
+        }
+        catch (Exception ex)
+        {
+            _providers ??= new();
             await HandleErrorAsync(ex);
         }
     }
+
+    private Task OnSearchChanged(string value)
+    {
+        Filter.Search = value;
+        return LoadAsync();
+    }
+
+    private Task OnPageSizeChanged(int pageSize)
+    {
+        Filter.PageSize = pageSize;
+        return LoadProvidersAsync(0);
+    }
+
+    private Task ClearFilters() => OnSearchChanged("");
 
     private string FormatModalities(AgentModelModality modalities) =>
         string.Join(", ", Enum.GetValues<AgentModelModality>().Where(x => modalities.HasFlag(x)).Select(x => L[$"ModelProviderModality.{x}"]));
@@ -57,7 +95,7 @@ public partial class ModelProviders
 
         if (result != null)
         {
-            await LoadProvidersAsync();
+            await LoadProvidersAsync(Filter.PageIndex);
         }
     }
 
@@ -73,7 +111,7 @@ public partial class ModelProviders
             if (await Message.Confirm(L["DeleteConfirmationMessage", entity.DisplayName]))
             {
                 await AgentModelProviderAppService.DeleteAsync(entity.EntityId.Value);
-                await LoadProvidersAsync();
+                await LoadProvidersAsync(Filter.PageIndex);
             }
         }
         catch (Exception ex)

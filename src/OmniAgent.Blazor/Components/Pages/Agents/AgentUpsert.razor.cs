@@ -71,8 +71,6 @@ public partial class AgentUpsert
 
     private bool IsLibraryAutomationSaving { get; set; }
 
-    private const string AgentListPath = "/agents";
-
     private GridPagedResultDto<NameValueDto<Guid>> Nodes { get; set; } = new();
     private Dictionary<Guid, NameValueDto<Guid>> LoadedServers { get; set; } = new();
 
@@ -112,7 +110,7 @@ public partial class AgentUpsert
             catch (Exception ex)
             {
                 await HandleErrorAsync(ex);
-                NavigationManager.NavigateTo(AgentListPath);
+                NavigationManager.NavigateTo("/agents");
                 return;
             }
         }
@@ -326,7 +324,7 @@ public partial class AgentUpsert
 
             if (!Id.HasValue)
             {
-                NavigationManager.NavigateTo($"{AgentListPath}/{result.Id}");
+                NavigationManager.NavigateTo($"/agents/{result.Id}");
                 return;
             }
 

@@ -49,7 +49,7 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task<PagedListDto<LibraryAutomationPublicListDto>> GetPublicListAsync(LibraryAutomationListRequestDto input)
     {
-        var userId = CurrentUser.GetId();
+        var search = input.Search?.Trim().ToLowerInvariant();
 
         input.OrderBy = input.SortBy switch
         {
@@ -66,7 +66,7 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
                 .If(input.IsVerified, iq => iq.Where(x => x.IsVerified == input.IsVerified))
                 .If(input.IsOfficial, iq => iq.Where(x => !x.UserId.HasValue))
                 .If(input.IsFeatured, iq => iq.Where(x => x.IsFeatured == input.IsFeatured))
-                .If(!string.IsNullOrWhiteSpace(input.Search), iq => iq.Where(x => x.Name.ToLower().Contains(input.Search!.ToLower()) || (x.Description != null && x.Description.ToLower().Contains(input.Search!.ToLower()))))
+                .If(!string.IsNullOrEmpty(search), iq => iq.Where(x => x.Name.ToLower().Contains(search!) || (x.Description != null && x.Description.ToLower().Contains(search!))))
         );
 
         foreach (var dto in result.Items)
@@ -85,10 +85,10 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
         var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.LibraryAutomations.Default);
 
         var template = await _templateRepository.GetAsync(
-            x => x.Id == id &&
-                 (x.Status == LibraryAutomationStatus.Published
-                  || x.PendingChange != null
-                  || x.UserId == userId),
+            x => x.Id == id
+                 && (hasPermission
+                     || x.UserId == userId
+                     || x.Status == LibraryAutomationStatus.Published),
             q => q.Include(x => x.User).Include(x => x.Category)
         );
 

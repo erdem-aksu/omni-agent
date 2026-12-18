@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using OmniAgent.Agents.Providers;
+using OmniAgent.Data;
 using OmniAgent.EntityFrameworkCore;
 using Shouldly;
 using Volo.Abp;
@@ -38,18 +39,23 @@ public class AgentModelProviderAppServiceTests : OmniAgentEntityFrameworkCoreTes
             created.IsDbDefined.ShouldBeTrue();
             created.ProtocolKind.ShouldBe(AgentModelProtocolIds.OpenAICompatible);
 
-            var list = await AgentModelProviderAppService.GetListAsync();
+            var page = await AgentModelProviderAppService.GetPagedListAsync(new PagedListRequestDto { Search = slug.ToUpperInvariant() });
 
-            list.ShouldContain(x => x.Id == slug && x.IsDbDefined);
-            list.ShouldContain(x => x.Id == AgentModelProviderIds.OpenAI && !x.IsDbDefined);
+            page.Items.ShouldContain(x => x.Id == slug && x.IsDbDefined);
+            page.Items.ShouldNotContain(x => !x.IsDbDefined);
+
+            var builtIn = await AgentModelProviderAppService.GetBuiltInListAsync(null);
+
+            builtIn.ShouldContain(x => x.Id == AgentModelProviderIds.OpenAI && !x.IsDbDefined);
+            builtIn.ShouldNotContain(x => x.Id == slug);
 
             var validator = ServiceProvider.GetRequiredService<AgentModelProviderValidator>();
             await validator.ValidateAsync(slug, null, null, null, slug);
 
             await AgentModelProviderAppService.DeleteAsync(created.EntityId!.Value);
 
-            var afterDelete = await AgentModelProviderAppService.GetListAsync();
-            afterDelete.ShouldNotContain(x => x.Id == slug);
+            var afterDelete = await AgentModelProviderAppService.GetPagedListAsync(new PagedListRequestDto { Search = slug });
+            afterDelete.TotalCount.ShouldBe(0);
 
             await Should.ThrowAsync<UserFriendlyException>(async () =>
                 await validator.ValidateAsync(slug, null, null, null, null)

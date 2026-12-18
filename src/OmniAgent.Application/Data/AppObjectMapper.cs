@@ -19,6 +19,10 @@ public class AppObjectMapper : IAppObjectMapper, ITransientDependency
 {
     private static readonly Lazy<IReadOnlyDictionary<(Type Source, Type Destination), (Type MapperType, MethodInfo ProjectToMethod)>> Mappers = new(BuildMapperRegistry);
 
+    private static readonly MethodInfo GenericProjectToMethod = typeof(AppObjectMapper)
+        .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+        .Single(x => x.Name == nameof(ProjectTo) && x.IsGenericMethodDefinition);
+
     private readonly IServiceProvider _serviceProvider;
 
     public AppObjectMapper(IServiceProvider serviceProvider)
@@ -37,16 +41,8 @@ public class AppObjectMapper : IAppObjectMapper, ITransientDependency
         return (IQueryable<TDestination>)entry.ProjectToMethod.Invoke(mapper, [source])!;
     }
 
-    public IQueryable ProjectTo(IQueryable source, Type sourceType, Type destinationType)
-    {
-        var method = typeof(AppObjectMapper).GetMethod(
-            nameof(ProjectTo),
-            BindingFlags.Public | BindingFlags.Instance,
-            null,
-            [typeof(IQueryable<>).MakeGenericType(sourceType)],
-            null)!;
-        return (IQueryable)method.MakeGenericMethod(sourceType, destinationType).Invoke(this, [source])!;
-    }
+    public IQueryable ProjectTo(IQueryable source, Type sourceType, Type destinationType) =>
+        (IQueryable)GenericProjectToMethod.MakeGenericMethod(sourceType, destinationType).Invoke(this, [source])!;
 
     private static IReadOnlyDictionary<(Type Source, Type Destination), (Type MapperType, MethodInfo ProjectToMethod)> BuildMapperRegistry()
     {

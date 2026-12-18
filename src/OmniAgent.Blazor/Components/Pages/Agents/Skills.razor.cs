@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
 using OmniAgent.Agents;
+using OmniAgent.Data;
 
 namespace OmniAgent.Blazor.Components.Pages.Agents;
 
@@ -16,49 +16,50 @@ public partial class Skills
 
     private static readonly int[] PageSizeOptions = [12, 24, 48, 96];
 
-    private string _searchText = "";
+    private PagedListRequestDto Filter { get; } = new() { PageSize = PageSizeOptions[0], OrderBy = $"{nameof(AgentSkillDto.Name)} asc" };
 
-    private string _sortBy = nameof(AgentSkillDto.Name);
+    private string SortBy => Filter.OrderBy!.Split(' ')[0];
 
-    private bool _sortDescending;
+    private bool SortDescending => Filter.OrderBy!.EndsWith(" desc");
 
-    private int _page;
-
-    private int _pageSize = PageSizeOptions[0];
-
-    private List<AgentSkillDto>? Items { get; set; }
+    private PagedListDto<AgentSkillDto>? Items { get; set; }
 
     private List<AgentSkillProposalDto> Proposals { get; set; } = [];
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override Task OnInitializedAsync() => ReloadAsync();
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(int pageIndex)
     {
         try
         {
-            Items = await AgentSkillAppService.GetListAsync();
-            Proposals = await AgentSkillAppService.GetProposalsAsync();
+            Filter.PageIndex = pageIndex;
+
+            Items = await AgentSkillAppService.GetPagedListAsync(Filter);
+
+            if (Items.Items.Count == 0 && Items.TotalCount > 0 && pageIndex > 0)
+            {
+                await LoadAsync(Items.TotalPages - 1);
+            }
         }
         catch (Exception e)
         {
-            Items ??= [];
+            Items ??= new();
             await HandleErrorAsync(e);
         }
     }
 
-    private List<AgentSkillDto> GetFilteredSkills()
+    private async Task ReloadAsync()
     {
-        var search = _searchText.Trim();
-        var skills = Items!.Where(
-            x => x.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase)
-                 || x.Description?.Contains(search, StringComparison.CurrentCultureIgnoreCase) == true
-        );
+        await LoadAsync(Filter.PageIndex);
 
-        Func<AgentSkillDto, object?> keySelector = _sortBy == nameof(AgentSkillDto.LastModificationTime)
-            ? x => x.LastModificationTime ?? x.CreationTime
-            : x => x.Name;
-
-        return (_sortDescending ? skills.OrderByDescending(keySelector) : skills.OrderBy(keySelector)).ToList();
+        try
+        {
+            Proposals = await AgentSkillAppService.GetProposalsAsync();
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
     }
 
     private Dictionary<string, string> GetSortOptions() => new()
@@ -67,28 +68,25 @@ public partial class Skills
         { nameof(AgentSkillDto.LastModificationTime), L["LastModificationTime"] }
     };
 
-    private void OnSearchChanged(string value)
+    private Task OnSearchChanged(string value)
     {
-        _searchText = value;
-        _page = 0;
+        Filter.Search = value;
+        return LoadAsync(0);
     }
 
-    private void OnSortChanged((string? Value, bool Descending) sort)
+    private Task OnSortChanged((string? Value, bool Descending) sort)
     {
-        _sortBy = sort.Value ?? nameof(AgentSkillDto.Name);
-        _sortDescending = sort.Descending;
-        _page = 0;
+        Filter.OrderBy = $"{sort.Value ?? nameof(AgentSkillDto.Name)} {(sort.Descending ? "desc" : "asc")}";
+        return LoadAsync(0);
     }
 
-    private void OnPageChanged(int page) => _page = page;
-
-    private void OnPageSizeChanged(int pageSize)
+    private Task OnPageSizeChanged(int pageSize)
     {
-        _pageSize = pageSize;
-        _page = 0;
+        Filter.PageSize = pageSize;
+        return LoadAsync(0);
     }
 
-    private void ClearFilters() => OnSearchChanged("");
+    private Task ClearFilters() => OnSearchChanged("");
 
     private Task AddClick(MouseEventArgs _args) => OpenUpsertModalAsync();
 
@@ -102,7 +100,7 @@ public partial class Skills
 
         if (result != null)
         {
-            await LoadAsync();
+            await ReloadAsync();
         }
     }
 
@@ -116,7 +114,7 @@ public partial class Skills
 
         if (result != null)
         {
-            await LoadAsync();
+            await ReloadAsync();
         }
     }
 
@@ -130,7 +128,7 @@ public partial class Skills
 
         if (result != null)
         {
-            await LoadAsync();
+            await ReloadAsync();
         }
     }
 
@@ -147,7 +145,7 @@ public partial class Skills
             if (await Message.Confirm(L["DeleteConfirmationMessage", entity.Name]))
             {
                 await AgentSkillAppService.DeleteAsync(entity.Id);
-                await LoadAsync();
+                await ReloadAsync();
             }
         }
         catch (Exception e)

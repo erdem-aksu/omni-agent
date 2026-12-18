@@ -3,6 +3,7 @@
 @using OmniAgent.Blazor.Components.Layout
 @attribute [Authorize(OmniAgentPermissions.Nodes.Default)]
 @using OmniAgent.Permissions
+@using OmniAgent.Data
 @using OmniAgent.Nodes
 @using OmniAgent.Extensions
 @inherits OmniAgentComponentBase
@@ -22,9 +23,9 @@
 @if (Items != null)
 {
     <div class="oa-toolbar">
-        <ListSearch Value="@(SearchText ?? string.Empty)" ValueChanged="@(value => SearchText = value)" Placeholder="@L["NodeName"]"/>
+        <ListSearch Value="@(Filter.Search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["NodeName"]"/>
         <div class="oa-filter">
-            <MudSelect T="NodeKind?" @bind-Value="KindFilter" Placeholder="@L["NodeKind"]" Clearable="true" ToStringFunc="@(kind => kind?.GetLocalizedName(L) ?? string.Empty)" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="NodeKind?" Value="@Filter.Kind" ValueChanged="@OnKindFilterChanged" Placeholder="@L["NodeKind"]" Clearable="true" ToStringFunc="@(kind => kind?.GetLocalizedName(L) ?? string.Empty)" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var kind in Enum.GetValues<NodeKind>())
                 {
                     <MudSelectItem T="NodeKind?" Value="@kind">@kind.GetLocalizedName(L)</MudSelectItem>
@@ -32,24 +33,17 @@
             </MudSelect>
         </div>
         <div class="oa-filter">
-            <MudSelect T="string" @bind-Value="TagFilter" Placeholder="@L["NodeTags"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var tag in AllTags)
-                {
-                    <MudSelectItem T="string" Value="@tag">@tag</MudSelectItem>
-                }
-            </MudSelect>
+            <VirtualizedAutocomplete T="NameValueDto" Value="@_selectedTag" ValueChanged="@OnTagFilterChanged" ItemsProvider="@LoadTagsAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)" Placeholder="@L["NodeTags"]" Clearable="true"/>
         </div>
         <div class="oa-chips">
             @foreach (var status in Enum.GetValues<NodeStatusFilter>())
             {
-                <FilterChip Text="@GetStatusFilterName(status)" Count="@CountFor(status)" Selected="@(StatusFilter == status)" OnClick="@(() => StatusFilter = status)"/>
+                <FilterChip Text="@GetStatusFilterName(status)" Count="@CountFor(status)" Selected="@(Filter.Status == status)" OnClick="@(() => SetStatusFilter(status))"/>
             }
         </div>
     </div>
 
-    var filtered = GetFilteredItems();
-
-    @if (Items.Count == 0)
+    if (Items.TotalCount == 0 && !HasFilters)
     {
         <EmptyState Icon="dns" Title="@L["NodesEmptyTitle"]" Description="@L["NodesEmptyText"]">
             <Actions>
@@ -61,70 +55,76 @@
             </Actions>
         </EmptyState>
     }
-    else if (filtered.Count == 0)
+    else if (Items.TotalCount == 0)
     {
         <EmptyState Filtered="true" OnClearFilters="@ClearFilters"/>
     }
-
-    <div class="oa-item-grid">
-        @foreach (var node in filtered)
-        {
-            <ItemCard @key="node.Id" Icon="dns" Title="@node.Name" Highlighted="@(!node.IsDisabled && IsNodeOnline(node))" OnClick="@(HasUpsertPermission ? EventCallback.Factory.Create(this, () => OpenUpsertModalAsync(node)) : default)">
-                <Badges>
-                    <span class="@($"oa-badge {GetNodeStatusBadgeClass(node)}")">@GetNodeStatusText(node)</span>
-                    <span class="oa-badge oa-badge-info">@node.Kind.GetLocalizedName(L)</span>
-                    @foreach (var tag in node.Tags)
-                    {
-                        <span class="oa-badge oa-badge-dark">@tag</span>
-                    }
-                </Badges>
-                <Actions>
-                    @if (HasUpsertPermission || HasDeletePermission)
-                    {
-                        <ItemActionsMenu>
-                            @if (HasUpsertPermission)
-                            {
-                                <MudMenuItem OnClick="@(() => OpenUpsertModalAsync(node))">@L["Edit"]</MudMenuItem>
-                                @if (node.IsDisabled)
+    else
+    {
+        <div class="oa-item-grid">
+            @foreach (var node in Items.Items)
+            {
+                <ItemCard @key="node.Id" Icon="dns" Title="@node.Name" Highlighted="@(!node.IsDisabled && IsNodeOnline(node))" OnClick="@(HasUpsertPermission ? EventCallback.Factory.Create(this, () => OpenUpsertModalAsync(node)) : default)">
+                    <Badges>
+                        <span class="@($"oa-badge {GetNodeStatusBadgeClass(node)}")">@GetNodeStatusText(node)</span>
+                        <span class="oa-badge oa-badge-info">@node.Kind.GetLocalizedName(L)</span>
+                        @foreach (var tag in node.Tags)
+                        {
+                            <span class="oa-badge oa-badge-dark">@tag</span>
+                        }
+                    </Badges>
+                    <Actions>
+                        @if (HasUpsertPermission || HasDeletePermission)
+                        {
+                            <ItemActionsMenu>
+                                @if (HasUpsertPermission)
                                 {
-                                    <MudMenuItem OnClick="@(() => SetDisabledAsync(node, false))">@L["EnableNode"]</MudMenuItem>
-                                }
-                                else
-                                {
-                                    <MudMenuItem OnClick="@(() => RegenerateTokenClick(node))">@L["RegenerateNodeToken"]</MudMenuItem>
-                                    @if (node.OfflineSinceUtc != null)
+                                    <MudMenuItem OnClick="@(() => OpenUpsertModalAsync(node))">@L["Edit"]</MudMenuItem>
+                                    if (node.IsDisabled)
                                     {
-                                        <MudMenuItem OnClick="@(() => SetDisabledAsync(node, false))">@L["ClearNodeOfflineState"]</MudMenuItem>
+                                        <MudMenuItem OnClick="@(() => SetDisabledAsync(node, false))">@L["EnableNode"]</MudMenuItem>
                                     }
-                                    <MudMenuItem OnClick="@(() => SetDisabledAsync(node, true))">@L["DisableNode"]</MudMenuItem>
+                                    else
+                                    {
+                                        <MudMenuItem OnClick="@(() => RegenerateTokenClick(node))">@L["RegenerateNodeToken"]</MudMenuItem>
+                                        if (node.OfflineSinceUtc != null)
+                                        {
+                                            <MudMenuItem OnClick="@(() => SetDisabledAsync(node, false))">@L["ClearNodeOfflineState"]</MudMenuItem>
+                                        }
+                                        <MudMenuItem OnClick="@(() => SetDisabledAsync(node, true))">@L["DisableNode"]</MudMenuItem>
+                                    }
                                 }
-                            }
-                            @if (HasDeletePermission)
-                            {
-                                <MudMenuItem OnClick="@(() => DeleteEntityAsync(node))">@L["Delete"]</MudMenuItem>
-                            }
-                        </ItemActionsMenu>
-                    }
-                </Actions>
-                <ChildContent>
-                    <p class="m-0 truncate text-xs text-muted">@(node.IsEnrolled ? L["NodeEnrolled"].Value : node.Host)</p>
-                    <dl class="oa-meta">
-                        <div>
-                            <dt>@L["NodeAgentsCount"]</dt>
-                            <dd class="tabular-nums">@(node.MaxAgents > 0 ? $"{node.AgentsCount} / {node.MaxAgents}" : node.AgentsCount.ToString())</dd>
-                        </div>
-                        <div>
-                            <dt>@L["LastHeartbeat"]</dt>
-                            <dd>@(node.LastHeartbeatAtUtc?.ToString("g") ?? "-")</dd>
-                        </div>
-                        <div class="min-w-0">
-                            <dt>@L["Version"]</dt>
-                            <dd class="truncate">@(node.Version ?? "-")</dd>
-                        </div>
-                    </dl>
-                    <OverflowText Text="@GetCapabilitiesText(node)" Title="@L["NodeCapabilities"]" Lines="2"/>
-                </ChildContent>
-            </ItemCard>
-        }
-    </div>
+                                @if (HasDeletePermission)
+                                {
+                                    <MudMenuItem OnClick="@(() => DeleteEntityAsync(node))">@L["Delete"]</MudMenuItem>
+                                }
+                            </ItemActionsMenu>
+                        }
+                    </Actions>
+                    <ChildContent>
+                        @if (node.IsEnrolled || !string.IsNullOrWhiteSpace(node.Host))
+                        {
+                            <p class="m-0 truncate text-xs text-muted">@(node.IsEnrolled ? L["NodeEnrolled"].Value : node.Host)</p>
+                        }
+                        <dl class="oa-meta">
+                            <div>
+                                <dt>@L["NodeAgentsCount"]</dt>
+                                <dd class="tabular-nums">@(node.MaxAgents > 0 ? $"{node.AgentsCount} / {node.MaxAgents}" : node.AgentsCount.ToString())</dd>
+                            </div>
+                            <div>
+                                <dt>@L["LastHeartbeat"]</dt>
+                                <dd>@(node.LastHeartbeatAtUtc?.ToString("g") ?? "-")</dd>
+                            </div>
+                            <div class="min-w-0">
+                                <dt>@L["Version"]</dt>
+                                <dd class="truncate">@(node.Version ?? "-")</dd>
+                            </div>
+                        </dl>
+                        <OverflowText Text="@GetCapabilitiesText(node)" Title="@L["NodeCapabilities"]" Lines="2"/>
+                    </ChildContent>
+                </ItemCard>
+            }
+        </div>
+        <ListPager Page="@Filter.PageIndex" PageChanged="@LoadAsync" PageSize="@Filter.PageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@Items.TotalCount" PageSizeOptions="@([6, 12, 24, 48])"/>
+    }
 }

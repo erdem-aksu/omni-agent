@@ -2,7 +2,6 @@
 @layout MainLayout
 @using OmniAgent.Blazor.Components.Layout
 @attribute [Authorize]
-@using OmniAgent.Agents
 @inherits OmniAgentComponentBase
 
 <PageTitle>@L["Skills"]</PageTitle>
@@ -34,7 +33,7 @@
 
 <Loading IsLoading="@(Items == null)"/>
 
-@if (Items is { Count: 0 })
+@if (Items is { TotalCount: 0 } && string.IsNullOrWhiteSpace(Filter.Search))
 {
     <EmptyState Icon="school" Title="@L["SkillsEmptyTitle"]" Description="@L["SkillsEmptyText"]">
         <Actions>
@@ -45,40 +44,41 @@
 }
 else if (Items != null)
 {
-    var skills = GetFilteredSkills();
-    var pageIndex = Math.Min(_page, Math.Max(0, (skills.Count - 1) / _pageSize));
-
     <div class="oa-toolbar">
-        <ListSearch Value="@_searchText" ValueChanged="@OnSearchChanged" Placeholder="@L["SearchSkills"]"/>
-        <ListSort Options="@GetSortOptions()" Value="@_sortBy" Descending="@_sortDescending" SortChanged="@OnSortChanged"/>
+        <ListSearch Value="@(Filter.Search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["SearchSkills"]"/>
+        <ListSort Options="@GetSortOptions()" Value="@SortBy" Descending="@SortDescending" SortChanged="@OnSortChanged"/>
     </div>
 
-    @if (skills.Count == 0)
+    if (Items.TotalCount == 0)
     {
         <EmptyState Filtered="true" OnClearFilters="@ClearFilters"/>
     }
+    else
+    {
+        <div class="oa-item-grid">
+            @foreach (var skill in Items.Items)
+            {
+                <ItemCard @key="skill.Id" Icon="school" Title="@skill.Name" Highlighted="true" OnClick="@(() => OpenUpsertModalAsync(skill))">
+                    <Badges>
+                        <span class="oa-badge oa-badge-light">@L["SkillFileCount", skill.FileCount]</span>
+                    </Badges>
+                    <Actions>
+                        <ItemActionsMenu>
+                            <MudMenuItem OnClick="@(() => OpenUpsertModalAsync(skill))">@L["Edit"]</MudMenuItem>
+                            <MudMenuItem Href="@($"/api/agent-skills/export/{skill.Id}")" Target="_blank">@L["Export"]</MudMenuItem>
+                            <MudMenuItem OnClick="@(() => DeleteAsync(skill))">@L["Delete"]</MudMenuItem>
+                        </ItemActionsMenu>
+                    </Actions>
+                    <ChildContent>
+                        @if (!string.IsNullOrWhiteSpace(skill.Description))
+                        {
+                            <p class="m-0 line-clamp-3 text-sm leading-relaxed text-muted [overflow-wrap:anywhere]" title="@skill.Description">@skill.Description</p>
+                        }
+                    </ChildContent>
+                </ItemCard>
+            }
+        </div>
 
-    <div class="oa-item-grid">
-        @foreach (var skill in skills.Skip(pageIndex * _pageSize).Take(_pageSize))
-        {
-            <ItemCard @key="skill.Id" Icon="school" Title="@skill.Name" Highlighted="true" OnClick="@(() => OpenUpsertModalAsync(skill))">
-                <Actions>
-                    <ItemActionsMenu>
-                        <MudMenuItem OnClick="@(() => OpenUpsertModalAsync(skill))">@L["Edit"]</MudMenuItem>
-                        <MudMenuItem Href="@($"/api/agent-skills/export/{skill.Id}")" Target="_blank">@L["Export"]</MudMenuItem>
-                        <MudMenuItem OnClick="@(() => DeleteAsync(skill))">@L["Delete"]</MudMenuItem>
-                    </ItemActionsMenu>
-                </Actions>
-                <ChildContent>
-                    @if (!string.IsNullOrWhiteSpace(skill.Description))
-                    {
-                        <p class="m-0 line-clamp-3 text-sm leading-relaxed text-muted [overflow-wrap:anywhere]" title="@skill.Description">@skill.Description</p>
-                    }
-                    <span class="oa-badge oa-badge-light mt-3">@L["SkillFileCount", skill.FileCount]</span>
-                </ChildContent>
-            </ItemCard>
-        }
-    </div>
-
-    <ListPager Page="@pageIndex" PageChanged="@OnPageChanged" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@skills.Count" PageSizeOptions="@PageSizeOptions"/>
+        <ListPager Page="@Filter.PageIndex" PageChanged="@LoadAsync" PageSize="@Filter.PageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@Items.TotalCount" PageSizeOptions="@PageSizeOptions"/>
+    }
 }

@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
+using OmniAgent.Blazor.Components.Shared;
 using OmniAgent.Data;
 using OmniAgent.Permissions;
 using OmniAgent.Nodes;
@@ -18,86 +20,128 @@ public partial class Nodes
     [Inject]
     private INodeAppService NodeAppService { get; set; } = null!;
 
-    private List<NodeListDto>? Items { get; set; }
+    private NodePagedListDto? Items { get; set; }
 
-    private List<string> AllTags { get; set; } = [];
+    private NodeListRequestDto Filter { get; } = new() { PageSize = 12 };
 
-    private string? SearchText { get; set; }
-
-    private NodeStatusFilter StatusFilter { get; set; }
-
-    private NodeKind? KindFilter { get; set; }
-
-    private string? TagFilter { get; set; }
+    private NameValueDto? _selectedTag;
 
     private bool HasUpsertPermission { get; set; }
     private bool HasDeletePermission { get; set; }
 
-    private enum NodeStatusFilter
-    {
-        All,
-        Online,
-        Offline,
-        Disabled
-    }
-
     protected override async Task OnInitializedAsync()
-    {
-        await SetPermissionsAsync();
-        await ReloadAsync();
-    }
-
-    private async Task SetPermissionsAsync()
     {
         HasUpsertPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Nodes.Upsert);
         HasDeletePermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Nodes.Delete);
+
+        await LoadAsync(0);
     }
 
-    private async Task ReloadAsync()
+    private async Task LoadAsync(int pageIndex)
     {
         try
         {
-            var result = await NodeAppService.GetGridPagedListAsync(new GridPagedResultRequestDto { Top = 1000 });
+            Filter.PageIndex = pageIndex;
 
-            Items = result.Data.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            Items = await NodeAppService.GetPagedListAsync(Filter);
+
+            if (Items.Items.Count == 0 && Items.TotalCount > 0 && pageIndex > 0)
+            {
+                await LoadAsync(Items.TotalPages - 1);
+            }
         }
         catch (Exception e)
         {
             await HandleErrorAsync(e);
 
-            Items = [];
+            Items = new();
+        }
+    }
+
+    private Task OnSearchChanged(string value)
+    {
+        Filter.Search = value;
+        return LoadAsync(0);
+    }
+
+    private Task OnKindFilterChanged(NodeKind? value)
+    {
+        Filter.Kind = value;
+        return LoadAsync(0);
+    }
+
+    private Task OnTagFilterChanged(NameValueDto? value)
+    {
+        _selectedTag = value;
+        Filter.Tag = value?.Value;
+        return LoadAsync(0);
+    }
+
+    private async Task<VirtualizedAutocompleteResult<NameValueDto>> LoadTagsAsync(VirtualizedAutocompleteRequest request, CancellationToken token)
+    {
+        try
+        {
+            var result = await NodeAppService.GetTagSelectListAsync(
+                new GridPagedResultRequestDto
+                {
+                    Skip = request.StartIndex,
+                    Top = request.Count,
+                    Filters = string.IsNullOrWhiteSpace(request.SearchText)
+                        ? []
+                        :
+                        [
+                            new GridPagedResultRequestDto.GridFilterDescriptor
+                            {
+                                Property = "Name",
+                                FilterOperator = GridPagedResultRequestDto.GridFilterOperator.ContainsIgnoreCase,
+                                FilterValue = request.SearchText
+                            }
+                        ]
+                }
+            );
+
+            return new VirtualizedAutocompleteResult<NameValueDto>(result.Data, result.Total);
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
         }
 
-        AllTags = Items.SelectMany(x => x.Tags).Distinct().Order().ToList();
-        await InvokeAsync(StateHasChanged);
+        return new VirtualizedAutocompleteResult<NameValueDto>([], 0);
     }
 
-    private List<NodeListDto> GetFilteredItems() =>
-        Items!
-            .Where(x => string.IsNullOrWhiteSpace(SearchText) || x.Name.Contains(SearchText.Trim(), StringComparison.CurrentCultureIgnoreCase))
-            .Where(x => KindFilter == null || x.Kind == KindFilter)
-            .Where(x => string.IsNullOrEmpty(TagFilter) || x.Tags.Contains(TagFilter))
-            .Where(x => MatchesStatus(x, StatusFilter))
-            .ToList();
-
-    private static bool MatchesStatus(NodeListDto dto, NodeStatusFilter status) =>
-        status switch
-        {
-            NodeStatusFilter.Online => !dto.IsDisabled && IsNodeOnline(dto),
-            NodeStatusFilter.Offline => !dto.IsDisabled && !IsNodeOnline(dto),
-            NodeStatusFilter.Disabled => dto.IsDisabled,
-            _ => true
-        };
-
-    private int CountFor(NodeStatusFilter status) => Items!.Count(x => MatchesStatus(x, status));
-
-    private void ClearFilters()
+    private Task SetStatusFilter(NodeStatusFilter value)
     {
-        SearchText = null;
-        StatusFilter = NodeStatusFilter.All;
-        KindFilter = null;
-        TagFilter = null;
+        Filter.Status = value;
+        return LoadAsync(0);
     }
+
+    private bool HasFilters =>
+        !string.IsNullOrWhiteSpace(Filter.Search) || Filter.Status != NodeStatusFilter.All || Filter.Kind != null || Filter.Tag != null;
+
+    private Task ClearFilters()
+    {
+        Filter.Search = null;
+        Filter.Status = NodeStatusFilter.All;
+        Filter.Kind = null;
+        Filter.Tag = null;
+        _selectedTag = null;
+        return LoadAsync(0);
+    }
+
+    private Task OnPageSizeChanged(int pageSize)
+    {
+        Filter.PageSize = pageSize;
+        return LoadAsync(0);
+    }
+
+    private int CountFor(NodeStatusFilter status) => status switch
+    {
+        NodeStatusFilter.Online => Items!.OnlineCount,
+        NodeStatusFilter.Offline => Items!.OfflineCount,
+        NodeStatusFilter.Disabled => Items!.DisabledCount,
+        _ => Items!.OnlineCount + Items.OfflineCount + Items.DisabledCount
+    };
 
     private string GetStatusFilterName(NodeStatusFilter status) =>
         status switch
@@ -119,7 +163,7 @@ public partial class Nodes
 
             await NodeAppService.SetDisabledAsync(entity.Id, isDisabled);
 
-            await ReloadAsync();
+            await LoadAsync(Filter.PageIndex);
         }
         catch (Exception ex)
         {
@@ -158,6 +202,7 @@ public partial class Nodes
             }
         );
     }
+
     private Task NewNodeClick(MouseEventArgs _args) => OpenUpsertModalAsync();
 
     private async Task DeleteEntityAsync(NodeListDto entity)
@@ -168,7 +213,7 @@ public partial class Nodes
             {
                 await NodeAppService.DeleteAsync(entity.Id);
 
-                await ReloadAsync();
+                await LoadAsync(Filter.PageIndex);
             }
         }
         catch (Exception ex)
@@ -194,7 +239,7 @@ public partial class Nodes
 
         if (result != null)
         {
-            await ReloadAsync();
+            await LoadAsync(Filter.PageIndex);
 
             if (entity == null && result is NodeDto createdNode)
             {
@@ -256,6 +301,7 @@ public partial class Nodes
                 : dto.OfflineSinceUtc != null || dto.Kind == NodeKind.LocalWorker
                     ? L["NodeOffline"]
                     : L["NodeNoHeartbeat"];
+
     private static string GetCapabilitiesText(NodeListDto dto)
     {
         if (string.IsNullOrWhiteSpace(dto.Capabilities))

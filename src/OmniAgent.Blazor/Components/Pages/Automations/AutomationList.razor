@@ -2,6 +2,7 @@
 @layout MainLayout
 @using OmniAgent.Blazor.Components.Layout
 @using OmniAgent.Agents
+@using OmniAgent.Data
 @attribute [Authorize]
 @inherits OmniAgentComponentBase
 
@@ -14,36 +15,28 @@
 </PageHeader>
 
 <div class="oa-toolbar">
-    <ListSearch Value="@(_search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["Search"]"/>
-    @if (AgentOptions.Count > 1)
-    {
-        <div class="oa-filter">
-            <MudSelect T="Guid?" Value="@_agentFilter" ValueChanged="@OnAgentFilterChanged" Clearable="true" Placeholder="@L["AllAgents"]" Margin="Margin.Dense" Variant="Variant.Outlined">
-                @foreach (var agent in AgentOptions)
-                {
-                    <MudSelectItem T="Guid?" Value="@agent.Id">@agent.Name</MudSelectItem>
-                }
-            </MudSelect>
-        </div>
-    }
+    <ListSearch Value="@(Filter.Search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["Search"]"/>
+    <div class="oa-filter">
+        <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@_selectedAgent" ValueChanged="@OnAgentFilterChanged" ItemsProvider="@LoadAgentsAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)" Placeholder="@L["AllAgents"]" Clearable="true"/>
+    </div>
     <div class="flex flex-wrap items-center gap-2 md:ml-auto">
-        <MudCheckBox T="bool" Value="@_showSystem" ValueChanged="@OnShowSystemChanged" Color="Color.Primary" Size="Size.Small" Label="@L["ShowSystemAutomations"]"/>
+        <MudCheckBox T="bool" Value="@Filter.IncludeSystem" ValueChanged="@OnShowSystemChanged" Color="Color.Primary" Size="Size.Small" Label="@L["ShowSystemAutomations"]"/>
         @if (CanViewAllUsers)
         {
-            <MudCheckBox T="bool" Value="@_allUsers" ValueChanged="@OnAllUsersChanged" Color="Color.Primary" Size="Size.Small" Label="@L["ShowAllUsers"]"/>
+            <MudCheckBox T="bool" Value="@Filter.IncludeAllUsers" ValueChanged="@OnAllUsersChanged" Color="Color.Primary" Size="Size.Small" Label="@L["ShowAllUsers"]"/>
         }
     </div>
     <div class="oa-chips">
         @foreach (var option in StatusOptions)
         {
-            <FilterChip Text="@L[option.LabelKey]" Count="@CountFor(option.Value)" Selected="@(_statusFilter == option.Value)" OnClick="@(() => SetStatusFilter(option.Value))"/>
+            <FilterChip Text="@L[option.LabelKey]" Count="@CountFor(option.Value)" Selected="@(Filter.IsActive == option.Value)" OnClick="@(() => SetStatusFilter(option.Value))"/>
         }
     </div>
 </div>
 
 @if (!IsLoading)
 {
-    @if (Items.Count == 0)
+    if (Items.TotalCount == 0 && !HasActiveFilters)
     {
         <EmptyState Class="mb-8" Icon="bolt" Title="@L["AutomationsEmptyTitle"]" Description="@(HasAgents ? L["AutomationsEmptyText"] : L["NoAgentsForAutomation"])">
             <Actions>
@@ -59,14 +52,14 @@
             </Actions>
         </EmptyState>
     }
-    else if (Filtered.Count == 0)
+    else if (Items.TotalCount == 0)
     {
         <EmptyState Class="mb-8" Filtered="true" OnClearFilters="@ClearFilters"/>
     }
     else
     {
         <div class="oa-item-grid mb-8">
-            @foreach (var item in Filtered)
+            @foreach (var item in Items.Items)
             {
                 <div class="oa-card group relative flex h-full cursor-pointer flex-col gap-3 p-5 transition duration-300 hover:-translate-y-0.5 hover:border-emerald-400/50 hover:shadow-xl">
                     <div class="flex items-start gap-3">
@@ -98,7 +91,10 @@
                         }
                     </div>
 
-                    <span class="line-clamp-2 min-h-[2.5rem] text-sm text-muted-foreground">@item.Description</span>
+                    @if (!string.IsNullOrWhiteSpace(item.Description))
+                    {
+                        <span class="line-clamp-2 text-sm text-muted-foreground">@item.Description</span>
+                    }
 
                     <div class="mt-auto flex flex-wrap items-center gap-2">
                         <a href="@(item.IsShared ? "/chat" : $"/agents/{item.AgentId}")" class="relative z-10 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium hover:text-emerald-700 dark:bg-white/5 dark:hover:text-emerald-300" @onclick:stopPropagation="true">
@@ -131,5 +127,6 @@
                 </div>
             }
         </div>
+        <ListPager Page="@Filter.PageIndex" PageChanged="@OnPageChanged" PageSize="@Filter.PageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@Items.TotalCount" PageSizeOptions="@([6, 12, 24, 48])"/>
     }
 }

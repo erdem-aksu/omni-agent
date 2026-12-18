@@ -1,10 +1,17 @@
+using System;
 using OmniAgent.Data;
 
 namespace OmniAgent.Agents;
 
 public class AgentGridPagedResultRequestDto : GridPagedResultRequestDto
 {
-    public bool IncludeAllUsers { get; set; }
+    public string? Search { get; set; }
 
-    public bool IncludeShared { get; set; }
+    public AgentStatus? Status { get; set; }
+
+    public Guid? UserId { get; set; }
+
+    public DateTime? CreationTimeFrom { get; set; }
+
+    public DateTime? CreationTimeTo { get; set; }
 }
