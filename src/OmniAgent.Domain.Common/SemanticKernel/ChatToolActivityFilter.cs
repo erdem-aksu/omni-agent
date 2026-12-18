@@ -1,7 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Linq;
-using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents.Plugins;
@@ -56,7 +54,7 @@ public class ChatToolActivityFilter : IAutoFunctionInvocationFilter
             return;
         }
 
-        var argumentsPreview = SummarizeArguments(context.Arguments);
+        var argumentsPreview = ChatActivityReporter.SummarizeArguments(context.Arguments, 600);
         var stopwatch = Stopwatch.StartNew();
 
         Task ReportStatusAsync(string status)
@@ -130,22 +128,4 @@ public class ChatToolActivityFilter : IAutoFunctionInvocationFilter
     private static bool IsSelfReporting(KernelFunction function) =>
         function.PluginName is "WebChat" or "ExternalAgent" or "Process";
 
-    private static string SummarizeArguments(KernelArguments? arguments)
-    {
-        if (arguments == null)
-        {
-            return string.Empty;
-        }
-
-        try
-        {
-            var values = arguments.ToDictionary(x => x.Key, x => x.Value?.ToString());
-
-            return ChatActivityReporter.Truncate(JsonSerializer.Serialize(values), 600);
-        }
-        catch
-        {
-            return string.Join(", ", arguments.Select(x => $"{x.Key}={x.Value}"));
-        }
-    }
 }

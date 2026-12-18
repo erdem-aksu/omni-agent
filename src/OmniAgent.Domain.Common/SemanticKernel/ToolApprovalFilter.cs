@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents;
@@ -49,7 +47,7 @@ public class ToolApprovalFilter : IAutoFunctionInvocationFilter
         if (IsApprovalRequired(context.Kernel, context.Function))
         {
             await _approvalGate.EnsureApprovedAsync(
-                $"Call tool '{GetKey(context.Function)}' with {FormatArguments(context.Arguments)}",
+                $"Call tool '{GetKey(context.Function)}' with {Describe(context.Arguments)}",
                 context.Function.PluginName,
                 TimeoutSeconds
             );
@@ -58,15 +56,10 @@ public class ToolApprovalFilter : IAutoFunctionInvocationFilter
         await next(context);
     }
 
-    private static string FormatArguments(KernelArguments? arguments)
+    private static string Describe(KernelArguments? arguments)
     {
-        if (arguments == null || arguments.Count == 0)
-        {
-            return "no arguments";
-        }
+        var summary = ChatActivityReporter.SummarizeArguments(arguments, MaxArgumentsLength);
 
-        var json = JsonSerializer.Serialize(arguments.ToDictionary(x => x.Key, x => x.Value?.ToString()));
-
-        return json.Length <= MaxArgumentsLength ? json : $"{json[..MaxArgumentsLength]}...";
+        return summary.Length == 0 ? "no arguments" : summary;
     }
 }

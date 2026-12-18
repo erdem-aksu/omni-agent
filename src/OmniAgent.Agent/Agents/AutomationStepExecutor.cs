@@ -67,7 +67,7 @@ public class AutomationStepExecutor : ITransientDependency
 
             directReportToolActivity = function.PluginName is not ("WebChat" or "ExternalAgent" or "Process");
             directToolCallId = Guid.NewGuid().ToString("N");
-            directArgumentsPreview = SummarizeArguments(arguments);
+            directArgumentsPreview = ChatActivityReporter.SummarizeArguments(arguments, 600);
             directStopwatch = System.Diagnostics.Stopwatch.StartNew();
 
             if (directReportToolActivity)
@@ -513,19 +513,6 @@ public class AutomationStepExecutor : ITransientDependency
             depth);
     }
 
-    private static string SummarizeArguments(KernelArguments arguments)
-    {
-        try
-        {
-            var values = arguments.ToDictionary(x => x.Key, x => x.Value?.ToString());
-
-            return ChatActivityReporter.Truncate(System.Text.Json.JsonSerializer.Serialize(values), 600);
-        }
-        catch
-        {
-            return string.Join(", ", arguments.Select(x => $"{x.Key}={x.Value}"));
-        }
-    }
 
     private sealed class NoopScope : IDisposable
     {

@@ -108,6 +108,18 @@ public static class ChatActivityReporter
         await ReportAsync(kernel, sessionId, toolCallId, title, Truncate(tail, 2000), status, null, durationMs);
     }
 
+    public static string SummarizeArguments(KernelArguments? arguments, int maxLength)
+    {
+        if (arguments == null || arguments.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var json = JsonSerializer.Serialize(arguments.ToDictionary(x => x.Key, x => x.Value?.ToString()));
+
+        return json.Length <= maxLength ? json : $"{json[..maxLength]}...";
+    }
+
     public static string Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrEmpty(value))

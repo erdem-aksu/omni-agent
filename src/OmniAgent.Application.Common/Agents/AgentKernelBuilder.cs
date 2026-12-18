@@ -99,7 +99,8 @@ public class AgentKernelBuilder : ITransientDependency
                         autoInvoke: false,
                         options: new FunctionChoiceBehaviorOptions
                         {
-                            RetainArgumentTypes = true
+                            RetainArgumentTypes = true,
+                            AllowConcurrentInvocation = true
                         }
                     )
                     : FunctionChoiceBehavior.None();
@@ -112,6 +113,7 @@ public class AgentKernelBuilder : ITransientDependency
             kernel.AutoFunctionInvocationFilters.Add(
                 new ToolApprovalFilter(LazyServiceProvider.LazyGetService<IAgentApprovalGate>() ?? FileAgentApprovalGate.Instance)
             );
+            kernel.AutoFunctionInvocationFilters.Add(new ToolResultLimitFilter());
 
             if (promptExecutionSettings != null)
             {
