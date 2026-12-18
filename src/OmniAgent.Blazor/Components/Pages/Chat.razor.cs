@@ -1340,7 +1340,8 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
     {
         var key = (sessionId, agentId);
 
-        if (_registrations.ContainsKey(key))
+        if (_registrations.TryGetValue(key, out var currentRegistrationId)
+            && ChatService.IsRegistered(sessionId, agentId, currentRegistrationId))
         {
             return;
         }

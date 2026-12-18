@@ -105,11 +105,12 @@ public class ChatService : ISingletonDependency, IDisposable
         }
     }
 
-    public bool IsRegistered(Guid sessionId, Guid agentId)
+    public bool IsRegistered(Guid sessionId, Guid agentId, Guid registrationId)
     {
         lock (_lockObject)
         {
-            return _sessions.ContainsKey(GetKey(sessionId, agentId));
+            return _sessions.TryGetValue(GetKey(sessionId, agentId), out var connection)
+                   && connection.RegistrationId == registrationId;
         }
     }
 
