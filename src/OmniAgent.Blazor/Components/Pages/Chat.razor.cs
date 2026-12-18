@@ -335,7 +335,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                     AgentId = bufferedPair.Key.Item2,
                     ContentType = ChatMessageContentType.Text,
                     Content = bufferedPair.Value,
-                    Timestamp = DateTimeHelper.Now,
+                    Timestamp = DateTime.UtcNow,
                     IsStreaming = true,
                     HtmlContent = MarkdownHelper.ConvertToHtmlForStreaming(bufferedPair.Value)
                 };
@@ -1547,7 +1547,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                         Role = ChatMessageRole.Assistant,
                         ContentType = ChatMessageContentType.Text,
                         Content = response,
-                        Timestamp = savedMessage?.CreationTime ?? DateTimeHelper.Now,
+                        Timestamp = savedMessage?.CreationTime ?? DateTime.UtcNow,
                         HtmlContent = MarkdownHelper.ConvertToHtml(response)
                     });
                 }
@@ -1596,7 +1596,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                         Role = ChatMessageRole.Assistant,
                         ContentType = ChatMessageContentType.Image,
                         Content = imageData,
-                        Timestamp = savedMessage?.CreationTime ?? DateTimeHelper.Now
+                        Timestamp = savedMessage?.CreationTime ?? DateTime.UtcNow
                     });
                 }
 
@@ -1688,7 +1688,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                         Role = ChatMessageRole.Assistant,
                         ContentType = ChatMessageContentType.Text,
                         Content = chunk,
-                        Timestamp = DateTimeHelper.Now,
+                        Timestamp = DateTime.UtcNow,
                         IsStreaming = true,
                         HtmlContent = MarkdownHelper.ConvertToHtmlForStreaming(chunk)
                     };
@@ -1809,8 +1809,8 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
     private string GetSessionTitle(ChatSessionDto session) =>
         string.IsNullOrWhiteSpace(session.Title) ? L["ChatUntitled"] : session.Title;
 
-    private static string FormatSessionTime(ChatSessionListDto session) =>
-        (session.LastMessageAt ?? session.CreationTime).ToString("dd MMM HH:mm", System.Globalization.CultureInfo.CurrentCulture);
+    private string FormatSessionTime(ChatSessionListDto session) =>
+        FormatDateTime(session.LastMessageAt ?? session.CreationTime, "dd MMM HH:mm");
 
     private static string GetStatusBadgeClass(AgentStatus status) => status switch
     {
@@ -2030,7 +2030,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                         Role = ChatMessageRole.Assistant,
                         ContentType = ChatMessageContentType.ToolActivity,
                         Content = payloadJson,
-                        Timestamp = savedMessage?.CreationTime ?? DateTimeHelper.Now,
+                        Timestamp = savedMessage?.CreationTime ?? DateTime.UtcNow,
                         ToolCallId = parsed.ToolCallId,
                         ToolTitle = parsed.Title,
                         ToolDetail = parsed.Detail,

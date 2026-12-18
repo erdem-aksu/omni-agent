@@ -177,7 +177,7 @@ public partial class Nodes
         {
             var result = await NodeAppService.CreateRegistrationTokenAsync();
 
-            await OpenTokenModalAsync(L["NodeRegistrationToken"], result.Token, L["NodeRegistrationTokenHelp", result.ExpiresAtUtc.ToString("g")]);
+            await OpenTokenModalAsync(L["NodeRegistrationToken"], result.Token, L["NodeRegistrationTokenHelp", FormatDateTime(result.ExpiresAtUtc)]);
         }
         catch (Exception ex)
         {

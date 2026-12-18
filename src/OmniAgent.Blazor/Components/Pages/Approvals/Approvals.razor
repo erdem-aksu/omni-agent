@@ -31,7 +31,7 @@
                 @foreach (var file in FileRequests)
                 {
                     <tr @key="file.Id">
-                        <td class="p-3">@file.RequestedAtUtc.ToString("g")</td>
+                        <td class="p-3">@FormatDateTime(file.RequestedAtUtc.UtcDateTime)</td>
                         <td class="p-3" style="max-width:420px;overflow-wrap:anywhere">
                             <OverflowText Text="@file.Action" Title="@L["Action"]" Lines="2"/>
                         </td>
@@ -58,7 +58,7 @@
 <section class="oa-table">
     <MudDataGrid @ref="Grid" T="ApprovalRequestDto" ServerData="ServerReload" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true">
         <Columns>
-            <PropertyColumn Property="@(x => x.RequestedAtUtc)" Title="@L["CreationDate"]" Format="g" InitialSortDirection="SortDirection.Ascending"/>
+            <DateTimeColumn Property="@(x => x.RequestedAtUtc)" Title="@L["CreationDate"]" InitialSortDirection="SortDirection.Ascending"/>
             <PropertyColumn Property="@(x => x.Action)" Title="@L["Action"]" CellStyle="max-width:420px;overflow-wrap:anywhere">
                 <CellTemplate Context="ctx">
                     <OverflowText Text="@ctx.Item.Action" Title="@L["Action"]" Lines="2"/>
@@ -67,7 +67,7 @@
             <PropertyColumn Property="@(x => x.AgentName)" Title="@L["AgentName"]"/>
             <PropertyColumn Property="@(x => x.PluginName)" Title="@L["PluginName"]"/>
             <PropertyColumn Property="@(x => x.NodeName)" Title="@L["Node"]"/>
-            <PropertyColumn Property="@(x => x.ExpiresAtUtc)" Title="@L["ExpiresAt"]" Format="g"/>
+            <DateTimeColumn Property="@(x => x.ExpiresAtUtc)" Title="@L["ExpiresAt"]"/>
             <TemplateColumn Title="@L["Actions"]" Sortable="false" Filterable="false" HeaderClass="text-right" CellClass="text-right">
                 <CellTemplate Context="ctx">
                     <div class="flex flex-row items-center justify-end gap-2">

@@ -113,7 +113,7 @@
                             </div>
                             <div>
                                 <dt>@L["LastHeartbeat"]</dt>
-                                <dd>@(node.LastHeartbeatAtUtc?.ToString("g") ?? "-")</dd>
+                                <dd>@FormatDateTime(node.LastHeartbeatAtUtc)</dd>
                             </div>
                             <div class="min-w-0">
                                 <dt>@L["Version"]</dt>

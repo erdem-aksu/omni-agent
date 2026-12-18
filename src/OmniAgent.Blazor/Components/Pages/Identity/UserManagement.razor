@@ -44,7 +44,7 @@
                     <div class="flex justify-center"><MudCheckBox T="bool" Value="@ctx.Item.IsActive" Disabled="true" Color="Color.Primary"/></div>
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="@(x => x.CreationTime)" Title="@L["RegistrationDate"]" Format="g" InitialSortDirection="SortDirection.Ascending"/>
+            <DateTimeColumn Property="@(x => x.CreationTime)" Title="@L["RegistrationDate"]" InitialSortDirection="SortDirection.Ascending"/>
             <TemplateColumn Sortable="false" Filterable="false" HeaderClass="text-right" CellClass="text-right">
                 <CellTemplate Context="ctx">
                     <MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">

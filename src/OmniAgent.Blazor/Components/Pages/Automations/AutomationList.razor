@@ -120,9 +120,9 @@
                     <div class="border-t border-slate-200/70 pt-3 text-xs text-muted dark:border-white/10">
                         <div class="flex items-center gap-1.5">
                             <span class="inline-block h-2 w-2 shrink-0 rounded-full @GetRunStateDotClass(item)"></span>
-                            <span class="truncate">@L["LastRun"]: @FormatTime(item.LastExecution) · @L[GetRunStateKey(item)]</span>
+                            <span class="truncate">@L["LastRun"]: @FormatDateTime(item.LastExecution) · @L[GetRunStateKey(item)]</span>
                         </div>
-                        <div class="mt-1 truncate pl-3.5">@L["NextRun"]: @FormatTime(item.NextExecution)</div>
+                        <div class="mt-1 truncate pl-3.5">@L["NextRun"]: @FormatDateTime(item.NextExecution)</div>
                     </div>
                 </div>
             }

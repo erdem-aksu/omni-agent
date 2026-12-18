@@ -42,7 +42,7 @@
                 </CellTemplate>
             </PropertyColumn>
             <PropertyColumn Property="@(x => x.Level)" Title="@L["EventLevel"]" Sortable="false"/>
-            <PropertyColumn Property="@(x => x.TimeStamp)" Title="@L["EventDate"]" Format="g" InitialSortDirection="SortDirection.Descending"/>
+            <DateTimeColumn Property="@(x => x.TimeStamp)" Title="@L["EventDate"]" InitialSortDirection="SortDirection.Descending"/>
         </Columns>
         <ChildRowContent Context="ctx">
             <div class="m-4 flex flex-col gap-4">

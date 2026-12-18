@@ -41,7 +41,7 @@ else
             </span>
         }
         <span class="flex items-center gap-1">
-            <i class="material-icons text-base leading-none">calendar_today</i>@((LibraryAutomation.LastModificationTime ?? LibraryAutomation.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))
+            <i class="material-icons text-base leading-none">calendar_today</i>@(FormatDateTime(LibraryAutomation.LastModificationTime ?? LibraryAutomation.CreationTime, "MMM dd, yyyy"))
         </span>
         <span class="flex items-center gap-1">
             <i class="material-icons text-base leading-none">bolt</i>@LibraryAutomation.UsageCount @L["Uses"]
@@ -81,7 +81,7 @@ else
                     <div class="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
                         <i class="material-icons text-primary">calendar_month</i>
                     </div>
-                    <div class="mt-2 text-sm font-semibold text-card-foreground">@((LibraryAutomation.LastModificationTime ?? LibraryAutomation.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))</div>
+                    <div class="mt-2 text-sm font-semibold text-card-foreground">@(FormatDateTime(LibraryAutomation.LastModificationTime ?? LibraryAutomation.CreationTime, "MMM dd, yyyy"))</div>
                     <div class="text-xs text-muted-foreground">@L["PublishedAt"]</div>
                 </div>
             </div>
@@ -105,7 +105,7 @@ else
                     </div>
                     <div class="flex items-center justify-between gap-3">
                         <dt class="text-muted-foreground">@L["PublishedAt"]</dt>
-                        <dd class="font-medium text-card-foreground">@((LibraryAutomation.LastModificationTime ?? LibraryAutomation.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))</dd>
+                        <dd class="font-medium text-card-foreground">@(FormatDateTime(LibraryAutomation.LastModificationTime ?? LibraryAutomation.CreationTime, "MMM dd, yyyy"))</dd>
                     </div>
                     <div class="flex items-center justify-between gap-3">
                         <dt class="text-muted-foreground">@L["UsageCount"]</dt>

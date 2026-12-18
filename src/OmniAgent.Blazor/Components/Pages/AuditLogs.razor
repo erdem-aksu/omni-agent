@@ -34,7 +34,7 @@
             <PropertyColumn Property="@(x => x.HttpMethod)" Title="@L["HttpMethod"]"/>
             <PropertyColumn Property="@(x => x.Url)" Title="@L["Url"]"/>
             <PropertyColumn Property="@(x => x.ClientIpAddress)" Title="@L["ClientIpAddress"]"/>
-            <PropertyColumn Property="@(x => x.ExecutionTime)" Title="@L["ExecutionTime"]" Format="g" InitialSortDirection="SortDirection.Descending"/>
+            <DateTimeColumn Property="@(x => x.ExecutionTime)" Title="@L["ExecutionTime"]" InitialSortDirection="SortDirection.Descending"/>
             <PropertyColumn Property="@(x => x.ExecutionDuration)" Title="@L["ExecutionDuration"]"/>
             <PropertyColumn Property="@(x => x.HttpStatusCode)" Title="@L["HttpStatusCode"]"/>
             <PropertyColumn Property="@(x => x.UserId)" Title="@L["UserId"]" Hidden="true"/>
@@ -69,7 +69,7 @@
                                 <Columns>
                                     <PropertyColumn Property="@(x => x.ServiceName)" Title="@L["ServiceName"]"/>
                                     <PropertyColumn Property="@(x => x.MethodName)" Title="@L["MethodName"]"/>
-                                    <PropertyColumn Property="@(x => x.ExecutionTime)" Title="@L["ExecutionTime"]" Format="g"/>
+                                    <DateTimeColumn Property="@(x => x.ExecutionTime)" Title="@L["ExecutionTime"]"/>
                                     <PropertyColumn Property="@(x => x.ExecutionDuration)" Title="@L["ExecutionDuration"]"/>
                                     <PropertyColumn Property="@(x => x.Parameters)" Title="@L["Parameters"]" CellStyle="max-width:300px">
                                         <CellTemplate Context="actionCtx">
@@ -90,7 +90,7 @@
                                     <PropertyColumn Property="@(x => x.EntityTypeFullName)" Title="@L["EntityType"]"/>
                                     <PropertyColumn Property="@(x => x.EntityId)" Title="@L["EntityId"]"/>
                                     <PropertyColumn Property="@(x => x.ChangeType)" Title="@L["ChangeType"]"/>
-                                    <PropertyColumn Property="@(x => x.ChangeTime)" Title="@L["ChangeTime"]" Format="g"/>
+                                    <DateTimeColumn Property="@(x => x.ChangeTime)" Title="@L["ChangeTime"]"/>
                                 </Columns>
                             </MudDataGrid>
                             @foreach (var entityChange in ctx.Item.EntityChanges.Where(x => x.PropertyChanges.Count > 0))

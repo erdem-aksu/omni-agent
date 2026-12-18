@@ -26,10 +26,10 @@
         </div>
     }
     <div class="w-full sm:w-44">
-        <MudDatePicker Date="@Filter.CreationTimeFrom" DateChanged="@OnDateFromChanged" Placeholder="@L["StartDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+        <MudDatePicker Date="@_dateFrom" DateChanged="@OnDateFromChanged" Placeholder="@L["StartDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
     </div>
     <div class="w-full sm:w-44">
-        <MudDatePicker Date="@Filter.CreationTimeTo" DateChanged="@OnDateToChanged" Placeholder="@L["EndDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+        <MudDatePicker Date="@_dateTo" DateChanged="@OnDateToChanged" Placeholder="@L["EndDate"]" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
     </div>
     <ListSort Options="@GetSortOptions()" Value="@Sort.Property" Descending="@(Sort.SortOrder == GridPagedResultRequestDto.GridSortOrder.Descending)" SortChanged="@OnSortChanged"/>
     <div class="oa-chips">
@@ -157,11 +157,11 @@
                     <div class="@(CanViewAllAgents ? "" : "mt-auto ")grid grid-cols-2 gap-3 border-t border-slate-200/70 pt-3 text-xs text-muted dark:border-white/10">
                         <div class="min-w-0">
                             <div class="text-[11px] uppercase tracking-wide">@L["CreationDate"]</div>
-                            <div class="truncate">@FormatTime(item.CreationTime)</div>
+                            <div class="truncate">@FormatDateTime(item.CreationTime)</div>
                         </div>
                         <div class="min-w-0">
                             <div class="text-[11px] uppercase tracking-wide">@L["ModificationDate"]</div>
-                            <div class="truncate">@FormatTime(item.LastModificationTime)</div>
+                            <div class="truncate">@FormatDateTime(item.LastModificationTime)</div>
                         </div>
                     </div>
                 </div>

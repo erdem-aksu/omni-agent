@@ -189,7 +189,7 @@ else
                                         {
                                             <span class="text-muted">@GetToolDurationText(message)</span>
                                         }
-                                        <span class="ml-auto text-muted">@message.Timestamp.ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture)</span>
+                                        <span class="ml-auto text-muted">@FormatDateTime(message.Timestamp, "HH:mm")</span>
                                     </div>
                                     @if (!string.IsNullOrWhiteSpace(message.ToolDetail))
                                     {
@@ -267,7 +267,7 @@ else
                                                 </span>
                                             }
                                             <span class="chat-timestamp text-xs">
-                                                @message.Timestamp.ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture)
+                                                @FormatDateTime(message.Timestamp, "HH:mm")
                                             </span>
                                         </div>
                                     </div>
@@ -340,7 +340,7 @@ else
                             <i class="material-icons" style="font-size: 18px">@(pendingAction.Status == ChatPendingActionStatus.Pending ? "pending_actions" : pendingAction.Status == ChatPendingActionStatus.Executed ? "check_circle" : pendingAction.Status == ChatPendingActionStatus.Failed ? "error" : "cancel")</i>
                             <span class="text-sm font-medium">@pendingAction.Title</span>
                             <span class="@($"oa-badge {(pendingAction.Status == ChatPendingActionStatus.Pending ? "oa-badge-warning" : pendingAction.Status == ChatPendingActionStatus.Executed ? "oa-badge-success" : pendingAction.Status == ChatPendingActionStatus.Failed ? "oa-badge-danger" : "oa-badge-light")}")">@pendingAction.Status</span>
-                            <span class="ml-auto text-xs text-muted">@pendingAction.CreationTime.ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture)</span>
+                            <span class="ml-auto text-xs text-muted">@FormatDateTime(pendingAction.CreationTime, "HH:mm")</span>
                         </div>
                         <div class="text-xs text-muted">
                             @L["ChatPendingActionRequestedBy", pendingAction.RequestedByAgentName ?? string.Empty] • @pendingAction.ActionType
@@ -389,7 +389,7 @@ else
                             {
                                 <span>@L["PluginName"]: @approval.PluginName • </span>
                             }
-                            <span>@L["ExpiresAt"]: @approval.ExpiresAtUtc.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)</span>
+                            <span>@L["ExpiresAt"]: @FormatDateTime(approval.ExpiresAtUtc)</span>
                         </div>
                         <div class="flex flex-row items-center gap-2">
                             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Check" Disabled="@_decidingApprovals.Contains(approval.Id)" OnClick="@(() => DecideApprovalAsync(approval, true))">@L["Approve"]</MudButton>

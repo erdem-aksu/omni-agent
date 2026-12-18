@@ -266,7 +266,4 @@ public partial class AutomationList
             return cron;
         }
     }
-
-    private static string FormatTime(DateTime? value) =>
-        value.HasValue ? value.Value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) : "-";
 }

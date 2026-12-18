@@ -123,7 +123,7 @@
                             </span>
                         </span>
                         <span class="hidden shrink-0 items-center gap-1 text-xs text-muted-foreground sm:flex">
-                            <i class="material-icons text-sm leading-none">calendar_today</i>@((template.LastModificationTime ?? template.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))
+                            <i class="material-icons text-sm leading-none">calendar_today</i>@(FormatDateTime(template.LastModificationTime ?? template.CreationTime, "MMM dd, yyyy"))
                         </span>
                         <i class="material-icons shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5">chevron_right</i>
                     </a>
@@ -164,7 +164,7 @@
                                 </span>
                             }
                             <span class="ml-auto flex shrink-0 items-center gap-1">
-                                <i class="material-icons text-sm leading-none">calendar_today</i>@((template.LastModificationTime ?? template.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))
+                                <i class="material-icons text-sm leading-none">calendar_today</i>@(FormatDateTime(template.LastModificationTime ?? template.CreationTime, "MMM dd, yyyy"))
                             </span>
                         </span>
                     </a>
@@ -317,7 +317,7 @@ else if (LibraryAutomationData.Items.Count > 0)
                                 </span>
                             }
                             <span class="hidden items-center gap-1 sm:flex">
-                                <i class="material-icons text-sm leading-none">calendar_today</i>@((template.LastModificationTime ?? template.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))
+                                <i class="material-icons text-sm leading-none">calendar_today</i>@(FormatDateTime(template.LastModificationTime ?? template.CreationTime, "MMM dd, yyyy"))
                             </span>
                         </span>
                     </span>
@@ -360,7 +360,7 @@ else if (LibraryAutomationData.Items.Count > 0)
                             </span>
                         }
                         <span class="ml-auto flex shrink-0 items-center gap-1">
-                            <i class="material-icons text-sm leading-none">calendar_today</i>@((template.LastModificationTime ?? template.CreationTime).ToString("MMM dd, yyyy", System.Globalization.CultureInfo.CurrentCulture))
+                            <i class="material-icons text-sm leading-none">calendar_today</i>@(FormatDateTime(template.LastModificationTime ?? template.CreationTime, "MMM dd, yyyy"))
                         </span>
                     </span>
                 </a>

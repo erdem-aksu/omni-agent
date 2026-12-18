@@ -134,7 +134,7 @@
                                 <p class="line-clamp-1 text-sm font-medium">@approval.Action</p>
                                 <p class="line-clamp-1 text-xs text-muted">@approval.AgentName · @approval.PluginName</p>
                             </div>
-                            <span class="shrink-0 text-xs text-muted">@FormatTime(approval.RequestedAtUtc)</span>
+                            <span class="shrink-0 text-xs text-muted">@FormatDateTime(approval.RequestedAtUtc)</span>
                         </a>
                     }
                 </div>
@@ -168,7 +168,7 @@
                         </span>
                         <div class="min-w-0 flex-1">
                             <p class="line-clamp-1 text-sm font-medium">@run.Name</p>
-                            <p class="line-clamp-1 text-xs text-muted">@run.AgentName · @FormatTime(run.LastExecution!.Value)</p>
+                            <p class="line-clamp-1 text-xs text-muted">@run.AgentName · @FormatDateTime(run.LastExecution)</p>
                         </div>
                         <span class="@($"oa-badge {GetRunBadgeClass(run.Status)}")">@L[GetRunStateKey(run.Status)]</span>
                     </a>

@@ -146,16 +146,14 @@ public partial class Index
         _ => "oa-badge-success"
     };
 
-    private static string FormatTime(DateTime value) => value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
-
     private void LoadBackgroundJobStatistics()
     {
         var monitoringApi = JobStorage.GetMonitoringApi();
         var baseStatistics = monitoringApi.GetStatistics();
 
-        var beginDate = DateTimeHelper.Now.Date;
-        BackgroundJobStatistics.TodaySucceeded = monitoringApi.HourlySucceededJobs().Where(p => DateTimeHelper.ConvertToCurrentTime(p.Key, DateTimeKind.Utc) >= beginDate).Sum(p => p.Value);
-        BackgroundJobStatistics.TodayFailed = monitoringApi.HourlyFailedJobs().Where(p => DateTimeHelper.ConvertToCurrentTime(p.Key, DateTimeKind.Utc) >= beginDate).Sum(p => p.Value);
+        var beginDate = DateTimeHelper.ConvertToTimeZone(DateTime.UtcNow, AppStateManager.TimeZone).Date;
+        BackgroundJobStatistics.TodaySucceeded = monitoringApi.HourlySucceededJobs().Where(p => DateTimeHelper.ConvertToTimeZone(p.Key, AppStateManager.TimeZone) >= beginDate).Sum(p => p.Value);
+        BackgroundJobStatistics.TodayFailed = monitoringApi.HourlyFailedJobs().Where(p => DateTimeHelper.ConvertToTimeZone(p.Key, AppStateManager.TimeZone) >= beginDate).Sum(p => p.Value);
         BackgroundJobStatistics.Enqueued = baseStatistics.Enqueued;
         BackgroundJobStatistics.Recurring = baseStatistics.Recurring;
     }

@@ -53,7 +53,7 @@
                                     @if (status != null)
                                     {
                                         <span class="@($"oa-badge whitespace-normal {(status.Success ? "oa-badge-success" : "oa-badge-danger")}")">@(status.Success ? L["McpTestSucceeded", status.ToolCount] : L[$"McpTestError:{status.Error}"])@(status.StatusCode.HasValue ? $" (HTTP {status.StatusCode})" : null)</span>
-                                        <span class="text-xs text-muted">@status.CheckedAt.ToLocalTime().ToString("g")</span>
+                                        <span class="text-xs text-muted">@FormatDateTime(status.CheckedAt)</span>
                                     }
                                     else
                                     {

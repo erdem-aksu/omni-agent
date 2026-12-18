@@ -94,7 +94,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             .Where(x => includeAllUsers || x.UserId == userId || sharedAgentIds.Contains(x.Id))
             .WhereIf(includeAllUsers && input.UserId.HasValue, x => x.UserId == input.UserId)
             .WhereIf(input.CreationTimeFrom.HasValue, x => x.CreationTime >= input.CreationTimeFrom!.Value)
-            .WhereIf(input.CreationTimeTo.HasValue, x => x.CreationTime < input.CreationTimeTo!.Value.AddDays(1))
+            .WhereIf(input.CreationTimeTo.HasValue, x => x.CreationTime < input.CreationTimeTo!.Value)
             .WhereIf(
                 !string.IsNullOrEmpty(search),
                 x => x.Name.ToLower().Contains(search!)

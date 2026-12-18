@@ -77,12 +77,12 @@ public partial class AgentLogsTab
 
             if (_fromDate.HasValue)
             {
-                input.Filters.Add(CreationTimeFilter(_fromDate.Value.Date, GridPagedResultRequestDto.GridFilterOperator.GreaterThanOrEquals));
+                input.Filters.Add(CreationTimeFilter(LocalDateToUtc(_fromDate)!.Value, GridPagedResultRequestDto.GridFilterOperator.GreaterThanOrEquals));
             }
 
             if (_toDate.HasValue)
             {
-                input.Filters.Add(CreationTimeFilter(_toDate.Value.Date.AddDays(1), GridPagedResultRequestDto.GridFilterOperator.LessThan));
+                input.Filters.Add(CreationTimeFilter(LocalDateToUtc(_toDate.Value.AddDays(1))!.Value, GridPagedResultRequestDto.GridFilterOperator.LessThan));
             }
 
             var result = await AgentLogAppService.GetLogsGridPagedListAsync(Agent.Id.Value, input);

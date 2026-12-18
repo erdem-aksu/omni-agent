@@ -49,7 +49,7 @@ public partial class BackgroundJobs
                             : p.Value.Job.Type.Name
                         : null,
                     Reason = p.Value.Reason,
-                    FailedAt = p.Value.FailedAt?.ToLocalTime(),
+                    FailedAt = p.Value.FailedAt,
                     ExceptionType = p.Value.ExceptionType,
                     ExceptionMessage = p.Value.ExceptionMessage,
                     ExceptionDetails = p.Value.ExceptionDetails

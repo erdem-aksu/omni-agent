@@ -97,8 +97,8 @@ public partial class AgentAuditLogList
                     Top = state.PageSize,
                     AgentId = _agentFilter,
                     Text = _search,
-                    StartTime = ToUtc(_dateRange?.Start),
-                    EndTime = ToUtc(_dateRange?.End?.AddDays(1))
+                    StartTime = LocalDateToUtc(_dateRange?.Start),
+                    EndTime = LocalDateToUtc(_dateRange?.End?.AddDays(1))
                 }
             );
 
@@ -111,7 +111,4 @@ public partial class AgentAuditLogList
             return new GridData<AgentAuditLogDto> { Items = [], TotalItems = 0 };
         }
     }
-
-    private static DateTime? ToUtc(DateTime? localDate) =>
-        localDate.HasValue ? DateTime.SpecifyKind(localDate.Value.Date, DateTimeKind.Local).ToUniversalTime() : null;
 }

@@ -46,11 +46,11 @@
                         </div>
                         <div>
                             <dt>@L["CreationDate"]</dt>
-                            <dd>@knowledge.CreationTime.ToString("g")</dd>
+                            <dd>@FormatDateTime(knowledge.CreationTime)</dd>
                         </div>
                         <div>
                             <dt>@L["ModificationDate"]</dt>
-                            <dd>@(knowledge.LastModificationTime?.ToString("g") ?? "-")</dd>
+                            <dd>@FormatDateTime(knowledge.LastModificationTime)</dd>
                         </div>
                     </dl>
                 </ChildContent>

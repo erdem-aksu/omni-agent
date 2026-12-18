@@ -3,6 +3,9 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.JSInterop;
+using OmniAgent.Blazor.Services;
+using Volo.Abp.Settings;
+using Volo.Abp.Timing;
 
 namespace OmniAgent.Blazor.Components.Layout;
 
@@ -14,11 +17,20 @@ public partial class MainLayout : IDisposable
     [Inject]
     private IJSRuntime JSRuntime { get; set; } = null!;
 
-    private bool sidebarExpanded = true;
+    [Inject]
+    private ISettingProvider SettingProvider { get; set; } = null!;
 
-    protected override void OnInitialized()
+    [Inject]
+    private AppStateManager AppStateManager { get; set; } = null!;
+
+    private bool sidebarExpanded = true;
+    private bool timeZoneLoaded;
+
+    protected override async Task OnInitializedAsync()
     {
         NavigationManager.LocationChanged += OnLocationChanged;
+        AppStateManager.TimeZone = await SettingProvider.GetOrNullAsync(TimingSettingNames.TimeZone);
+        timeZoneLoaded = true;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,6 +43,10 @@ public partial class Agents
     };
 
     private NameValueDto<Guid>? _selectedUser;
+
+    private DateTime? _dateFrom;
+
+    private DateTime? _dateTo;
 
     private GridPagedResultRequestDto.GridSortDescriptor Sort => Filter.Sorts[0];
 
@@ -162,13 +165,15 @@ public partial class Agents
 
     private Task OnDateFromChanged(DateTime? value)
     {
-        Filter.CreationTimeFrom = value;
+        _dateFrom = value;
+        Filter.CreationTimeFrom = LocalDateToUtc(value);
         return LoadAsync(0);
     }
 
     private Task OnDateToChanged(DateTime? value)
     {
-        Filter.CreationTimeTo = value;
+        _dateTo = value;
+        Filter.CreationTimeTo = LocalDateToUtc(value?.AddDays(1));
         return LoadAsync(0);
     }
 
@@ -177,6 +182,8 @@ public partial class Agents
         Filter.Search = null;
         Filter.Status = null;
         Filter.UserId = null;
+        _dateFrom = null;
+        _dateTo = null;
         Filter.CreationTimeFrom = null;
         Filter.CreationTimeTo = null;
         _selectedUser = null;
@@ -304,7 +311,4 @@ public partial class Agents
         AgentStatus.Stopped => "bg-slate-500",
         _ => "bg-slate-300 dark:bg-white/20"
     };
-
-    private static string FormatTime(DateTime? value) =>
-        value.HasValue ? value.Value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) : "-";
 }

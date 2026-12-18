@@ -25,11 +25,14 @@ public class DateTimeHelper : ITransientDependency
         return ConvertToCurrentTime(utcDateTime, DateTimeKind.Utc);
     }
 
-    public DateTime ConvertToCurrentTime(DateTime dateTime, DateTimeKind sourceDateTimeKind)
+    public DateTime ConvertToCurrentTime(DateTime dateTime, DateTimeKind sourceDateTimeKind) =>
+        ConvertToTimeZone(dateTime, CurrentTimezoneProvider.TimeZone, sourceDateTimeKind);
+
+    public DateTime ConvertToTimeZone(DateTime dateTime, string? timeZone, DateTimeKind sourceDateTimeKind = DateTimeKind.Utc)
     {
         dateTime = DateTime.SpecifyKind(dateTime, sourceDateTimeKind);
         if ((sourceDateTimeKind == DateTimeKind.Local && TimeZoneInfo.Local.IsInvalidTime(dateTime))
-            || string.IsNullOrWhiteSpace(CurrentTimezoneProvider.TimeZone))
+            || string.IsNullOrWhiteSpace(timeZone))
         {
             return dateTime;
         }
@@ -37,7 +40,7 @@ public class DateTimeHelper : ITransientDependency
         TimeZoneInfo timeZoneInfo;
         try
         {
-            timeZoneInfo = TimezoneProvider.GetTimeZoneInfo(CurrentTimezoneProvider.TimeZone);
+            timeZoneInfo = TimezoneProvider.GetTimeZoneInfo(timeZone);
         }
         catch
         {
@@ -72,9 +75,12 @@ public class DateTimeHelper : ITransientDependency
         return TimeZoneInfo.ConvertTime(dateTimeOffset, timeZoneInfo);
     }
 
-    public DateTime ConvertToUtcTimeFromCurrent(DateTime currentDateTime)
+    public DateTime ConvertToUtcTimeFromCurrent(DateTime currentDateTime) =>
+        ConvertToUtcTime(currentDateTime, CurrentTimezoneProvider.TimeZone);
+
+    public DateTime ConvertToUtcTime(DateTime currentDateTime, string? timeZone)
     {
-        if (string.IsNullOrWhiteSpace(CurrentTimezoneProvider.TimeZone))
+        if (string.IsNullOrWhiteSpace(timeZone))
         {
             return currentDateTime;
         }
@@ -82,7 +88,7 @@ public class DateTimeHelper : ITransientDependency
         TimeZoneInfo timeZoneInfo;
         try
         {
-            timeZoneInfo = TimezoneProvider.GetTimeZoneInfo(CurrentTimezoneProvider.TimeZone);
+            timeZoneInfo = TimezoneProvider.GetTimeZoneInfo(timeZone);
         }
         catch
         {

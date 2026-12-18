@@ -1,9 +1,13 @@
+using System;
+using System.Globalization;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using OmniAgent.Blazor.Services;
 using OmniAgent.Clock;
 using Volo.Abp.AspNetCore.Components;
 using Volo.Abp.Settings;
+using Volo.Abp.Timing;
 
 namespace OmniAgent.Blazor;
 
@@ -38,6 +42,17 @@ public abstract class OmniAgentOwningComponentBase : AbpComponentBase
     {
         get => LazyGetNonScopedRequiredService(ref field);
     } = null!;
+
+    protected string FormatDateTime(DateTime? value, string format = "g") =>
+        value.HasValue
+            ? DateTimeHelper.ConvertToTimeZone(value.Value, AppStateManager.TimeZone).ToString(format, CultureInfo.CurrentCulture)
+            : "-";
+
+    protected async Task RefreshTimeZoneAsync() =>
+        AppStateManager.TimeZone = await SettingProvider.GetOrNullAsync(TimingSettingNames.TimeZone);
+
+    protected DateTime? LocalDateToUtc(DateTime? value) =>
+        value.HasValue ? DateTimeHelper.ConvertToUtcTime(value.Value.Date, AppStateManager.TimeZone) : null;
 
     protected ComponentDebouncer ComponentDebouncer
     {
