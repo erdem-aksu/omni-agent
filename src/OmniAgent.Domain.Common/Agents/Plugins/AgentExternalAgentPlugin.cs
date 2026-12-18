@@ -115,7 +115,7 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
 
         if (StreamOutput && !string.IsNullOrWhiteSpace(chatSessionId))
         {
-            outputReporter = new ChatOutputReporter(Kernel, chatSessionId, toolCallId, title);
+            outputReporter = new ChatOutputReporter(Kernel, chatSessionId, toolCallId, title, prompt);
         }
 
         var stopwatch = Stopwatch.StartNew();
@@ -127,7 +127,7 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
                 chatSessionId,
                 toolCallId,
                 title,
-                resolvedWorkingDirectory ?? "(default directory)",
+                prompt,
                 ChatActivityReporter.StatusRunning,
                 null,
                 null);

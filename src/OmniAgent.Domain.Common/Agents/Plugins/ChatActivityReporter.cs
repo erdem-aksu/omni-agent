@@ -96,7 +96,8 @@ public static class ChatActivityReporter
         string title,
         StringBuilder outputTail,
         string status,
-        long? durationMs)
+        long? durationMs,
+        string? request = null)
     {
         string tail;
 
@@ -105,7 +106,11 @@ public static class ChatActivityReporter
             tail = outputTail.ToString();
         }
 
-        await ReportAsync(kernel, sessionId, toolCallId, title, Truncate(tail, 2000), status, null, durationMs);
+        var detail = string.IsNullOrEmpty(request)
+            ? Truncate(tail, 2000)
+            : $"{(request.Length <= 300 ? request : $"{request[..300]}...")}\n\n{Truncate(tail, 1500)}";
+
+        await ReportAsync(kernel, sessionId, toolCallId, title, detail, status, null, durationMs);
     }
 
     public static string SummarizeArguments(KernelArguments? arguments, int maxLength)
@@ -131,7 +136,7 @@ public static class ChatActivityReporter
     }
 }
 
-public sealed class ChatOutputReporter(Kernel? kernel, string sessionId, string toolCallId, string title)
+public sealed class ChatOutputReporter(Kernel? kernel, string sessionId, string toolCallId, string title, string? request = null)
 {
     private const int FlushIntervalMs = 250;
     private const int MaxTailChars = 4000;
@@ -163,7 +168,7 @@ public sealed class ChatOutputReporter(Kernel? kernel, string sessionId, string 
 
         if (shouldFlush)
         {
-            await ChatActivityReporter.ReportOutputLinesAsync(kernel, sessionId, toolCallId, title, _tail, ChatActivityReporter.StatusRunning, null);
+            await ChatActivityReporter.ReportOutputLinesAsync(kernel, sessionId, toolCallId, title, _tail, ChatActivityReporter.StatusRunning, null, request);
         }
     }
 
@@ -174,7 +179,7 @@ public sealed class ChatOutputReporter(Kernel? kernel, string sessionId, string 
             _lastFlushUtc = DateTime.UtcNow;
         }
 
-        await ChatActivityReporter.ReportOutputLinesAsync(kernel, sessionId, toolCallId, title, _tail, status, durationMs);
+        await ChatActivityReporter.ReportOutputLinesAsync(kernel, sessionId, toolCallId, title, _tail, status, durationMs, request);
         await ChatActivityReporter.ReportAsync(kernel, sessionId, toolCallId, title, null, status, resultPreview, durationMs);
     }
 }
