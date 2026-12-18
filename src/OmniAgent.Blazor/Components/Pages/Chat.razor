@@ -335,7 +335,7 @@ else
 
                 @foreach (var pendingAction in GetVisiblePendingActions())
                 {
-                    <div class="@($"chat-pending-card {(pendingAction.Status == ChatPendingActionStatus.Pending ? (ChatPendingActionTypes.IsDangerous(pendingAction.ActionType) ? "chat-pending-card-dangerous" : "chat-pending-card-pending") : string.Empty)}")" style="margin: 0.5rem 0.75rem 0">
+                    <div class="@($"chat-pending-card {(pendingAction.Status == ChatPendingActionStatus.Pending ? (ChatPendingActionTypes.IsDangerous(pendingAction.ActionType) ? "chat-pending-card-dangerous" : "chat-pending-card-pending") : string.Empty)}")" style="margin: 0.5rem 0.75rem">
                         <div class="flex flex-row items-center gap-2">
                             <i class="material-icons" style="font-size: 18px">@(pendingAction.Status == ChatPendingActionStatus.Pending ? "pending_actions" : pendingAction.Status == ChatPendingActionStatus.Executed ? "check_circle" : pendingAction.Status == ChatPendingActionStatus.Failed ? "error" : "cancel")</i>
                             <span class="text-sm font-medium">@pendingAction.Title</span>
@@ -373,7 +373,7 @@ else
 
                 @foreach (var approval in _pendingApprovals)
                 {
-                    <div class="chat-pending-card chat-pending-card-dangerous" style="margin: 0.5rem 0.75rem 0">
+                    <div class="chat-pending-card chat-pending-card-dangerous" style="margin: 0.5rem 0.75rem">
                         <div class="flex flex-row items-center gap-2">
                             <i class="material-icons" style="font-size: 18px">pending_actions</i>
                             <span class="text-sm font-medium">@L["ChatApprovalTitle"]</span>
