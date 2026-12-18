@@ -13,7 +13,7 @@ public class AgentManagerPluginDefinitionProvider : AgentPluginDefinitionProvide
                 Icon = "admin_panel_settings",
                 DisplayOrder = 37,
                 ReachesOtherAgents = true,
-                PluginType = typeof(IAgentManagerPlugin),
+                PluginType = typeof(IAgentOmniManagerPlugin),
                 ToolDefinitions =
                 [
                     new AgentPluginToolDefinition

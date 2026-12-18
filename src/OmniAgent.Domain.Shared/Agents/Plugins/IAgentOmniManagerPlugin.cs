@@ -2,7 +2,7 @@ using System.Threading.Tasks;
 
 namespace OmniAgent.Agents.Plugins;
 
-public interface IAgentManagerPlugin : IAgentPlugin
+public interface IAgentOmniManagerPlugin : IAgentPlugin
 {
     Task<string> ListAgentsAsync();
 

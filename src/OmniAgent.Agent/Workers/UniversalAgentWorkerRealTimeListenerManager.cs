@@ -111,7 +111,7 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
 
     public async Task StartPluginEventListenersAsync(CancellationToken cancellationToken)
     {
-        if (_hubConnection == null || _eventTriggeredAutomations.Count == 0)
+        if (_hubConnection == null)
         {
             return;
         }
@@ -126,6 +126,12 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
 
             foreach (var plugin in plugins.OfType<IAgentEventSourcePlugin>())
             {
+                if (_eventTriggeredAutomations.Count == 0
+                    && plugin is not (AgentOmniManagerPlugin or AgentMessagingPlugin))
+                {
+                    continue;
+                }
+
                 try
                 {
                     await plugin.StartListeningAsync(hubPublisher, cancellationToken);

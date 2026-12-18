@@ -481,7 +481,7 @@ public class AgentKernelBuilder : ITransientDependency
                         throw;
                     }
 
-                    throw new UserFriendlyException(L["FailedToLoadPlugin", plugin.PluginName], innerException: ex);
+                    throw new UserFriendlyException(L["FailedToLoadPlugin", plugin.PluginName], details: ex.Message, innerException: ex);
                 }
 
                 if (pluginInstance == null)

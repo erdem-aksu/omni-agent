@@ -7,7 +7,7 @@ using Microsoft.SemanticKernel;
 
 namespace OmniAgent.Agents.Plugins;
 
-public class AgentOmniManagerPlugin : BaseAgentPlugin, IAgentManagerPlugin, IAgentEventSourcePlugin
+public class AgentOmniManagerPlugin : BaseAgentPlugin, IAgentOmniManagerPlugin, IAgentEventSourcePlugin
 {
     private IAgentHubBridge? _hubBridge;
 
