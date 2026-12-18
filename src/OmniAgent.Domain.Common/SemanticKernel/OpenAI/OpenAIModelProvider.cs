@@ -72,7 +72,7 @@ public class OpenAIModelProvider : BaseModelProvider
                             _ when m.Id.Contains("image") => AgentModelType.Image,
                             _ when m.Id.Contains("sora") => AgentModelType.Video,
                             _ when m.Id.Contains("audio") || m.Id.Contains("tts") || m.Id.Contains("whisper") => AgentModelType.Audio,
-                            _ when m.Id.Contains("embedding") => AgentModelType.Embedding,
+                            _ when m.Id.Contains("embed") => AgentModelType.Embedding,
                             _ => AgentModelType.Text
                         }
                     )
