@@ -12,8 +12,51 @@
     <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Disabled="@Refreshing" OnClick="@RefreshClick">@L["Refresh"]</MudButton>
 </PageHeader>
 
+@if (FileRequests.Count > 0)
+{
+    <h3 class="mb-2 text-base font-semibold">@L["ApprovalSourceFile"]</h3>
+    <section class="oa-table mb-6">
+        <table class="w-full text-left text-sm">
+            <thead>
+                <tr>
+                    <th class="p-3">@L["CreationDate"]</th>
+                    <th class="p-3">@L["Action"]</th>
+                    <th class="p-3">@L["AgentName"]</th>
+                    <th class="p-3">@L["PluginName"]</th>
+                    <th class="p-3">@L["Plugin.Approval.ApprovalDirectory"]</th>
+                    <th class="p-3 text-right">@L["Actions"]</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var file in FileRequests)
+                {
+                    <tr @key="file.Id">
+                        <td class="p-3">@file.RequestedAtUtc.ToString("g")</td>
+                        <td class="p-3" style="max-width:420px;overflow-wrap:anywhere">
+                            <OverflowText Text="@file.Action" Title="@L["Action"]" Lines="2"/>
+                        </td>
+                        <td class="p-3">@file.AgentName</td>
+                        <td class="p-3">@file.PluginName</td>
+                        <td class="p-3" style="max-width:320px">
+                            <OverflowText Text="@file.DirectoryPath" Title="@L["Plugin.Approval.ApprovalDirectory"]" Lines="1"/>
+                        </td>
+                        <td class="p-3">
+                            <div class="flex flex-row items-center justify-end gap-2">
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Check" Disabled="@IsDeciding(file)" OnClick="@(() => DecideFileClick(file, true))">@L["Approve"]</MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Close" Disabled="@IsDeciding(file)" OnClick="@(() => DecideFileClick(file, false))">@L["Reject"]</MudButton>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+
+    <h3 class="mb-2 text-base font-semibold">@L["ApprovalSourceDatabase"]</h3>
+}
+
 <section class="oa-table">
-    <MudDataGrid @ref="Grid" T="ApprovalRequestDto" Items="@PendingApprovals" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true">
+    <MudDataGrid @ref="Grid" T="ApprovalRequestDto" ServerData="ServerReload" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true">
         <Columns>
             <PropertyColumn Property="@(x => x.RequestedAtUtc)" Title="@L["CreationDate"]" Format="g" InitialSortDirection="SortDirection.Ascending"/>
             <PropertyColumn Property="@(x => x.Action)" Title="@L["Action"]" CellStyle="max-width:420px;overflow-wrap:anywhere">
@@ -23,16 +66,8 @@
             </PropertyColumn>
             <PropertyColumn Property="@(x => x.AgentName)" Title="@L["AgentName"]"/>
             <PropertyColumn Property="@(x => x.PluginName)" Title="@L["PluginName"]"/>
-            <TemplateColumn Title="@L["ApprovalSource"]" Sortable="false" Filterable="false">
-                <CellTemplate Context="ctx">
-                    <span class="@($"oa-badge {GetSourceBadgeClass(ctx.Item)}")">@(ctx.Item.Source == "database" ? L["ApprovalSourceDatabase"] : L["ApprovalSourceFile"])</span>
-                </CellTemplate>
-            </TemplateColumn>
-            <PropertyColumn Property="@(x => x.DirectoryPath)" Title="@L["Plugin.Approval.ApprovalDirectory"]" CellStyle="max-width:320px">
-                <CellTemplate Context="ctx">
-                    <OverflowText Text="@GetFolderDisplay(ctx.Item)" Title="@L["Plugin.Approval.ApprovalDirectory"]" Lines="1"/>
-                </CellTemplate>
-            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.NodeName)" Title="@L["Node"]"/>
+            <PropertyColumn Property="@(x => x.ExpiresAtUtc)" Title="@L["ExpiresAt"]" Format="g"/>
             <TemplateColumn Title="@L["Actions"]" Sortable="false" Filterable="false" HeaderClass="text-right" CellClass="text-right">
                 <CellTemplate Context="ctx">
                     <div class="flex flex-row items-center justify-end gap-2">

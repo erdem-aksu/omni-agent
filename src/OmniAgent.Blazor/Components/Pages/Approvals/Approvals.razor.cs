@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
 using OmniAgent.Agents;
+using OmniAgent.Blazor.Services;
 
 namespace OmniAgent.Blazor.Components.Pages.Approvals;
 
@@ -17,19 +17,19 @@ public partial class Approvals : IDisposable
 
     private MudDataGrid<ApprovalRequestDto> Grid { get; set; } = null!;
 
-    private List<ApprovalRequestDto> PendingApprovals { get; set; } = [];
+    private List<FileApprovalRequestDto> FileRequests { get; set; } = [];
 
     private bool Refreshing { get; set; }
 
-    private string _pendingSignature = string.Empty;
+    private readonly HashSet<Guid> _decidingIds = [];
 
-    private readonly HashSet<string> _decidingIds = [];
+    private readonly HashSet<string> _decidingFileIds = [];
 
     private readonly CancellationTokenSource _pollingCancellation = new();
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadPendingAsync();
+        await LoadFilesAsync();
 
         _ = PollPendingAsync(_pollingCancellation.Token);
     }
@@ -40,15 +40,37 @@ public partial class Approvals : IDisposable
         _pollingCancellation.Dispose();
     }
 
-    private Task RefreshClick(MouseEventArgs _args) => LoadPendingAsync();
+    private async Task RefreshClick(MouseEventArgs _args)
+    {
+        Refreshing = true;
+
+        await ReloadAsync();
+
+        Refreshing = false;
+    }
 
     private bool IsDeciding(ApprovalRequestDto request) => _decidingIds.Contains(request.Id);
 
-    private static string GetFolderDisplay(ApprovalRequestDto request) =>
-        !string.IsNullOrWhiteSpace(request.DirectoryPath) ? request.DirectoryPath : request.NodeName ?? string.Empty;
+    private bool IsDeciding(FileApprovalRequestDto request) => _decidingFileIds.Contains(request.Id);
 
-    private string GetSourceBadgeClass(ApprovalRequestDto request) =>
-        request.Source == "database" ? "oa-badge-info" : "oa-badge-light";
+    private async Task ReloadAsync()
+    {
+        await LoadFilesAsync();
+        StateHasChanged();
+        await Grid.ReloadServerData();
+    }
+
+    private async Task LoadFilesAsync()
+    {
+        try
+        {
+            FileRequests = await ApprovalAppService.GetPendingFileListAsync();
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
+    }
 
     private async Task DecideClick(ApprovalRequestDto request, bool approved)
     {
@@ -61,11 +83,37 @@ public partial class Approvals : IDisposable
 
         try
         {
-            await ApprovalAppService.DecideAsync(
-                new ApprovalDecideDto
+            await ApprovalAppService.DecideAsync(new ApprovalDecideDto { Id = request.Id, Approved = approved });
+
+            await Message.Success(approved ? L["ApprovalApproved"] : L["ApprovalRejected"]);
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
+        finally
+        {
+            _decidingIds.Remove(request.Id);
+        }
+
+        await Grid.ReloadServerData();
+    }
+
+    private async Task DecideFileClick(FileApprovalRequestDto request, bool approved)
+    {
+        if (!approved && !await Message.Confirm(L["ApprovalRejectConfirmation", request.Action]))
+        {
+            return;
+        }
+
+        _decidingFileIds.Add(request.Id);
+
+        try
+        {
+            await ApprovalAppService.DecideFileAsync(
+                new FileApprovalDecideDto
                 {
                     Id = request.Id,
-                    RequestId = request.RequestId,
                     DirectoryPath = request.DirectoryPath,
                     Approved = approved
                 }
@@ -79,29 +127,33 @@ public partial class Approvals : IDisposable
         }
         finally
         {
-            _decidingIds.Remove(request.Id);
+            _decidingFileIds.Remove(request.Id);
         }
 
-        await LoadPendingAsync();
+        await LoadFilesAsync();
     }
 
-    private async Task LoadPendingAsync()
+    private async Task<GridData<ApprovalRequestDto>> ServerReload(GridState<ApprovalRequestDto> state, CancellationToken token)
     {
-        Refreshing = true;
+        token.ThrowIfCancellationRequested();
+
+        var input = MudGridTranslator.ToRequestDto(
+            state,
+            ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive
+        );
 
         try
         {
-            var pendingApprovals = await ApprovalAppService.GetPendingAsync();
+            var result = await ApprovalAppService.GetPendingGridPagedListAsync(input);
 
-            PendingApprovals = pendingApprovals;
-            _pendingSignature = GetSignature(pendingApprovals);
+            return new GridData<ApprovalRequestDto> { Items = result.Data, TotalItems = result.Total };
         }
         catch (Exception e)
         {
             await HandleErrorAsync(e);
-        }
 
-        Refreshing = false;
+            return new GridData<ApprovalRequestDto> { Items = [], TotalItems = 0 };
+        }
     }
 
     private async Task PollPendingAsync(CancellationToken cancellationToken)
@@ -112,18 +164,7 @@ public partial class Approvals : IDisposable
             {
                 await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
 
-                var pendingApprovals = await ApprovalAppService.GetPendingAsync();
-                var signature = GetSignature(pendingApprovals);
-
-                if (signature == _pendingSignature)
-                {
-                    continue;
-                }
-
-                PendingApprovals = pendingApprovals;
-                _pendingSignature = signature;
-
-                await InvokeAsync(StateHasChanged);
+                await InvokeAsync(ReloadAsync);
             }
             catch (OperationCanceledException)
             {
@@ -135,7 +176,4 @@ public partial class Approvals : IDisposable
             }
         }
     }
-
-    private static string GetSignature(IEnumerable<ApprovalRequestDto> pendingApprovals) =>
-        string.Join(";", pendingApprovals.Select(x => $"{x.DirectoryPath}|{x.Id}"));
 }

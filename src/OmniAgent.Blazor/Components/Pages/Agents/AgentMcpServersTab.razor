@@ -1,10 +1,10 @@
-@using OmniAgent.Agents
+@using OmniAgent.Extensions
 @inherits OmniAgentComponentBase
 
 <div class="mb-5 flex items-start justify-between flex-wrap gap-3">
     <div>
-            <h3 class="text-lg font-semibold tracking-tight">@L["McpServers"]</h3>
-            <p class="mt-0.5 text-sm text-muted">@L["McpServersDescription"]</p>
+        <h3 class="text-lg font-semibold tracking-tight">@L["McpServers"]</h3>
+        <p class="mt-0.5 text-sm text-muted">@L["McpServersDescription"]</p>
     </div>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddMcpServerClick">@L["AddMcpServer"]</MudButton>
 </div>
@@ -20,7 +20,7 @@
         <ListSort Options="@GetSortOptions()" Value="@_sortBy" Descending="@_sortDescending" Clearable="true" SortChanged="@OnSortChanged"/>
     </div>
 
-    @if (servers.Count == 0)
+    if (servers.Count == 0)
     {
         <EmptyState Filtered="true" OnClearFilters="@ClearFilters"/>
     }
@@ -42,6 +42,10 @@
                             <div class="min-w-0 basis-full">
                                 <dt>@L["McpServerEndpoint"]</dt>
                                 <dd class="truncate" title="@GetDisplayEndpoint(server)">@GetDisplayEndpoint(server)</dd>
+                            </div>
+                            <div class="basis-full">
+                                <dt>@L["McpToolApprovalMode"]</dt>
+                                <dd>@server.ApprovalMode.GetLocalizedName(L)</dd>
                             </div>
                             <div class="basis-full">
                                 <dt>@L["McpLastTest"]</dt>

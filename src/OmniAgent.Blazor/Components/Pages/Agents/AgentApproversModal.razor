@@ -4,16 +4,32 @@
     <DialogContent>
         <Loading IsLoading="@IsLoading"/>
         <div class="flex flex-col gap-4">
-            <p class="m-0 text-sm text-muted">@L["TelegramApproversHelp"]</p>
+            @foreach (var help in HelpTexts)
+            {
+                <p class="m-0 text-sm text-muted">@help</p>
+            }
             @foreach (var approver in Approvers)
             {
-                <div class="flex items-center gap-2" @key="approver">
-                    <MudTextField T="string" @bind-Value="approver.UserId" Label="@L["TelegramUserId"]" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                    <MudTextField T="string" @bind-Value="approver.ChatId" Label="@L["TelegramChatId"]" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => Approvers.Remove(approver))"/>
+                var channel = FindChannel(approver.Channel);
+                <div class="flex flex-col gap-1" @key="approver">
+                    <div class="flex items-center gap-2">
+                        <MudSelect T="string" @bind-Value="approver.Channel" Label="@L["ApprovalChannel"]" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var item in Channels)
+                            {
+                                <MudSelectItem T="string" Value="@item.Name">@item.DisplayName</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudTextField T="string" @bind-Value="approver.UserId" Label="@channel?.UserIdLabel" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <MudTextField T="string" @bind-Value="approver.RecipientId" Label="@channel?.RecipientIdLabel" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => Approvers.Remove(approver))"/>
+                    </div>
+                    @if (channel is { IsConfigured: false })
+                    {
+                        <span class="text-xs text-warning">@L["ApprovalChannelNotConfiguredWarning"]</span>
+                    }
                 </div>
             }
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="@AddClick">@L["AddApprover"]</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" Disabled="@(Channels.Count == 0)" OnClick="@AddClick">@L["AddApprover"]</MudButton>
         </div>
     </DialogContent>
     <DialogActions>

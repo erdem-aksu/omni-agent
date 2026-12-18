@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
@@ -13,7 +12,7 @@ namespace OmniAgent.Blazor.Components.Pages.Agents;
 public partial class AgentApproversModal
 {
     [Inject]
-    private ITelegramApprovalAppService TelegramApprovalAppService { get; set; } = null!;
+    private IApprovalChannelAppService ApprovalChannelAppService { get; set; } = null!;
 
     [Parameter]
     public Guid AgentId { get; set; }
@@ -21,23 +20,23 @@ public partial class AgentApproversModal
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = null!;
 
-    private List<ApproverRow> Approvers { get; set; } = [];
+    private List<ApprovalChannelDto> Channels { get; set; } = [];
+
+    private List<AgentApproverDto> Approvers { get; set; } = [];
 
     private bool IsLoading { get; set; } = true;
+
+    private IEnumerable<string?> HelpTexts =>
+        (Approvers.Count == 0 ? Channels.Take(1) : Channels.Where(x => Approvers.Exists(y => y.Channel == x.Name)))
+        .Select(x => x.ApproversHelp)
+        .Where(x => !string.IsNullOrWhiteSpace(x));
 
     protected override async Task OnInitializedAsync()
     {
         try
         {
-            Approvers = (await TelegramApprovalAppService.GetApproversAsync(AgentId))
-                .Select(
-                    x => new ApproverRow
-                    {
-                        UserId = x.TelegramUserId.ToString(CultureInfo.InvariantCulture),
-                        ChatId = x.TelegramChatId.ToString(CultureInfo.InvariantCulture)
-                    }
-                )
-                .ToList();
+            Channels = await ApprovalChannelAppService.GetListAsync();
+            Approvers = await ApprovalChannelAppService.GetApproversAsync(AgentId);
             IsLoading = false;
         }
         catch (Exception ex)
@@ -47,20 +46,19 @@ public partial class AgentApproversModal
         }
     }
 
-    private void AddClick(MouseEventArgs _args) => Approvers.Add(new ApproverRow());
+    private ApprovalChannelDto? FindChannel(string name) => Channels.Find(x => x.Name == name);
+
+    private void AddClick(MouseEventArgs _args) => Approvers.Add(new AgentApproverDto { Channel = Channels[0].Name });
 
     private async Task SaveClick(MouseEventArgs _args)
     {
         try
         {
-            // Unparsable input becomes zero, which the service rejects.
-            await TelegramApprovalAppService.UpdateApproversAsync(
+            await ApprovalChannelAppService.UpdateApproversAsync(
                 new AgentApproversUpdateDto
                 {
                     AgentId = AgentId,
                     Approvers = Approvers
-                        .Select(x => new AgentApproverDto { TelegramUserId = Parse(x.UserId), TelegramChatId = Parse(x.ChatId) })
-                        .ToList()
                 }
             );
 
@@ -74,14 +72,4 @@ public partial class AgentApproversModal
     }
 
     private void CancelButtonClick(MouseEventArgs _args) => MudDialog.Cancel();
-
-    private static long Parse(string? value) =>
-        long.TryParse(value?.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var id) ? id : 0;
-
-    private sealed class ApproverRow
-    {
-        public string? UserId { get; set; }
-
-        public string? ChatId { get; set; }
-    }
 }

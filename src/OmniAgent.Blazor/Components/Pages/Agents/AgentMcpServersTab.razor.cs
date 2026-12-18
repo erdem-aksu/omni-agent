@@ -70,12 +70,6 @@ public partial class AgentMcpServersTab
         return Uri.TryCreate(server.Endpoint, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Path) : null;
     }
 
-    public Task RefreshAsync()
-    {
-        StateHasChanged();
-        return Task.CompletedTask;
-    }
-
     private List<AgentMcpServerUpsertDto> GetFilteredServers()
     {
         var query = Agent.McpServers.Where(
@@ -163,7 +157,6 @@ public partial class AgentMcpServersTab
 
         // A test is recorded even when the dialog is cancelled.
         await LoadStatusesAsync();
-        StateHasChanged();
 
         if (result is AgentMcpServerUpsertDto updatedDto)
         {
@@ -175,8 +168,6 @@ public partial class AgentMcpServersTab
             {
                 ObjectMapper.Map(updatedDto, dto);
             }
-
-            StateHasChanged();
         }
     }
 
@@ -185,8 +176,6 @@ public partial class AgentMcpServersTab
         if (await Message.Confirm(L["DeleteConfirmationMessage", dto.Name]))
         {
             Agent.McpServers.Remove(dto);
-
-            StateHasChanged();
         }
     }
 }

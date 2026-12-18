@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 using FluentValidation;
 using Microsoft.AspNetCore.Components;
@@ -53,7 +52,7 @@ public partial class AgentMcpServerUpsertModal
         _editContext ??= new EditContext(EditingEntity);
     }
 
-    private async Task FormSubmit()
+    private async Task SaveClick(MouseEventArgs _args)
     {
         if (!await _editContext!.ValidateAsync())
         {
@@ -63,25 +62,15 @@ public partial class AgentMcpServerUpsertModal
         MudDialog.Close(DialogResult.Ok<object?>(EditingEntity));
     }
 
-    private Task SaveClick(MouseEventArgs _args) => FormSubmit();
+    private void CancelButtonClick(MouseEventArgs _args) => MudDialog.Cancel();
 
-    private void CancelButtonClick(MouseEventArgs args)
-    {
-        MudDialog.Cancel();
-    }
-
-    private void AddHeaderClick(MouseEventArgs _args) => AddHeader();
-
-    private void AddHeader()
+    private void AddHeaderClick(MouseEventArgs _args)
     {
         EditingEntity.Headers ??= [];
         EditingEntity.Headers.Add(new NameValueDto());
     }
 
-    private void RemoveHeader(NameValueDto header)
-    {
-        EditingEntity.Headers?.Remove(header);
-    }
+    private void RemoveHeader(NameValueDto header) => EditingEntity.Headers?.Remove(header);
 
     private void ApplyCatalogItem(McpServerCatalogItem item)
     {
@@ -94,9 +83,7 @@ public partial class AgentMcpServerUpsertModal
         EditingEntity.Headers = item.HeaderName != null ? [new NameValueDto(item.HeaderName, string.Empty)] : null;
     }
 
-    private Task TestClick(MouseEventArgs _args) => TestConnectionAsync();
-
-    private async Task TestConnectionAsync()
+    private async Task TestClick(MouseEventArgs _args)
     {
         if (!await _editContext!.ValidateAsync())
         {
@@ -120,13 +107,10 @@ public partial class AgentMcpServerUpsertModal
         }
     }
 
-    private Task AuthorizeClick(MouseEventArgs _args) => AuthorizeOAuthAsync();
-
-    private async Task AuthorizeOAuthAsync()
+    private async Task AuthorizeClick(MouseEventArgs _args)
     {
         try
         {
-
             var result = await AgentMcpAppService.GetMcpAuthUrlAsync(new GetMcpAuthUrlRequestDto { AgentId = AgentId, Endpoint = EditingEntity.Endpoint });
 
             if (result != null)
