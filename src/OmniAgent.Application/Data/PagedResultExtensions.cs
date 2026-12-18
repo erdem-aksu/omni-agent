@@ -533,7 +533,7 @@ public static class PagedResultExtensions
 
         if (underlyingType == typeof(DateTime))
         {
-            return DateTime.Parse(value, culture);
+            return DateTime.SpecifyKind(DateTime.Parse(value, culture), DateTimeKind.Utc);
         }
 
         if (underlyingType == typeof(DateTimeOffset))
