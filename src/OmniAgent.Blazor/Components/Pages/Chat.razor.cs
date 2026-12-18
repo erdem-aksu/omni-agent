@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ using OmniAgent.Blazor.Helpers;
 using OmniAgent.Blazor.Services;
 using OmniAgent.Chats;
 using OmniAgent.Extensions;
+using Volo.Abp.Security.Claims;
 using Volo.Abp.Users;
 
 namespace OmniAgent.Blazor.Components.Pages;
@@ -43,6 +45,9 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
     [Inject]
     private IApprovalAppService ApprovalAppService { get; set; } = null!;
+
+    [Inject]
+    private ICurrentPrincipalAccessor CurrentPrincipalAccessor { get; set; } = null!;
 
     [Inject]
     private AgentActivityRegistry AgentActivityRegistry { get; set; } = null!;
@@ -82,6 +87,8 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
     private bool _disposed;
 
     private Guid? _circuitUserId;
+
+    private ClaimsPrincipal? _circuitPrincipal;
 
     private bool _pendingScroll;
 
@@ -226,6 +233,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         try
         {
             _circuitUserId = CurrentUser.Id;
+            _circuitPrincipal = CurrentPrincipalAccessor.Principal;
 
             ChatableAgents = await ChatSessionAppService.GetChatableAgentsAsync();
 
@@ -2152,6 +2160,9 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
     {
         try
         {
+            // Agent events arrive outside the request, where the signed-in user is not set.
+            using var principal = _circuitPrincipal == null ? null : CurrentPrincipalAccessor.Change(_circuitPrincipal);
+
             var approvals = await ApprovalAppService.GetPendingByChatSessionAsync(sessionId);
 
             if (IsActiveSession(sessionId))
@@ -2398,7 +2409,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             GetJsonString(root, "detail"),
             GetJsonString(root, "status") ?? "running",
             GetJsonString(root, "resultPreview"),
-            root.TryGetProperty("durationMs", out var duration) && duration.TryGetInt64(out var durationMs) ? durationMs : null);
+            root.TryGetProperty("durationMs", out var duration) && duration.ValueKind == JsonValueKind.Number && duration.TryGetInt64(out var durationMs) ? durationMs : null);
     }
 
     private static void ApplyToolActivityPayload(UiChatMessage message, string payloadJson)
