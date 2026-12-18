@@ -51,8 +51,9 @@ public abstract class OmniAgentOwningComponentBase : AbpComponentBase
     protected async Task RefreshTimeZoneAsync() =>
         AppStateManager.TimeZone = await SettingProvider.GetOrNullAsync(TimingSettingNames.TimeZone);
 
-    protected DateTime? LocalDateToUtc(DateTime? value) =>
-        value.HasValue ? DateTimeHelper.ConvertToUtcTime(value.Value.Date, AppStateManager.TimeZone) : null;
+    protected DateTime LocalToUtc(DateTime value) => DateTimeHelper.ConvertToUtcTime(value, AppStateManager.TimeZone);
+
+    protected DateTime? LocalDateToUtc(DateTime? value) => value.HasValue ? LocalToUtc(value.Value.Date) : null;
 
     protected ComponentDebouncer ComponentDebouncer
     {

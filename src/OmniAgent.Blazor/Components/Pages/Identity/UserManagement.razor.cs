@@ -74,7 +74,8 @@ public partial class UserManagement
                 Roles = GridRequest.Roles,
                 EmailConfirmed = GridRequest.EmailConfirmed
             },
-            ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive
+            ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive,
+            localToUtc: LocalToUtc
         );
 
         try

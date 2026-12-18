@@ -46,7 +46,7 @@ public partial class EventLogs
 
         try
         {
-            var input = MudGridTranslator.ToRequestDto(state, FieldMap, ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive);
+            var input = MudGridTranslator.ToRequestDto(state, FieldMap, ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive, localToUtc: LocalToUtc);
 
             var result = await EventLogAppService.GetGridPagedListAsync(input);
 

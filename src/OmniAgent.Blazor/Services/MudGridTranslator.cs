@@ -12,13 +12,14 @@ public static class MudGridTranslator
     public static GridPagedResultRequestDto ToRequestDto<T>(
         GridState<T> state,
         IReadOnlyDictionary<string, string>? fieldMap = null,
-        bool ignoreCase = true)
+        bool ignoreCase = true,
+        Func<DateTime, DateTime>? localToUtc = null)
     {
         ArgumentNullException.ThrowIfNull(state);
 
         var sortDefinitions = state.SortDefinitions.ToList();
         var filterDefinitions = GetFilterDefinitions(state);
-        var (filters, sorts) = BuildDescriptors(filterDefinitions, sortDefinitions, fieldMap, ignoreCase);
+        var (filters, sorts) = BuildDescriptors(filterDefinitions, sortDefinitions, fieldMap, ignoreCase, localToUtc);
 
         return new GridPagedResultRequestDto
         {
@@ -33,13 +34,14 @@ public static class MudGridTranslator
         GridState<T> state,
         Func<GridPagedResultRequestDto, TResult> create,
         IReadOnlyDictionary<string, string>? fieldMap = null,
-        bool ignoreCase = true)
+        bool ignoreCase = true,
+        Func<DateTime, DateTime>? localToUtc = null)
         where TResult : GridPagedResultRequestDto
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(create);
 
-        var dto = ToRequestDto(state, fieldMap, ignoreCase);
+        var dto = ToRequestDto(state, fieldMap, ignoreCase, localToUtc);
         var result = create(dto);
 
         result.Skip = dto.Skip;
@@ -56,13 +58,14 @@ public static class MudGridTranslator
         IReadOnlyCollection<FilterDefinition<T>> filterDefinitions,
         IReadOnlyCollection<SortDefinition<T>> sortDefinitions,
         IReadOnlyDictionary<string, string>? fieldMap,
-        bool ignoreCase)
+        bool ignoreCase,
+        Func<DateTime, DateTime>? localToUtc)
     {
         var filters = filterDefinitions
             .Select(filter => new GridFilterDescriptor
             {
                 Property = MapField(GetFilterField(filter), fieldMap),
-                FilterValue = filter.Value?.ToString(),
+                FilterValue = (filter.Value is DateTime date && localToUtc != null ? localToUtc(date) : filter.Value)?.ToString(),
                 FilterOperator = MapDetailedOperator(filter.Operator?.ToString() ?? string.Empty, ignoreCase)
             })
             .ToList();

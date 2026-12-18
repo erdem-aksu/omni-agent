@@ -36,7 +36,7 @@ public partial class AuditLogs
 
         try
         {
-            var input = MudGridTranslator.ToRequestDto(state, ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive);
+            var input = MudGridTranslator.ToRequestDto(state, ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive, localToUtc: LocalToUtc);
 
             var result = await AuditLogAppService.GetGridPagedListAsync(input);
 

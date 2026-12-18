@@ -31,16 +31,8 @@
                 </CellTemplate>
             </PropertyColumn>
             <PropertyColumn Property="@(x => x.Queue)" Title="@L["Queue"]"/>
-            <PropertyColumn Property="@(x => x.LastExecution)" Title="@L["JobLastExecution"]">
-                <CellTemplate Context="job">
-                    @FormatDateTime(job.Item.LastExecution, "G")
-                </CellTemplate>
-            </PropertyColumn>
-            <PropertyColumn Property="@(x => x.NextExecution)" Title="@L["JobNextExecution"]">
-                <CellTemplate Context="job">
-                    @FormatDateTime(job.Item.NextExecution, "G")
-                </CellTemplate>
-            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.LastExecution)" Title="@L["JobLastExecution"]" Format="G"/>
+            <PropertyColumn Property="@(x => x.NextExecution)" Title="@L["JobNextExecution"]" Format="G"/>
             <PropertyColumn Property="@(x => x.RetryAttempt)" Title="@L["JobRetryAttempt"]" Filterable="false"/>
             <PropertyColumn Property="@(x => x.Error)" Title="@L["Error"]" CellStyle="max-width:420px;overflow-wrap:anywhere">
                 <CellTemplate Context="job">
@@ -76,11 +68,7 @@
                     <OverflowText Text="@job.Item.ExceptionMessage" Title="@L["Error"]" Lines="2"/>
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="@(x => x.FailedAt)" Title="@L["FailedAt"]" Sortable="false">
-                <CellTemplate Context="job">
-                    @FormatDateTime(job.Item.FailedAt)
-                </CellTemplate>
-            </PropertyColumn>
+            <PropertyColumn Property="@(x => x.FailedAt)" Title="@L["FailedAt"]" Format="g" Sortable="false"/>
             <TemplateColumn Title="@L["Job"]" Sortable="false" Filterable="false" HeaderClass="text-center" CellClass="text-center">
                 <CellTemplate Context="job">
                     @if (job.Item.JobId != null)

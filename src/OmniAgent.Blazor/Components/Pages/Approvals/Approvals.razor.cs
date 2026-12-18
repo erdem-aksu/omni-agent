@@ -139,7 +139,8 @@ public partial class Approvals : IDisposable
 
         var input = MudGridTranslator.ToRequestDto(
             state,
-            ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive
+            ignoreCase: Grid.FilterCaseSensitivity == DataGridFilterCaseSensitivity.CaseInsensitive,
+            localToUtc: LocalToUtc
         );
 
         try

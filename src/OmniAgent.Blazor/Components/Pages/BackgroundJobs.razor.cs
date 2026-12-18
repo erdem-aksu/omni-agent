@@ -29,6 +29,12 @@ public partial class BackgroundJobs
 
         RecurringJobs = connection.GetRecurringJobs();
 
+        foreach (var job in RecurringJobs)
+        {
+            job.LastExecution = ToUserTime(job.LastExecution);
+            job.NextExecution = ToUserTime(job.NextExecution);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -49,7 +55,7 @@ public partial class BackgroundJobs
                             : p.Value.Job.Type.Name
                         : null,
                     Reason = p.Value.Reason,
-                    FailedAt = p.Value.FailedAt,
+                    FailedAt = ToUserTime(p.Value.FailedAt),
                     ExceptionType = p.Value.ExceptionType,
                     ExceptionMessage = p.Value.ExceptionMessage,
                     ExceptionDetails = p.Value.ExceptionDetails
@@ -59,6 +65,9 @@ public partial class BackgroundJobs
 
         return Task.FromResult(new GridData<FailedJobModel> { Items = jobs, TotalItems = (int) monitoringApi.FailedCount() });
     }
+
+    private DateTime? ToUserTime(DateTime? value) =>
+        value.HasValue ? DateTimeHelper.ConvertToTimeZone(value.Value, AppStateManager.TimeZone) : null;
 
     private async Task OpenJobDashboard(MouseEventArgs _args)
     {
