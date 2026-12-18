@@ -38,5 +38,5 @@ public class AgentHubEventPublisher : IAgentEventPublisher, IAgentHubBridge
     }
 
     public async Task<string> InvokeAsync(string method, params object?[] arguments) =>
-        await _hubConnection.InvokeAsync<string>(method, arguments);
+        await _hubConnection.InvokeCoreAsync<string>(method, arguments);
 }

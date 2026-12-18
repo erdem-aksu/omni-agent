@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
 using OmniAgent.Blazor.Services;
 using OmniAgent.Chats;
@@ -223,7 +224,7 @@ public class AgentHub : AbpHub
         }
     }
 
-    public async Task<string> ExecuteChatQueryAsync(string operation, string? sessionId, string? payloadJson)
+    public async Task<string> ExecuteChatQuery(string operation, string? sessionId, string? payloadJson)
     {
         try
         {
@@ -258,11 +259,13 @@ public class AgentHub : AbpHub
         }
         catch (Exception ex)
         {
+            Logger.LogError(ex, "Chat query {Operation} failed", operation);
+
             return ErrorJson(ex.Message);
         }
     }
 
-    public async Task<string> ProposeChatActionAsync(string sessionId, string actionType, string title, string parametersJson)
+    public async Task<string> ProposeChatAction(string sessionId, string actionType, string title, string parametersJson)
     {
         try
         {
@@ -295,7 +298,7 @@ public class AgentHub : AbpHub
         }
     }
 
-    public async Task<string> DelegateAgentTaskAsync(
+    public async Task<string> DelegateAgentTask(
         string? sessionId,
         string targetAgentReference,
         string taskText,
@@ -349,7 +352,7 @@ public class AgentHub : AbpHub
         }
     }
 
-    public async Task MarkAgentTaskRunningAsync(string taskId)
+    public async Task MarkAgentTaskRunning(string taskId)
     {
         try
         {
@@ -369,7 +372,7 @@ public class AgentHub : AbpHub
         }
     }
 
-    public async Task CompleteAgentTaskAsync(string taskId, bool success, string? result, string? errorMessage)
+    public async Task CompleteAgentTask(string taskId, bool success, string? result, string? errorMessage)
     {
         try
         {
@@ -525,7 +528,7 @@ public class AgentHub : AbpHub
         try
         {
             var agentRepository = LazyServiceProvider.LazyGetRequiredService<IRepository<Agent, Guid>>();
-            var agent = await agentRepository.FirstOrDefaultAsync(x => x.Id == agentId);
+            var agent = await agentRepository.FindAsync(agentId);
 
             if (agent == null)
             {
@@ -561,7 +564,7 @@ public class AgentHub : AbpHub
         }
 
         var repository = LazyServiceProvider.LazyGetRequiredService<IRepository<AgentTask, Guid>>();
-        var task = await repository.FirstOrDefaultAsync(x => x.Id == taskGuid);
+        var task = await repository.FindAsync(taskGuid);
 
         if (task == null || task.ToAgentId != info.Value.AgentId)
         {
