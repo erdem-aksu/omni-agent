@@ -198,29 +198,26 @@ public class ChatAgentManagementAppService : OmniAgentAppService, IChatAgentMana
             return [];
         }
 
-        var logs = await GetLogsAsync(agentIds, 200, onlyErrors: false);
-
-        return logs
+        var logs = await AsyncExecuter.ToListAsync(
+            (await _agentLogRepository.GetQueryableAsync())
+            .Where(x => agentIds.Contains(x.AgentId))
             .GroupBy(x => x.AgentId)
-            .ToDictionary(x => x.Key, x => x.OrderByDescending(log => log.CreationTime).First());
+            .Select(group => group.OrderByDescending(x => x.CreationTime).First()));
+
+        return logs.ToDictionary(x => x.AgentId);
     }
 
-    private async Task<List<AgentLog>> GetLogsAsync(List<Guid> agentIds, int take, bool onlyErrors)
-    {
-        var logs = await _agentLogRepository.GetListAsync(x => agentIds.Contains(x.AgentId));
-
-        if (onlyErrors)
-        {
-            logs = logs.Where(IsErrorMessage).ToList();
-        }
-
-        return logs.OrderByDescending(x => x.CreationTime).Take(Math.Clamp(take, 1, 200)).ToList();
-    }
-
-    private static bool IsErrorMessage(AgentLog log) =>
-        log.Message.Contains("error", StringComparison.OrdinalIgnoreCase)
-        || log.Message.Contains("fail", StringComparison.OrdinalIgnoreCase)
-        || log.Message.Contains("exception", StringComparison.OrdinalIgnoreCase);
+    private async Task<List<AgentLog>> GetLogsAsync(List<Guid> agentIds, int take, bool onlyErrors) =>
+        await AsyncExecuter.ToListAsync(
+            (await _agentLogRepository.GetQueryableAsync())
+            .Where(x => agentIds.Contains(x.AgentId))
+            .WhereIf(
+                onlyErrors,
+                x => x.Message.ToLower().Contains("error")
+                     || x.Message.ToLower().Contains("fail")
+                     || x.Message.ToLower().Contains("exception"))
+            .OrderByDescending(x => x.CreationTime)
+            .Take(Math.Clamp(take, 1, 200)));
 
     private static ManagedAgentSummaryDto MapToSummary(
         Agent agent,

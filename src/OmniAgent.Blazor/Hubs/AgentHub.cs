@@ -252,8 +252,8 @@ public class AgentHub : AbpHub
 
             return operation switch
             {
-                "ListAgents" => Serialize(await ListEnrichedAgentsAsync(managementService, userId)),
-                "GetAgent" => Serialize(await EnrichAsync(await managementService.GetAgentAsync(userId, GetRequiredString(parameters, "agentReference")), userId)),
+                "ListAgents" => Serialize(await EnrichAsync(await managementService.ListAgentsAsync(userId), userId)),
+                "GetAgent" => Serialize((await EnrichAsync([await managementService.GetAgentAsync(userId, GetRequiredString(parameters, "agentReference"))], userId))[0]),
                 "ListAutomations" => Serialize(await managementService.ListAutomationsAsync(userId, GetOptionalString(parameters, "agentReference"))),
                 "RecentLogs" => Serialize(await managementService.GetRecentLogsAsync(
                     userId,
@@ -603,44 +603,42 @@ public class AgentHub : AbpHub
         return userId.HasValue ? (userId.Value, callerAgentId) : null;
     }
 
-    private async Task<List<ManagedAgentSummaryDto>> ListEnrichedAgentsAsync(
-        IChatAgentManagementAppService managementService,
-        Guid userId)
+    private async Task<List<ManagedAgentSummaryDto>> EnrichAsync(List<ManagedAgentSummaryDto> summaries, Guid userId)
     {
-        var agents = await managementService.ListAgentsAsync(userId);
+        var activities = summaries.ToDictionary(x => x.Id, x => _activityRegistry.Get(x.Id));
+        var sessionIds = activities.Values
+            .Select(x => x?.ChatSessionId)
+            .OfType<Guid>()
+            .Distinct()
+            .ToList();
 
-        foreach (var agent in agents)
+        var ownSessionIds = sessionIds.Count == 0
+            ? []
+            : (await LazyServiceProvider.LazyGetRequiredService<IRepository<ChatSession, Guid>>()
+                .GetListAsync(x => sessionIds.Contains(x.Id) && x.UserId == userId))
+            .Select(x => x.Id)
+            .ToList();
+
+        foreach (var summary in summaries)
         {
-            await EnrichAsync(agent, userId);
-        }
+            summary.IsOnline = _connectionManager.GetConnectionId(summary.Id) != null;
 
-        return agents;
-    }
+            if (activities[summary.Id] is not { } activity)
+            {
+                continue;
+            }
 
-    private async Task<ManagedAgentSummaryDto> EnrichAsync(ManagedAgentSummaryDto summary, Guid userId)
-    {
-        summary.IsOnline = _connectionManager.GetConnectionId(summary.Id) != null;
-
-        var activity = _activityRegistry.Get(summary.Id);
-
-        if (activity != null)
-        {
             summary.ActivityState = activity.State;
             summary.ActivitySinceUtc = activity.SinceUtc;
 
-            var ownSessions = activity.ChatSessionId is { } sessionId
-                ? await LazyServiceProvider.LazyGetRequiredService<IRepository<ChatSession, Guid>>()
-                    .GetListAsync(x => x.Id == sessionId && x.UserId == userId)
-                : [];
-
-            if (AgentActivityRedaction.CanSeeText(activity, ownSessions.Select(x => x.Id), isSharedAgent: false))
+            if (AgentActivityRedaction.CanSeeText(activity, ownSessionIds, isSharedAgent: false))
             {
                 summary.ActivityTitle = activity.Title;
                 summary.ActivityDetail = activity.Detail;
             }
         }
 
-        return summary;
+        return summaries;
     }
 
     private static JsonElement ParseJsonObject(string? json)

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -130,6 +131,47 @@ public class ChatControlCenterAppServiceTests : OmniAgentEntityFrameworkCoreTest
             var errors = await ManagementService.GetRecentLogsAsync(CurrentUserId, agent.Name, 10, onlyErrors: true);
             errors.Count.ShouldBe(1);
             errors[0].Message.ShouldContain("Error");
+        });
+    }
+
+    [Fact]
+    public async Task Management_RecentLogs_Should_Apply_Take_And_Order_Newest_First()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync($"take-agent-{Guid.NewGuid():N}");
+            var logRepository = ServiceProvider.GetRequiredService<IRepository<AgentLog, Guid>>();
+
+            foreach (var index in Enumerable.Range(1, 5))
+            {
+                await logRepository.InsertAsync(
+                    new AgentLog { AgentId = agent.Id, Message = $"log {index}" },
+                    autoSave: true);
+            }
+
+            var logs = await ManagementService.GetRecentLogsAsync(CurrentUserId, agent.Name, 2, onlyErrors: false);
+
+            logs.Count.ShouldBe(2);
+            logs.ShouldBe(logs.OrderByDescending(x => x.CreationTime).ToList());
+        });
+    }
+
+    [Fact]
+    public async Task Management_List_Should_Report_Last_Log_Per_Agent()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var first = await CreateAgentAsync($"last-log-a-{Guid.NewGuid():N}");
+            var second = await CreateAgentAsync($"last-log-b-{Guid.NewGuid():N}");
+            var logRepository = ServiceProvider.GetRequiredService<IRepository<AgentLog, Guid>>();
+
+            await logRepository.InsertAsync(new AgentLog { AgentId = first.Id, Message = "first old" }, autoSave: true);
+            await logRepository.InsertAsync(new AgentLog { AgentId = second.Id, Message = "second only" }, autoSave: true);
+
+            var agents = await ManagementService.ListAgentsAsync(CurrentUserId);
+
+            agents.Single(x => x.Id == first.Id).LastLogMessage.ShouldBe("first old");
+            agents.Single(x => x.Id == second.Id).LastLogMessage.ShouldBe("second only");
         });
     }
 
