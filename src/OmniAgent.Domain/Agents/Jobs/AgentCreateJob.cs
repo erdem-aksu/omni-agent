@@ -28,6 +28,7 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
     private readonly IStringEncryptionService _stringEncryptionService;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
     private readonly IDataFilter _dataFilter;
+    private readonly IDataFilter<ISoftDelete> _softDeleteFilter;
     private readonly LocalAgentLauncher _localAgentLauncher;
     private readonly IConfiguration _configuration;
 
@@ -37,6 +38,7 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
         IStringEncryptionService stringEncryptionService,
         IUnitOfWorkManager unitOfWorkManager,
         IDataFilter dataFilter,
+        IDataFilter<ISoftDelete> softDeleteFilter,
         LocalAgentLauncher localAgentLauncher,
         IConfiguration configuration)
     {
@@ -45,6 +47,7 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
         _stringEncryptionService = stringEncryptionService;
         _unitOfWorkManager = unitOfWorkManager;
         _dataFilter = dataFilter;
+        _softDeleteFilter = softDeleteFilter;
         _localAgentLauncher = localAgentLauncher;
         _configuration = configuration;
     }
@@ -54,9 +57,11 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
     {
         using var disableConcurrency = _dataFilter.Disable<IHasConcurrencyStamp>();
 
-        var agent = await _agentRepository.FindAsync(
-            a => a.Id == args.Id && (a.Status == AgentStatus.Creating || a.Status == AgentStatus.Error),
-            q => q.Include(a => a.Node)
+        var agent = await _agentRepository.FindForJobAsync(
+            _softDeleteFilter,
+            args.Id,
+            AgentStatus.Creating,
+            AgentStatus.Error
         );
 
         if (agent == null)
@@ -97,7 +102,8 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
 
         using var dockerClient = NodeDockerClientFactory.CreateClient(agent.Node, _stringEncryptionService);
 
-        if (!string.IsNullOrEmpty(agent.ContainerId) || agent.Status == AgentStatus.Error)
+        CreateContainerResponse container;
+        try
         {
             try
             {
@@ -109,15 +115,11 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
                     }
                 );
             }
-            catch
+            catch (DockerApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
             {
-                // ignored
+                // ignore
             }
-        }
 
-        CreateContainerResponse container;
-        try
-        {
             var image = NodeContainerConfig.GetImage(agent.Node);
             var imageExists = true;
 

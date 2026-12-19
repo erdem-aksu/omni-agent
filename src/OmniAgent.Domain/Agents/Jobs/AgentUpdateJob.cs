@@ -3,9 +3,9 @@ using System.Net;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using OmniAgent.Data;
-using OmniAgent.Extensions;
+using OmniAgent.BackgroundJobs;
 using OmniAgent.Nodes;
+using Volo.Abp;
 using Volo.Abp.Data;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Entities;
@@ -21,6 +21,8 @@ public class AgentUpdateJob : IAgentUpdateJob, ITransientDependency
     private readonly IStringEncryptionService _stringEncryptionService;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
     private readonly IDataFilter _dataFilter;
+    private readonly IDataFilter<ISoftDelete> _softDeleteFilter;
+    private readonly IHangfireJobManager _hangfireJobManager;
     private readonly LocalAgentLauncher _localAgentLauncher;
 
     public AgentUpdateJob(
@@ -28,12 +30,16 @@ public class AgentUpdateJob : IAgentUpdateJob, ITransientDependency
         IStringEncryptionService stringEncryptionService,
         IUnitOfWorkManager unitOfWorkManager,
         IDataFilter dataFilter,
+        IDataFilter<ISoftDelete> softDeleteFilter,
+        IHangfireJobManager hangfireJobManager,
         LocalAgentLauncher localAgentLauncher)
     {
         _agentRepository = agentRepository;
         _stringEncryptionService = stringEncryptionService;
         _unitOfWorkManager = unitOfWorkManager;
         _dataFilter = dataFilter;
+        _softDeleteFilter = softDeleteFilter;
+        _hangfireJobManager = hangfireJobManager;
         _localAgentLauncher = localAgentLauncher;
     }
 
@@ -42,13 +48,13 @@ public class AgentUpdateJob : IAgentUpdateJob, ITransientDependency
     {
         using var disableConcurrency = _dataFilter.Disable<IHasConcurrencyStamp>();
 
-        var agent = await _agentRepository.FindAsync(
-            a => a.Id == args.Id
-                 && (a.Status == AgentStatus.Running
-                     || a.Status == AgentStatus.Stopped
-                     || a.Status == AgentStatus.Restarting
-                     || a.Status == AgentStatus.Error),
-            q => q.Include(a => a.Node)
+        var agent = await _agentRepository.FindForJobAsync(
+            _softDeleteFilter,
+            args.Id,
+            AgentStatus.Running,
+            AgentStatus.Stopped,
+            AgentStatus.Restarting,
+            AgentStatus.Error
         );
 
         if (agent == null)
@@ -60,6 +66,16 @@ public class AgentUpdateJob : IAgentUpdateJob, ITransientDependency
         {
             agent.Status = AgentStatus.Error;
             await _unitOfWorkManager.Current!.SaveChangesAsync();
+            return;
+        }
+
+        if (agent.Node.Kind == NodeKind.Docker
+            && agent.ContainerId == null
+            && args.NewStatus is AgentStatus.Running or AgentStatus.Restarting)
+        {
+            agent.Status = AgentStatus.Creating;
+            await _unitOfWorkManager.Current!.SaveChangesAsync();
+            await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(agent.Id));
             return;
         }
 
