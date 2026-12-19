@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
@@ -48,16 +49,11 @@ public class NodeAgentReassigner : ITransientDependency
         }
 
         var sourceIds = sources.Keys.ToList();
-        var agents = await _agentRepository.AsyncExecuter.ToListAsync(
-            (await _agentRepository.WithDetailsAsync(x => x.Plugins))
-            .Where(
-                x => sourceIds.Contains(x.NodeId)
-                     && x.ContainerId != null
-                     && (x.Status == AgentStatus.Running || x.Status == AgentStatus.Stopped)
-            )
+        var agentIds = await _agentRepository.AsyncExecuter.ToListAsync(
+            (await _agentRepository.GetQueryableAsync()).Where(IsMovable(sourceIds)).Select(x => x.Id)
         );
 
-        if (agents.Count == 0)
+        if (agentIds.Count == 0)
         {
             return moved;
         }
@@ -66,8 +62,21 @@ public class NodeAgentReassigner : ITransientDependency
             .GroupBy(x => x.NodeId)
             .ToDictionary(x => x.Key, x => x.Count());
 
-        foreach (var agent in agents)
+        foreach (var agentId in agentIds)
         {
+            using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
+
+            var agent = await _agentRepository.AsyncExecuter.FirstOrDefaultAsync(
+                (await _agentRepository.WithDetailsAsync(x => x.Plugins))
+                .Where(IsMovable(sourceIds))
+                .Where(x => x.Id == agentId)
+            );
+
+            if (agent == null)
+            {
+                continue;
+            }
+
             var requiredPlugins = NodePlacement.GetRequiredPlugins(agent.Plugins);
             var target = nodes
                 .Where(
@@ -96,8 +105,8 @@ public class NodeAgentReassigner : ITransientDependency
             agent.ClientTokenHash = null;
             agent.Status = AgentStatus.Creating;
 
-            await _unitOfWorkManager.Current!.SaveChangesAsync();
             await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(agent.Id, shouldStart));
+            await unitOfWork.CompleteAsync();
 
             agentCounts[target.Id] = agentCounts.GetValueOrDefault(target.Id) + 1;
             moved.Add(agent.Id);
@@ -107,4 +116,9 @@ public class NodeAgentReassigner : ITransientDependency
 
         return moved;
     }
+
+    private static Expression<Func<Agent, bool>> IsMovable(List<Guid> sourceIds) =>
+        x => sourceIds.Contains(x.NodeId)
+             && x.ContainerId != null
+             && (x.Status == AgentStatus.Running || x.Status == AgentStatus.Stopped);
 }

@@ -453,6 +453,12 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                              ?? throw new UserFriendlyException(L["NoAvailableNode"]);
 
                 CheckPlacement(chosen, GetRequiredPlugins(input), entity.RequiredTags);
+
+                if (await _agentRepository.AnyAsync(x => x.Id == entity.Id && x.Status == AgentStatus.Creating))
+                {
+                    throw new UserFriendlyException(L["AgentCannotBeMovedWhileCreating"]);
+                }
+
                 await DetachFromNodeAsync(entity, oldNodeId, chosen.Node);
             }
             else if (!entity.RequiredTags.ToHashSet().SetEquals(oldRequiredTags))

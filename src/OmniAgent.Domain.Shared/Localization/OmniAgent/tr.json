@@ -43,6 +43,7 @@
     "AfterStepsFormat": "{0} sonra",
     "Agent": "Ajan",
     "AgentAlreadyUpToDate": "Agent zaten güncel durumda.",
+    "AgentCannotBeMovedWhileCreating": "Agent oluşturulurken başka bir node'a taşınamaz.",
     "AgentCannotBeStarted": "Agent başlatılamaz, durumu: {0}.",
     "AgentCannotBeStopped": "Agent durdurulamaz, durumu: {0}.",
     "AgentAuditEmptyText": "Ajanların yaptığı işlemler burada görünür.",
