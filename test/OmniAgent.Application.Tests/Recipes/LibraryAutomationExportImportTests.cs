@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using OmniAgent.Agents;
@@ -151,6 +152,33 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
         fake.CapturedUpsert!.Name.ShouldBe("imported-agent");
         fake.CapturedUpsert.ModelConfig.ApiKey.ShouldBeNull();
         fake.CapturedUpsert.Automations[0].ApiKey.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(McpToolApprovalMode.Always, McpToolApprovalMode.Always)]
+    [InlineData(McpToolApprovalMode.Destructive, McpToolApprovalMode.Destructive)]
+    [InlineData(McpToolApprovalMode.Never, McpToolApprovalMode.Destructive)]
+    public async Task Import_Should_Keep_Stricter_Mcp_Approval_But_Never_Weaken_It(
+        McpToolApprovalMode imported,
+        McpToolApprovalMode expected)
+    {
+        var fake = new FakeAgentAppService();
+        var service = CreateService(fake);
+        var recipe = new AutomationRecipeDto
+        {
+            Agent = new AgentRecipeDto
+            {
+                Name = "imported-agent",
+                McpServers =
+                [
+                    new AgentMcpServerDto { Name = "sql", Endpoint = "uvx postgres-mcp", TransportType = AgentMcpTransportType.Stdio, ApprovalMode = imported }
+                ]
+            }
+        };
+
+        await service.ImportAsync(recipe);
+
+        fake.CapturedUpsert!.McpServers.Single().ApprovalMode.ShouldBe(expected);
     }
 
     [Fact]

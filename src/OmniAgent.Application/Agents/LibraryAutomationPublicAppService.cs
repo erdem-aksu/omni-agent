@@ -451,7 +451,8 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
             Endpoint = mcpServer.Endpoint,
             TransportType = mcpServer.TransportType,
             Headers = mcpServer.Headers,
-            IsActive = mcpServer.IsActive
+            IsActive = mcpServer.IsActive,
+            ApprovalMode = mcpServer.ApprovalMode < McpToolApprovalMode.Destructive ? McpToolApprovalMode.Destructive : mcpServer.ApprovalMode
         };
     }
 

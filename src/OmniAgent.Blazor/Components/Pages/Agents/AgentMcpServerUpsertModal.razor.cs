@@ -81,6 +81,7 @@ public partial class AgentMcpServerUpsertModal
         EditingEntity.TransportType = item.TransportType;
         EditingEntity.Endpoint = item.Endpoint;
         EditingEntity.Headers = item.HeaderName != null ? [new NameValueDto(item.HeaderName, string.Empty)] : null;
+        EditingEntity.ApprovalMode = item.ApprovalMode ?? EditingEntity.ApprovalMode;
     }
 
     private async Task TestClick(MouseEventArgs _args)

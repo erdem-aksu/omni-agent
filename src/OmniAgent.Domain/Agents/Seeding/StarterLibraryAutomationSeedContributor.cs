@@ -116,7 +116,8 @@ public class StarterLibraryAutomationSeedContributor : IDataSeedContributor, ITr
                 {
                     Name = m.Name,
                     Endpoint = m.Endpoint,
-                    TransportType = m.TransportType
+                    TransportType = m.TransportType,
+                    ApprovalMode = m.ApprovalMode
                 }
             )
             .ToList();
@@ -316,6 +317,8 @@ public class StarterLibraryAutomationSeedContributor : IDataSeedContributor, ITr
         public string Endpoint { get; set; } = null!;
 
         public AgentMcpTransportType TransportType { get; set; }
+
+        public McpToolApprovalMode ApprovalMode { get; set; } = McpToolApprovalMode.Destructive;
     }
 
     private sealed class RecipePlugin
