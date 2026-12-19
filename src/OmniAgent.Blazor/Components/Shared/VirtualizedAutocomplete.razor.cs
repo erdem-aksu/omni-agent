@@ -80,6 +80,16 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
 
     private readonly string _listId = $"va-list-{Guid.NewGuid():N}";
 
+    private readonly string _searchId = $"va-search-{Guid.NewGuid():N}";
+
+    private string _search = string.Empty;
+
+    private bool _focusSearch;
+
+    private bool _locateSelected;
+
+    private bool _skipToggle;
+
     private string? _popoverWidth;
 
     private CancellationTokenSource? _debounceCts;
@@ -123,9 +133,11 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
         {
             try
             {
+                var selectOnly = AllowCustomText ? string.Empty : " i.readOnly = true; i.style.cursor = 'pointer';";
+
                 await JSRuntime.InvokeVoidAsync(
                     "eval",
-                    $"(() => {{ const c = document.getElementById('{_containerId}'); const i = c ? c.querySelector('input') : null; if (i && !i.dataset.vaEnter) {{ i.dataset.vaEnter = '1'; i.addEventListener('keydown', e => {{ if (e.key === 'Enter') e.preventDefault(); }}); }} }})()"
+                    $"(() => {{ const c = document.getElementById('{_containerId}'); const i = c ? c.querySelector('input') : null; if (i && !i.dataset.vaEnter) {{ i.dataset.vaEnter = '1'; i.addEventListener('keydown', e => {{ if (e.key === 'Enter') e.preventDefault(); }});{selectOnly} }} }})()"
                 );
             }
             catch
@@ -148,6 +160,23 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
                     _popoverWidth = $"{width}px";
                     StateHasChanged();
                 }
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        if (_isOpen && _focusSearch)
+        {
+            _focusSearch = false;
+
+            try
+            {
+                await JSRuntime.InvokeVoidAsync(
+                    "eval",
+                    $"setTimeout(() => {{ const i = document.getElementById('{_searchId}')?.querySelector('input'); if (!i) return; if (!i.dataset.vaEnter) {{ i.dataset.vaEnter = '1'; i.addEventListener('keydown', e => {{ if (e.key === 'Enter') e.preventDefault(); }}); }} i.focus(); }}, 50)"
+                );
             }
             catch
             {
@@ -183,8 +212,10 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
 
         try
         {
+            var searchText = AllowCustomText ? (_textEdited ? _text : null) : _search;
+
             var result = await ItemsProvider(
-                new VirtualizedAutocompleteRequest(_text, request.StartIndex, request.Count),
+                new VirtualizedAutocompleteRequest(searchText, request.StartIndex, request.Count),
                 request.CancellationToken
             );
 
@@ -197,6 +228,14 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
             for (var i = 0; i < result.Items.Count; i++)
             {
                 _loadedItems[request.StartIndex + i] = result.Items[i];
+
+                if (_locateSelected && IsSelected(result.Items[i]))
+                {
+                    _locateSelected = false;
+                    _activeIndex = request.StartIndex + i;
+                    _pendingScrollIndex = _activeIndex;
+                    _ = InvokeAsync(StateHasChanged);
+                }
             }
 
             return new ItemsProviderResult<T>(result.Items, result.TotalCount);
@@ -227,6 +266,61 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
         _loadedItems.Clear();
         _isOpen = true;
 
+        await RefreshListAsync();
+    }
+
+    private async Task OnSearchChangedAsync(string? value)
+    {
+        _search = value ?? string.Empty;
+        _activeIndex = -1;
+        _loadedItems.Clear();
+
+        await RefreshListAsync();
+    }
+
+    private async Task ToggleSelectAsync()
+    {
+        if (_skipToggle)
+        {
+            _skipToggle = false;
+            return;
+        }
+
+        if (Disabled || _isOpen)
+        {
+            return;
+        }
+
+        _search = string.Empty;
+        _activeIndex = -1;
+        _loadedItems.Clear();
+        _locateSelected = Value != null;
+        _focusSearch = true;
+        _isOpen = true;
+
+        await ResetScrollAsync();
+        _virtualizeKey++;
+    }
+
+    private void CloseSelect()
+    {
+        _isOpen = false;
+        _search = string.Empty;
+    }
+
+    private async Task ClearSelectAsync()
+    {
+        _skipToggle = true;
+        _text = string.Empty;
+        _activeIndex = -1;
+        _lastValue = default;
+        _hasLastValue = true;
+
+        await ValueChanged.InvokeAsync(default);
+    }
+
+    private async Task RefreshListAsync()
+    {
         _debounceCts?.Cancel();
         _debounceCts?.Dispose();
         _debounceCts = new CancellationTokenSource();
@@ -263,7 +357,7 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
 
     private async Task OnInputFocusAsync()
     {
-        if (Disabled)
+        if (Disabled || !AllowCustomText)
         {
             return;
         }
@@ -304,7 +398,7 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
 
     private async Task OnFocusOutAsync()
     {
-        if (_itemMouseDown)
+        if (_itemMouseDown || !AllowCustomText)
         {
             return;
         }
@@ -348,14 +442,21 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
                 {
                     await SelectItemAsync(activeItem);
                 }
-                else
+                else if (AllowCustomText)
                 {
                     CommitText();
                     _isOpen = false;
                 }
                 break;
             case "Escape":
-                _isOpen = false;
+                if (AllowCustomText)
+                {
+                    _isOpen = false;
+                }
+                else
+                {
+                    CloseSelect();
+                }
                 break;
         }
     }
@@ -387,6 +488,8 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
         return -1;
     }
 
+    private bool IsSelected(T item) => Value != null && (ItemComparer ?? EqualityComparer<T>.Default).Equals(item, Value);
+
     private void SetActiveForItem(T item) => _activeIndex = IndexOfItem(item);
 
     private async Task SelectItemAsync(T item)
@@ -395,6 +498,7 @@ public partial class VirtualizedAutocomplete<T> : IDisposable
         _hasLastValue = true;
         _text = DisplayOf(item);
         _textEdited = false;
+        _search = string.Empty;
         _activeIndex = IndexOfItem(item);
         _isOpen = false;
 
