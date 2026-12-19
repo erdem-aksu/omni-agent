@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 
 namespace OmniAgent.Agents;
@@ -17,21 +16,9 @@ public class AutomationStep
 
     public List<int> Dependencies { get; set; } = [];
 
-    public AutomationStepStatus Status { get; set; } = AutomationStepStatus.Pending;
-
     public AutomationStepExecutionType ExecutionType { get; set; } = AutomationStepExecutionType.Direct;
 
     public string? Condition { get; set; }
 
     public bool IsConditionAIAssisted { get; set; }
-
-    public string? Result { get; set; }
-
-    public string? ErrorMessage { get; set; }
-
-    public DateTime? StartTime { get; set; }
-
-    public DateTime? EndTime { get; set; }
-
-    public int RetryCount { get; set; }
 }

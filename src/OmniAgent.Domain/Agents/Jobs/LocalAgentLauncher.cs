@@ -209,7 +209,7 @@ public class LocalAgentLauncher : ISingletonDependency, IDisposable
 
             try
             {
-                process.WaitForExit(3000);
+                process.WaitForExit(500);
             }
             catch
             {

@@ -27,6 +27,9 @@ public static partial class SensitiveDataMasker
         (Email, EmailRegex(), _ => true)
     ];
 
+    public static string? MaskDefault(string? text) =>
+        string.IsNullOrEmpty(text) ? text : Mask(text, DefaultCategories);
+
     public static string Mask(string text, IReadOnlyCollection<string> categories)
     {
         foreach (var (category, pattern, isMatch) in Rules)

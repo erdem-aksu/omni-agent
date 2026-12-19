@@ -8,5 +8,8 @@ public enum AutomationStepExecutionType
     Direct = 0,
 
     [Display(Description = $"Enum:{nameof(AutomationStepExecutionType)}.{nameof(AIAssisted)}")]
-    AIAssisted = 1
+    AIAssisted = 1,
+
+    [Display(Description = $"Enum:{nameof(AutomationStepExecutionType)}.{nameof(Escalation)}")]
+    Escalation = 2
 }

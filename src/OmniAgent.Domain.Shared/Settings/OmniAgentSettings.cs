@@ -67,6 +67,15 @@ public static class OmniAgentSettings
 
         public const string AuditLogRetentionDays = Prefix + ".Agent.AuditLogRetentionDays";
 
+        public static class Automation
+        {
+            public const string RunRetentionDays = Prefix + ".Agent.Automation.RunRetentionDays";
+
+            public const string MaxModelRequestsPerStep = Prefix + ".Agent.Automation.MaxModelRequestsPerStep";
+
+            public const string MaxConsecutiveFailures = Prefix + ".Agent.Automation.MaxConsecutiveFailures";
+        }
+
         public static class Chat
         {
             public const string RateLimitRequestsPerMinute = Prefix + ".Agent.Chat.RateLimitRequestsPerMinute";

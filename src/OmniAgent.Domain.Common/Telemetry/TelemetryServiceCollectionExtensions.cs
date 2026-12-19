@@ -24,6 +24,7 @@ public static class TelemetryServiceCollectionExtensions
             .ConfigureResource(resource => resource.AddService(serviceName))
             .WithTracing(tracing => tracing
                 .AddSource("Microsoft.SemanticKernel*")
+                .AddSource(AutomationTelemetry.SourceName)
                 .AddSource("Microsoft.AspNetCore")
                 .AddHttpClientInstrumentation())
             .WithMetrics(metrics => metrics

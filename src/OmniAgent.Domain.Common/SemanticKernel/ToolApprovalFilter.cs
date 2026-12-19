@@ -77,12 +77,15 @@ public class ToolApprovalFilter : IFunctionInvocationFilter
         switch (match?.Rule.Effect)
         {
             case ToolPolicyEffect.Deny:
+                AutomationRunContext.SetToolDecision(AutomationToolCallDecision.DeniedByPolicy);
                 await AuditAsync(context.Kernel, $"Tool {key} denied by tool policy rule {match.Label}");
 
                 throw new ArgumentException(
                     $"Tool '{key}' is blocked by tool policy rule {match.Label}. Do not retry this call; use a different approach or tell the user it is not permitted."
                 );
             case ToolPolicyEffect.Allow:
+                AutomationRunContext.SetToolDecision(AutomationToolCallDecision.AllowedByPolicy);
+
                 if (required)
                 {
                     await AuditAsync(
@@ -103,14 +106,25 @@ public class ToolApprovalFilter : IFunctionInvocationFilter
             var action = $"Call tool '{GetKey(context.Function)}' with {Describe(context.Function, context.Arguments)}";
             var plugin = FindPlugin(context.Kernel, context.Function);
 
-            if (plugin != null)
+            try
             {
-                await _approvalGate.EnsureApprovedAsync(plugin.Configuration, action, plugin.Definition.Name);
+                if (plugin != null)
+                {
+                    await _approvalGate.EnsureApprovedAsync(plugin.Configuration, action, plugin.Definition.Name);
+                }
+                else
+                {
+                    await _approvalGate.EnsureApprovedAsync(action, context.Function.PluginName, TimeoutSeconds);
+                }
             }
-            else
+            catch
             {
-                await _approvalGate.EnsureApprovedAsync(action, context.Function.PluginName, TimeoutSeconds);
+                AutomationRunContext.SetToolDecision(AutomationToolCallDecision.Rejected);
+
+                throw;
             }
+
+            AutomationRunContext.SetToolDecision(AutomationToolCallDecision.Approved);
         }
 
         await next(context);

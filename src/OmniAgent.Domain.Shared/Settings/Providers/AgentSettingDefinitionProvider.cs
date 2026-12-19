@@ -1,4 +1,5 @@
 using FluentValidation;
+using OmniAgent.Agents;
 using OmniAgent.Permissions;
 using Volo.Abp.Settings;
 
@@ -81,6 +82,48 @@ public class AgentSettingDefinitionProvider : SettingDefinitionProviderBase
                 ).SetValueType<int>()
                 .SetPermission(OmniAgentPermissions.Settings.Default)
                 .SetValidation<int>(r => r.GreaterThanOrEqualTo(1), StringLocalizerFactory)
+                .WithProviders(
+                    DefaultValueSettingValueProvider.ProviderName,
+                    GlobalSettingValueProvider.ProviderName
+                )
+                .SetGroup(group),
+            new SettingDefinition(
+                    OmniAgentSettings.Agent.Automation.RunRetentionDays,
+                    "30",
+                    L("Setting:Agent.Automation.RunRetentionDays")
+                ).SetValueType<int>()
+                .SetPermission(OmniAgentPermissions.Settings.Default)
+                .SetValidation<int>(r => r.GreaterThanOrEqualTo(1), StringLocalizerFactory)
+                .WithProviders(
+                    DefaultValueSettingValueProvider.ProviderName,
+                    GlobalSettingValueProvider.ProviderName
+                )
+                .SetGroup(group),
+            new SettingDefinition(
+                    OmniAgentSettings.Agent.Automation.MaxModelRequestsPerStep,
+                    AutomationRunLimits.DefaultMaxModelRequestsPerStep.ToString(),
+                    L("Setting:Agent.Automation.MaxModelRequestsPerStep")
+                ).SetValueType<int>()
+                .SetPermission(OmniAgentPermissions.Settings.Default)
+                .SetValidation<int>(
+                    r => r.InclusiveBetween(1, AutomationRunLimits.MaxModelRequestsPerStepLimit),
+                    StringLocalizerFactory
+                )
+                .WithProviders(
+                    DefaultValueSettingValueProvider.ProviderName,
+                    GlobalSettingValueProvider.ProviderName
+                )
+                .SetGroup(group),
+            new SettingDefinition(
+                    OmniAgentSettings.Agent.Automation.MaxConsecutiveFailures,
+                    "5",
+                    L("Setting:Agent.Automation.MaxConsecutiveFailures")
+                ).SetValueType<int>()
+                .SetPermission(OmniAgentPermissions.Settings.Default)
+                .SetValidation<int>(
+                    r => r.InclusiveBetween(0, AutomationRunLimits.MaxConsecutiveFailuresLimit),
+                    StringLocalizerFactory
+                )
                 .WithProviders(
                     DefaultValueSettingValueProvider.ProviderName,
                     GlobalSettingValueProvider.ProviderName
