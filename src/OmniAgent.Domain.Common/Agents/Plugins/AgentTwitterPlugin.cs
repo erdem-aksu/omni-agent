@@ -92,6 +92,7 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
     }
 
     [KernelFunction("PostTweet")]
+    [HasSideEffects]
     [Description("Posts a tweet to Twitter")]
     public async Task<string> PostTweetAsync(
         string text,
@@ -128,6 +129,7 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
     }
 
     [KernelFunction("LikeTweet")]
+    [HasSideEffects]
     [Description("Likes a tweet")]
     public async Task LikeTweetAsync(string userId, string tweetId)
     {
@@ -145,6 +147,7 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
     }
 
     [KernelFunction("Retweet")]
+    [HasSideEffects]
     [Description("Retweets a tweet")]
     public async Task RetweetAsync(string userId, string tweetId)
     {
@@ -162,6 +165,7 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
     }
 
     [KernelFunction("ReplyToTweet")]
+    [HasSideEffects]
     [Description("Replies to a tweet")]
     public async Task<string> ReplyToTweetAsync(
         string text,
@@ -194,6 +198,7 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
     }
 
     [KernelFunction("QuoteTweet")]
+    [HasSideEffects]
     [Description("Quotes a tweet")]
     public async Task<string> QuoteTweetAsync(
         string text,
@@ -223,6 +228,7 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
     }
 
     [KernelFunction("UploadMedia")]
+    [HasSideEffects]
     [Description("Uploads media to Twitter")]
     public async Task<string> UploadMediaAsync(
         byte[] mediaData,

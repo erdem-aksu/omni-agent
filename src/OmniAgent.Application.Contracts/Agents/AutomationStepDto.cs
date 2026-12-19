@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace OmniAgent.Agents;
 
@@ -34,4 +35,32 @@ public class AutomationStepDto
     public DateTime? EndTime { get; set; }
 
     public int RetryCount { get; set; }
+
+    public AutomationStepDto Clone() =>
+        new()
+        {
+            Order = Order,
+            Name = Name,
+            Description = Description,
+            Action = Action,
+            Parameters = Parameters.Select(
+                    x => new AutomationStepParameterDto
+                    {
+                        Name = x.Name,
+                        Value = x.Value,
+                        IsTemplate = x.IsTemplate
+                    }
+                )
+                .ToList(),
+            Dependencies = [.. Dependencies],
+            Status = Status,
+            ExecutionType = ExecutionType,
+            Condition = Condition,
+            IsConditionAIAssisted = IsConditionAIAssisted,
+            Result = Result,
+            ErrorMessage = ErrorMessage,
+            StartTime = StartTime,
+            EndTime = EndTime,
+            RetryCount = RetryCount
+        };
 }

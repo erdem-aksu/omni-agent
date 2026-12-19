@@ -55,6 +55,11 @@ public class AutomationUpsertDtoValidator : FluentValidatorBase<AutomationUpsert
         RuleFor(t => t.TriggerEventName).NotEmpty().When(t => t.Type == AutomationType.EventTriggered).WithName(L["TriggerEventName"]);
         RuleFor(t => t.WatchPath).NotEmpty().MaximumLength(1024).When(t => t.Type == AutomationType.FileWatcher).WithName(L["WatchPath"]);
         RuleFor(t => t.WatchFilter).MaximumLength(260).WithName(L["WatchFilter"]);
+        RuleFor(t => t.WatchChangeTypes)
+            .Must(x => x != FileWatchChangeTypes.None && (x & ~FileWatchChangeTypes.All) == 0)
+            .When(t => t.Type == AutomationType.FileWatcher)
+            .WithMessage(L["Validation:InvalidValue", L["WatchChangeTypes"]])
+            .WithName(L["WatchChangeTypes"]);
 
         RuleFor(t => t.ApiKey)
             .MaximumLength(256)

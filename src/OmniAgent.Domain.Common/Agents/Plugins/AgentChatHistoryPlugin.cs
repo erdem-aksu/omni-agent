@@ -23,6 +23,7 @@ public class AgentChatHistoryPlugin : BaseAgentPlugin, IAgentChatHistoryPlugin
     }
 
     [KernelFunction("AddMessageToHistory")]
+    [HasSideEffects]
     [Description("Add a message to the chat history for a specific conversation")]
     public async Task AddMessageAsync(string conversationId, string message)
     {
@@ -38,6 +39,7 @@ public class AgentChatHistoryPlugin : BaseAgentPlugin, IAgentChatHistoryPlugin
     }
 
     [KernelFunction("ClearChatHistory")]
+    [HasSideEffects]
     [Description("Clear the chat history for a specific conversation")]
     public Task ClearHistoryAsync(string conversationId)
     {

@@ -4,7 +4,7 @@
   "ExportedAt": "2026-12-10T08:00:00Z",
   "Agent": {
     "Name": "Folder Organizer",
-    "Description": "Watches a folder (default: Downloads) and sorts new files into subfolders by type. After importing, change WatchPath and the FileSystem AllowedRoots to your real folder. Deleting is disabled by default.",
+    "Description": "Watches a folder (default: Downloads) and sorts new files into subfolders by type. After importing, change WatchPath and the FileSystem AllowedRoots to your real folder. Deleting is disabled by default; moves inside the watched folder run without approval because this recipe is meant to sort files unattended (enable the Move tool approval if you want to confirm each move).",
     "Version": "latest",
     "ModelConfig": {
       "Type": "Ollama",
@@ -24,7 +24,10 @@
           "AllowedRoots": [
             "C:\\Users\\you\\Downloads"
           ],
-          "AllowDelete": false
+          "AllowDelete": false,
+          "ToolApprovals": {
+            "Move": false
+          }
         }
       }
     ],
@@ -36,6 +39,7 @@
         "Priority": "Normal",
         "WatchPath": "C:\\Users\\you\\Downloads",
         "WatchFilter": "*.pdf;*.docx;*.txt;*.png;*.jpg;*.zip;*.exe;*.msi",
+        "WatchChangeTypes": "Created, Changed, Renamed",
         "IncludeSubdirectories": false,
         "StepMode": "Sequential",
         "ContinueOnStepFailure": false,

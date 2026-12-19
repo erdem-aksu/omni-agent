@@ -36,6 +36,7 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
     }
 
     [KernelFunction("SendMessage")]
+    [HasSideEffects]
     [Description("Sends a message to a Slack channel")]
     public async Task SendMessageAsync(
         string channel,
@@ -59,6 +60,7 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
     }
 
     [KernelFunction("UploadFile")]
+    [HasSideEffects]
     [Description("Uploads a file to a Slack channel")]
     public async Task UploadFileAsync(
         string fileName,
@@ -71,6 +73,7 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
     }
 
     [KernelFunction("DeleteMessage")]
+    [HasSideEffects]
     [Description("Deletes a message from a Slack channel")]
     public async Task DeleteMessageAsync(string timestamp, string channel)
     {
@@ -150,6 +153,7 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
     }
 
     [KernelFunction("InviteUserToChannel")]
+    [HasSideEffects]
     [Description("Invites a user to a Slack channel")]
     public async Task InviteUserToChannelAsync(string channelId, string userId)
     {
@@ -162,6 +166,7 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
     }
 
     [KernelFunction("CreateChannel")]
+    [HasSideEffects]
     [Description("Creates a new Slack channel")]
     public async Task<string> CreateChannelAsync(string channelName, bool isPrivate = false)
     {
@@ -175,6 +180,7 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
     }
 
     [KernelFunction("JoinChannel")]
+    [HasSideEffects]
     [Description("Joins a Slack channel")]
     public async Task JoinChannelAsync(string channelId)
     {
@@ -187,6 +193,7 @@ public class AgentSlackPlugin : BaseAgentPlugin, IAgentSlackPlugin, IAgentEventS
     }
 
     [KernelFunction("LeaveChannel")]
+    [HasSideEffects]
     [Description("Leaves a Slack channel")]
     public async Task LeaveChannelAsync(string channelId)
     {

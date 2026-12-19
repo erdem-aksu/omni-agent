@@ -640,6 +640,28 @@ public partial class AutomationUpsert
     private string GetWatchPathText() =>
         string.IsNullOrWhiteSpace(EditingEntity.WatchPath) ? L["TheWatchedFolder"] : EditingEntity.WatchPath;
 
+    private HashSet<FileWatchChangeTypes> GetWatchChangeTypes() =>
+    [
+        .. Enum.GetValues<FileWatchChangeTypes>()
+            .Where(x => x != FileWatchChangeTypes.None && x != FileWatchChangeTypes.All && EditingEntity.WatchChangeTypes.HasFlag(x))
+    ];
+
+    private void SetWatchChangeTypes(IReadOnlyCollection<FileWatchChangeTypes>? values) =>
+        EditingEntity.WatchChangeTypes = values?.Aggregate(
+            FileWatchChangeTypes.None,
+            (current, value) => current | value
+        ) ?? FileWatchChangeTypes.None;
+
+    private string GetWatchChangeTypesDisplayText(IEnumerable<string> values) =>
+        string.Join(
+            ", ",
+            values.Select(
+                value => Enum.TryParse<FileWatchChangeTypes>(value, out var changeType)
+                    ? changeType.GetLocalizedName(L)
+                    : value
+            )
+        );
+
     private Task<IEnumerable<string>> SearchTriggerEvents(string? value, System.Threading.CancellationToken token)
     {
         // First entry is the synthetic "Custom" placeholder; skip it.

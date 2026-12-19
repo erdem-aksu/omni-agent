@@ -61,6 +61,7 @@ public class AgentHttpPlugin : BaseAgentPlugin, IAgentHttpPlugin
     }
 
     [KernelFunction("HttpPost")]
+    [HasSideEffects]
     [Description("Sends an HTTP POST request. Set jsonPath to extract part of a JSON response and maxChars to limit the output size — both save tokens.")]
     public async Task<string> PostAsync(
         string url,
@@ -91,6 +92,7 @@ public class AgentHttpPlugin : BaseAgentPlugin, IAgentHttpPlugin
     }
 
     [KernelFunction("HttpPut")]
+    [HasSideEffects]
     [Description("Sends an HTTP PUT request. Set jsonPath to extract part of a JSON response and maxChars to limit the output size — both save tokens.")]
     public async Task<string> PutAsync(
         string url,
@@ -121,6 +123,7 @@ public class AgentHttpPlugin : BaseAgentPlugin, IAgentHttpPlugin
     }
 
     [KernelFunction("HttpDelete")]
+    [HasSideEffects]
     [Description("Sends an HTTP DELETE request. Set jsonPath to extract part of a JSON response and maxChars to limit the output size — both save tokens.")]
     public async Task<string> DeleteAsync(
         string url,

@@ -69,6 +69,7 @@ public abstract class BaseAgentPlugin : IAgentKernelPlugin, ITransientDependency
                 {
                     [AgentPluginToolApproval.DefaultMetadataKey] =
                         method.GetCustomAttribute<RequiresApprovalByDefaultAttribute>() != null,
+                    [HasSideEffectsAttribute.MetadataKey] = method.GetCustomAttribute<HasSideEffectsAttribute>() != null,
                     [AgentPluginToolApproval.CommandLineArgumentsMetadataKey] = method.GetParameters()
                         .Where(x => x.GetCustomAttribute<CommandLineArgumentAttribute>() != null)
                         .Select(x => x.Name!)

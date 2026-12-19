@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Execution;
@@ -13,11 +13,12 @@ namespace OmniAgent.Workers;
 
 public class UniversalAgentWorkerFileWatchManager : ITransientDependency
 {
-    private const long DebounceMilliseconds = 2000;
+    private const int DebounceMilliseconds = 2000;
 
     private readonly IClock _clock;
     private readonly List<FileSystemWatcher> _watchers = [];
-    private readonly ConcurrentDictionary<Guid, long> _lastTriggerTicks = new();
+    private readonly Lock _pendingLock = new();
+    private readonly Dictionary<string, CancellationTokenSource> _pendingTriggers = new();
 
     public UniversalAgentWorkerFileWatchManager(IClock clock, IAbpLazyServiceProvider lazyServiceProvider)
     {
@@ -77,58 +78,128 @@ public class UniversalAgentWorkerFileWatchManager : ITransientDependency
         }
 
         _watchers.Clear();
+
+        using (_pendingLock.EnterScope())
+        {
+            foreach (var trigger in _pendingTriggers.Values)
+            {
+                trigger.Cancel();
+            }
+
+            _pendingTriggers.Clear();
+        }
     }
 
     private void OnFileEvent(AutomationDto automation, WatcherChangeTypes changeType, string fullPath)
     {
+        var fileChangeType = ToFileWatchChangeType(changeType);
+        if (fileChangeType == FileWatchChangeTypes.None || !automation.WatchChangeTypes.HasFlag(fileChangeType))
+        {
+            return;
+        }
+
         if (!FileWatchTriggerMatcher.IsMatch(fullPath, automation.WatchFilter))
         {
             return;
         }
 
-        var now = Environment.TickCount64;
-        if (_lastTriggerTicks.TryGetValue(automation.Id, out var last) && now - last < DebounceMilliseconds)
+        var key = $"{automation.Id}:{fullPath}";
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(Worker.WorkerStoppingToken);
+
+        using (_pendingLock.EnterScope())
+        {
+            if (_pendingTriggers.Remove(key, out var existing))
+            {
+                existing.Cancel();
+            }
+
+            _pendingTriggers[key] = cts;
+        }
+
+        _ = RunDebouncedAsync(automation, changeType, fullPath, key, cts);
+    }
+
+    private async Task RunDebouncedAsync(
+        AutomationDto automation,
+        WatcherChangeTypes changeType,
+        string fullPath,
+        string key,
+        CancellationTokenSource cts)
+    {
+        try
+        {
+            await Task.Delay(DebounceMilliseconds, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            cts.Dispose();
+            return;
+        }
+
+        bool shouldRun;
+        using (_pendingLock.EnterScope())
+        {
+            shouldRun = !cts.IsCancellationRequested
+                        && _pendingTriggers.TryGetValue(key, out var current)
+                        && ReferenceEquals(current, cts);
+
+            if (shouldRun)
+            {
+                _pendingTriggers.Remove(key);
+            }
+        }
+
+        cts.Dispose();
+
+        if (!shouldRun)
         {
             return;
         }
 
-        _lastTriggerTicks[automation.Id] = now;
-
-        _ = Task.Run(
-            async () =>
-            {
-                try
-                {
-                    var context = new AutomationExecutionContext
-                    {
-                        Kernel = Worker.Kernel,
-                        Automation = automation,
-                        Agent = Worker.Agent,
-                        IsDryRun = automation.DryRun,
-                        ExecutionStartTime = _clock.Now,
-                        UserContext =
-                        {
-                            ["ChangedFilePath"] = fullPath,
-                            ["ChangeType"] = changeType.ToString(),
-                            ["WatchPath"] = automation.WatchPath ?? string.Empty
-                        }
-                    };
-
-                    await Worker.EnqueueAutomationAsync(context, Worker.WorkerStoppingToken);
-                }
-                catch (Exception ex)
-                {
-                    await Worker.CreateAgentLogAsync(
-                        L("AgentLog.FileWatchAutomationFailed"),
-                        p => p.AddProperty("AutomationName", automation.Name)
-                            .AddProperty("ChangedFilePath", fullPath)
-                            .AddProperty("Exception", ex.Message)
-                    );
-                }
-            },
-            Worker.WorkerStoppingToken
-        );
+        await TriggerAsync(automation, changeType, fullPath);
     }
+
+    private async Task TriggerAsync(AutomationDto automation, WatcherChangeTypes changeType, string fullPath)
+    {
+        try
+        {
+            var context = new AutomationExecutionContext
+            {
+                Kernel = Worker.Kernel,
+                Automation = automation,
+                Agent = Worker.Agent,
+                IsDryRun = automation.DryRun,
+                ExecutionStartTime = _clock.Now,
+                UserContext =
+                {
+                    ["ChangedFilePath"] = fullPath,
+                    ["ChangeType"] = changeType.ToString(),
+                    ["WatchPath"] = automation.WatchPath ?? string.Empty
+                }
+            };
+
+            await Worker.EnqueueAutomationAsync(context, Worker.WorkerStoppingToken);
+        }
+        catch (Exception ex)
+        {
+            await Worker.CreateAgentLogAsync(
+                L("AgentLog.FileWatchAutomationFailed"),
+                p => p.AddProperty("AutomationName", automation.Name)
+                    .AddProperty("ChangedFilePath", fullPath)
+                    .AddProperty("Exception", ex.Message)
+            );
+        }
+    }
+
+    private static FileWatchChangeTypes ToFileWatchChangeType(WatcherChangeTypes changeType) =>
+        changeType switch
+        {
+            WatcherChangeTypes.Created => FileWatchChangeTypes.Created,
+            WatcherChangeTypes.Changed => FileWatchChangeTypes.Changed,
+            WatcherChangeTypes.Deleted => FileWatchChangeTypes.Deleted,
+            WatcherChangeTypes.Renamed => FileWatchChangeTypes.Renamed,
+            _ => FileWatchChangeTypes.None
+        };
 
     private string L(string name)
     {

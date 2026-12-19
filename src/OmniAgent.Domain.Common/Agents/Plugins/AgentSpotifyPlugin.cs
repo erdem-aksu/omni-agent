@@ -129,6 +129,7 @@ public class AgentSpotifyPlugin : BaseAgentPlugin, IAgentSpotifyPlugin
     }
 
     [KernelFunction("SkipToNextTrack")]
+    [HasSideEffects]
     [Description("Skips to the next track")]
     public async Task SkipToNextTrackAsync()
     {
@@ -136,6 +137,7 @@ public class AgentSpotifyPlugin : BaseAgentPlugin, IAgentSpotifyPlugin
     }
 
     [KernelFunction("SkipToPreviousTrack")]
+    [HasSideEffects]
     [Description("Skips to the previous track")]
     public async Task SkipToPreviousTrackAsync()
     {

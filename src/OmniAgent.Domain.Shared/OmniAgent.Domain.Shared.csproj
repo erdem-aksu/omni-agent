@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <PackageReference Include="Cronos" />
+    <PackageReference Include="DynamicExpresso.Core" />
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="Hangfire.Core" />
     <PackageReference Include="Humanizer.Core" />

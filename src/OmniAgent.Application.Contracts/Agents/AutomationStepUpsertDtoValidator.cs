@@ -14,6 +14,12 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
         RuleFor(t => t.Action).NotEmpty().When(t => t.ExecutionType == AutomationStepExecutionType.Direct).WithName(L["StepAction"]);
         RuleFor(t => t.Order).GreaterThan(0).WithName(L["StepOrder"]);
         RuleFor(t => t.ExecutionType).IsInEnum().WithName(L["StepExecutionType"]);
+        RuleFor(t => t.Condition)
+            .MaximumLength(500)
+            .WithName(L["Condition"])
+            .Must(AutomationConditionExpression.IsValid)
+            .When(t => !t.IsConditionAIAssisted && !string.IsNullOrWhiteSpace(t.Condition))
+            .WithMessage(L["Validation:InvalidCondition"]);
         RuleFor(t => t.Dependencies).Must((step, dependencies) => dependencies == null || dependencies.All(d => d > 0 && d < step.Order)).WithMessage(L["Validation:InvalidValue"]).WithName(L["Dependencies"]);
 
         RuleFor(t => t.Parameters)

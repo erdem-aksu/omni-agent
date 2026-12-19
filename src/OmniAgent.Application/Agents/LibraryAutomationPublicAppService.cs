@@ -490,6 +490,7 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
             ApiKey = null,
             WatchPath = automation.WatchPath,
             WatchFilter = automation.WatchFilter,
+            WatchChangeTypes = automation.WatchChangeTypes,
             IncludeSubdirectories = automation.IncludeSubdirectories
         };
     }

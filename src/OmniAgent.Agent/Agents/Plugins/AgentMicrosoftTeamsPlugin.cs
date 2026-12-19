@@ -35,6 +35,7 @@ public class AgentMicrosoftTeamsPlugin : BaseAgentPlugin, IAgentMicrosoftTeamsPl
     }
 
     [KernelFunction("SendMessage")]
+    [HasSideEffects]
     [Description("Sends a message to a Microsoft Teams channel")]
     public async Task SendMessageAsync(string channelId, string text)
     {
@@ -47,6 +48,7 @@ public class AgentMicrosoftTeamsPlugin : BaseAgentPlugin, IAgentMicrosoftTeamsPl
     }
 
     [KernelFunction("SendImage")]
+    [HasSideEffects]
     [Description("Sends an image to a Microsoft Teams channel")]
     public async Task SendImageAsync(string channelId, byte[] imageData, string fileName)
     {

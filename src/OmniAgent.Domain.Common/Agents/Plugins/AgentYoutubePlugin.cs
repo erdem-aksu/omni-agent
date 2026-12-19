@@ -153,6 +153,7 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
     }
 
     [KernelFunction("UploadVideo")]
+    [HasSideEffects]
     [Description("Uploads a video to YouTube")]
     public async Task<string> UploadVideoAsync(
         byte[] videoData,
@@ -207,6 +208,7 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
     }
 
     [KernelFunction("CommentOnVideo")]
+    [HasSideEffects]
     [Description("Comments on a YouTube video")]
     public async Task CommentOnVideoAsync(string videoId, string commentText)
     {
@@ -239,6 +241,7 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
     }
 
     [KernelFunction("LikeVideo")]
+    [HasSideEffects]
     [Description("Likes a YouTube video")]
     public async Task LikeVideoAsync(string videoId)
     {
@@ -256,6 +259,7 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
     }
 
     [KernelFunction("DislikeVideo")]
+    [HasSideEffects]
     [Description("Dislikes a YouTube video")]
     public async Task DislikeVideoAsync(string videoId)
     {
@@ -273,6 +277,7 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
     }
 
     [KernelFunction("SubscribeToChannel")]
+    [HasSideEffects]
     [Description("Subscribes to a YouTube channel")]
     public async Task SubscribeToChannelAsync(string channelId)
     {
@@ -302,6 +307,7 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
     }
 
     [KernelFunction("UnsubscribeFromChannel")]
+    [HasSideEffects]
     [Description("Unsubscribes from a YouTube channel")]
     public async Task UnsubscribeFromChannelAsync(string channelId)
     {

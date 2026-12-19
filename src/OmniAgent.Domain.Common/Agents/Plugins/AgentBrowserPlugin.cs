@@ -141,6 +141,7 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
     }
 
     [KernelFunction("BrowserClick")]
+    [HasSideEffects]
     [Description("Clicks the element matching a CSS selector on the current page")]
     public async Task<string> ClickAsync(string selector)
     {
@@ -164,6 +165,7 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
     }
 
     [KernelFunction("BrowserFill")]
+    [HasSideEffects]
     [Description("Fills an input matching a CSS selector with text")]
     public async Task<string> FillAsync(string selector, string text)
     {

@@ -22,6 +22,8 @@ public class StepExecutionResult
 
     public int RetryCount { get; set; }
 
+    public bool SideEffectCompleted { get; set; }
+
     public ChatHistory? ChatHistory { get; set; }
 
     public List<string> ToolsUsed { get; set; } = [];

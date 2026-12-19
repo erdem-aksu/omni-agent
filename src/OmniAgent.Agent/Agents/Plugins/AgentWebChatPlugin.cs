@@ -24,6 +24,7 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
     private readonly ConcurrentDictionary<string, List<string>> _seededHistories = new();
 
     [KernelFunction("SendMessage")]
+    [HasSideEffects]
     [Description("Send a message to a chat session")]
     public async Task<string> SendMessageAsync(string sessionId, string message)
     {
@@ -77,6 +78,7 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
     }
 
     [KernelFunction("SendImageResponse")]
+    [HasSideEffects]
     [Description("Send an image response to a chat session")]
     public async Task<string> SendImageResponseAsync(string sessionId, string imageUrl)
     {

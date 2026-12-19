@@ -51,6 +51,7 @@ public class AgentOmniManagerPlugin : BaseAgentPlugin, IAgentOmniManagerPlugin, 
         ExecuteQueryAsync("ListModelProviders", "{}");
 
     [KernelFunction("ProposeAction")]
+    [HasSideEffects]
     [Description("Proposes a management action for the user to confirm with a card in chat. It does NOT execute anything. Action types: StartAgent {agentId}, StopAgent {agentId}, UpgradeAgent {agentId}, DeleteAgent {agentId}, TriggerManualAutomation {automationId, parameters:[{name,value}]}, SetAutomationActive {agentId, automationId, isActive}, SetPluginEnabled {agentId, pluginName, isEnabled}, CreateAutomation {agentId, name, description, automationType (Manual|Scheduled|EventTriggered|Api|FileWatcher), cron, triggerEventName, steps:[{order,name,description,action,executionType (Direct|AIAssisted),parameters:[{name,value}],dependencies}]}, CreateAgent {name, description, providerId, model, endpoint, chatSystemPrompt, plugins:[{pluginName,isEnabled,configuration}], automations:[...]}. Never include secrets (API keys, passwords, tokens) in parameters. After proposing, tell the user a confirmation card is waiting in chat and do not claim the action is done.")]
     public async Task<string> ProposeActionAsync(string actionType, string title, string parametersJson)
     {

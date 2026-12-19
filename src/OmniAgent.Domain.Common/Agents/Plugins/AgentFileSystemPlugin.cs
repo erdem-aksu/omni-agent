@@ -64,6 +64,7 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
     }
 
     [KernelFunction("WriteTextFile")]
+    [HasSideEffects]
     [Description("Writes text content to a file inside the allowed roots")]
     [RequiresApprovalByDefault]
     public async Task<string> WriteTextFileAsync(string path, string content, bool overwrite = true)
@@ -86,6 +87,7 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
     }
 
     [KernelFunction("CreateDirectory")]
+    [HasSideEffects]
     [Description("Creates a directory inside the allowed roots")]
     public Task<string> CreateDirectoryAsync(string path)
     {
@@ -95,6 +97,7 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
     }
 
     [KernelFunction("Move")]
+    [HasSideEffects]
     [Description("Moves or renames a file or directory inside the allowed roots")]
     [RequiresApprovalByDefault]
     public Task<string> MoveAsync(string sourcePath, string destinationPath)
@@ -132,6 +135,7 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
     }
 
     [KernelFunction("Delete")]
+    [HasSideEffects]
     [Description("Deletes a file or directory inside the allowed roots (only when AllowDelete is enabled)")]
     [RequiresApprovalByDefault]
     public Task<string> DeleteAsync(string path)

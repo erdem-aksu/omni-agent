@@ -50,5 +50,7 @@ public class AutomationUpsertDto : EntityDto<Guid?>, IHasConcurrencyStamp
 
     public string? WatchFilter { get; set; }
 
+    public FileWatchChangeTypes WatchChangeTypes { get; set; } = FileWatchChangeTypes.All;
+
     public bool IncludeSubdirectories { get; set; }
 }

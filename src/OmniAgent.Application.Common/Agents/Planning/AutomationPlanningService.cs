@@ -106,6 +106,7 @@ public class AutomationPlanningService : IAutomationPlanningService, ITransientD
             - Scheduled: Automations that run automatically at specified times or intervals
             - EventTriggered: Automations that are triggered by specific events in the system and may have event-specific data available in context
             - API: Automations that are triggered via API calls and may have request-specific data available in context
+            - FileWatcher: Automations that are triggered when a file is created, changed, deleted or renamed in a watched folder; the file path is available as UserContext.ChangedFilePath, the change type as UserContext.ChangeType and the watched folder as UserContext.WatchPath
 
             **Execution Notes:**
             - The execution engine automatically handles step retries (up to automation's max retries) and recovery strategies for failed steps.

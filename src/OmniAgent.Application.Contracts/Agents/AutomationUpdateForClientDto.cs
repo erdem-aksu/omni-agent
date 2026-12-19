@@ -12,7 +12,5 @@ public class AutomationUpdateForClientDto : EntityDto<Guid>
 
     public DateTime? NextExecution { get; set; }
 
-    public int? RetryCount { get; set; }
-
     public List<AutomationStepUpdateForClientDto>? Steps { get; set; }
 }

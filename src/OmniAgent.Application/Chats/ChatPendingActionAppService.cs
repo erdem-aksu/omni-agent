@@ -524,6 +524,7 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         ApiKey = automation.ApiKey,
         WatchPath = automation.WatchPath,
         WatchFilter = automation.WatchFilter,
+        WatchChangeTypes = automation.WatchChangeTypes,
         IncludeSubdirectories = automation.IncludeSubdirectories
     };
 

@@ -5,20 +5,23 @@ namespace OmniAgent.Agents.Plugins;
 
 public static class AutomationRunContext
 {
-    private static readonly AsyncLocal<Guid?> CurrentAutomation = new();
+    private static readonly AsyncLocal<AutomationRunScope?> Current = new();
 
-    public static Guid? CurrentAutomationId => CurrentAutomation.Value;
+    public static Guid? CurrentAutomationId => Current.Value?.AutomationId;
 
-    public static IDisposable Begin(Guid automationId)
+    public static AutomationRunScope Begin(Guid automationId)
     {
-        var previous = CurrentAutomation.Value;
-        CurrentAutomation.Value = automationId;
+        var scope = new AutomationRunScope(automationId, Current.Value, previous => Current.Value = previous);
+        Current.Value = scope;
 
-        return new Scope(previous);
+        return scope;
     }
 
-    private sealed class Scope(Guid? previous) : IDisposable
+    public static void MarkSideEffect()
     {
-        public void Dispose() => CurrentAutomation.Value = previous;
+        for (var scope = Current.Value; scope != null; scope = scope.Previous)
+        {
+            scope.SideEffectOccurred = true;
+        }
     }
 }

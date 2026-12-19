@@ -56,6 +56,7 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
     }
 
     [KernelFunction("RunExternalAgent")]
+    [HasSideEffects]
     [Description("Runs the configured external agent (e.g. a coding agent or another local AI/CLI agent) with the given prompt and returns its output. Supports profile-based session continuation and live output streaming into chat when enabled.")]
     [RequiresApprovalByDefault]
     public async Task<string> RunAsync(string prompt, [CommandLineArgument] string? additionalArguments = null, string? workingDirectory = null)

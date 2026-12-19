@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using OmniAgent.Clock;
 using Volo.Abp.Application.Dtos;
 using Volo.Abp.Domain.Entities;
@@ -44,8 +45,6 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
 
     public int MaxRetries { get; set; } = 3;
 
-    public int RetryCount { get; set; }
-
     public TimeSpan? Timeout { get; set; }
 
     public bool IsActive { get; set; } = true;
@@ -60,5 +59,48 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
 
     public string? WatchFilter { get; set; }
 
+    public FileWatchChangeTypes WatchChangeTypes { get; set; } = FileWatchChangeTypes.All;
+
     public bool IncludeSubdirectories { get; set; }
+
+    public AutomationDto Clone()
+    {
+        var clone = new AutomationDto
+        {
+            Id = Id,
+            AgentId = AgentId,
+            Name = Name,
+            Description = Description,
+            Type = Type,
+            Priority = Priority,
+            Status = Status,
+            Cron = Cron,
+            TimeZone = TimeZone,
+            Interval = Interval,
+            StartDate = StartDate,
+            EndDate = EndDate,
+            LastExecution = LastExecution,
+            NextExecution = NextExecution,
+            Steps = Steps.Select(x => x.Clone()).ToList(),
+            StepMode = StepMode,
+            ContinueOnStepFailure = ContinueOnStepFailure,
+            MaxRetries = MaxRetries,
+            Timeout = Timeout,
+            IsActive = IsActive,
+            DryRun = DryRun,
+            TriggerEventName = TriggerEventName,
+            ApiKey = ApiKey,
+            WatchPath = WatchPath,
+            WatchFilter = WatchFilter,
+            WatchChangeTypes = WatchChangeTypes,
+            IncludeSubdirectories = IncludeSubdirectories
+        };
+
+        foreach (var pair in ExtraProperties)
+        {
+            clone.ExtraProperties[pair.Key] = pair.Value;
+        }
+
+        return clone;
+    }
 }

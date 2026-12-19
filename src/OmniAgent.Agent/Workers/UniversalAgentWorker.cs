@@ -479,7 +479,8 @@ public class UniversalAgentWorker : BackgroundWorkerBase
         {
             sb.Append('|').Append(automation.Id).Append(':').Append(automation.IsActive).Append(':').Append(automation.Type)
                 .Append(':').Append(automation.Name).Append(':').Append(automation.Cron)
-                .Append(':').Append(automation.TriggerEventName).Append(':').Append(automation.WatchPath).Append(':').Append(automation.WatchFilter);
+                .Append(':').Append(automation.TriggerEventName).Append(':').Append(automation.WatchPath).Append(':').Append(automation.WatchFilter)
+                .Append(':').Append(automation.WatchChangeTypes).Append(':').Append(automation.IncludeSubdirectories);
 
             foreach (var step in automation.Steps.OrderBy(s => s.Order))
             {
@@ -668,6 +669,11 @@ public class UniversalAgentWorker : BackgroundWorkerBase
             return await DraftPlanAsync(context, cancellationToken);
         }
 
+        if (context.Automation.Type != AutomationType.Scheduled)
+        {
+            context.Automation = context.Automation.Clone();
+        }
+
         if (context.Automation.Type is AutomationType.Scheduled or AutomationType.Manual)
         {
             await UpdateAutomationStatusAsync(context.Automation.Id, AutomationStatus.InProgress);
@@ -703,7 +709,6 @@ public class UniversalAgentWorker : BackgroundWorkerBase
                     Status = finalStatus,
                     LastExecution = now,
                     NextExecution = _automationScheduler.CalculateNextExecution(context.Automation, now),
-                    RetryCount = executionResult.Success ? 0 : context.Automation.RetryCount + 1,
                     Steps = ToUpdateDtos(context.Automation.Steps)
                 }
             );
@@ -711,7 +716,6 @@ public class UniversalAgentWorker : BackgroundWorkerBase
             context.Automation.Status = finalStatus;
             context.Automation.LastExecution = now;
             context.Automation.NextExecution = _automationScheduler.CalculateNextExecution(context.Automation, now);
-            context.Automation.RetryCount = executionResult.Success ? 0 : context.Automation.RetryCount + 1;
         }
 
         if (executionResult.StepResults.All(r => r.Skipped))

@@ -124,7 +124,7 @@ try
 
     await host.RunAsync();
 
-    return 0;
+    return Environment.ExitCode;
 }
 catch (Exception ex)
 {

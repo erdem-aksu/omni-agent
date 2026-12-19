@@ -37,6 +37,7 @@ public class AgentEventPublisherPlugin : BaseAgentPlugin, IAgentEventPublisherPl
     private List<string> RestrictedEvents => _restrictedEventsLazy!.Value;
 
     [KernelFunction("PublishEvent")]
+    [HasSideEffects]
     [Description("Publishes a custom event to the SignalR hub")]
     public async Task PublishEventAsync(string eventName, Dictionary<string, string?> eventData)
     {
@@ -51,6 +52,7 @@ public class AgentEventPublisherPlugin : BaseAgentPlugin, IAgentEventPublisherPl
     }
 
     [KernelFunction("PublishEventWithResponse")]
+    [HasSideEffects]
     [Description("Publishes a custom event to the SignalR hub and waits for a response")]
     public async Task<List<Dictionary<string, object?>>> PublishEventWithResponseAsync(string eventName, Dictionary<string, string?> eventData)
     {
@@ -65,6 +67,7 @@ public class AgentEventPublisherPlugin : BaseAgentPlugin, IAgentEventPublisherPl
     }
 
     [KernelFunction("PublishAgentEvent")]
+    [HasSideEffects]
     [Description("Publishes a custom event to the SignalR hub for other agents in the same user account")]
     public async Task PublishAgentEventAsync(string eventName, Dictionary<string, string?> eventData)
     {
@@ -79,6 +82,7 @@ public class AgentEventPublisherPlugin : BaseAgentPlugin, IAgentEventPublisherPl
     }
 
     [KernelFunction("PublishAgentEventWithResponse")]
+    [HasSideEffects]
     [Description("Publishes a custom event to the SignalR hub for other agents in the same user account and waits for responses")]
     public async Task<List<Dictionary<string, object?>>> PublishAgentEventWithResponseAsync(string eventName, Dictionary<string, string?> eventData)
     {

@@ -27,6 +27,7 @@ public class AgentProcessPlugin : BaseAgentPlugin, IAgentProcessPlugin
     }
 
     [KernelFunction("RunProcess")]
+    [HasSideEffects]
     [Description("Runs an allowed command on this machine and returns its output and exit code. Output streams live into chat when running in a chat session.")]
     [RequiresApprovalByDefault]
     public async Task<string> RunAsync(string command, [CommandLineArgument] string arguments, string? workingDirectory = null)

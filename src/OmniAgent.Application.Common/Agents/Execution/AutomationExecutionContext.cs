@@ -23,6 +23,8 @@ public class AutomationExecutionContext
 
     public bool IsDryRun { get; set; }
 
+    public bool TimedOut { get; set; }
+
     public int CurrentStepIndex { get; set; }
 
     public int TotalAIInteractions { get; set; }

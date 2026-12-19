@@ -6,15 +6,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.ObjectExtending;
+using Volo.Abp.DependencyInjection;
 using Volo.Abp.IdentityModel;
 using Volo.Abp.Localization;
 using Volo.Abp.Timing;
-using Volo.Abp.DependencyInjection;
 
 namespace OmniAgent.Workers;
 
@@ -28,6 +29,7 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
     private readonly IClock _clock;
 
     private HubConnection? _hubConnection;
+    private volatile bool _stopping;
     private readonly Dictionary<string, List<AutomationDto>> _eventTriggeredAutomations = new();
     private readonly List<AutomationDto> _manualAutomations = [];
     private readonly List<AutomationDto> _apiAutomations = [];
@@ -59,6 +61,8 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        _stopping = true;
+
         if (_hubConnection != null)
         {
             try
@@ -183,12 +187,18 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
 
             _hubConnection.Closed += async error =>
             {
+                if (_stopping)
+                {
+                    return;
+                }
+
                 await Worker.CreateAgentLogAsync(
                     L("AgentLog.ConnectionClosed"),
                     p => p.AddProperty("Exception", error?.Message ?? "No error")
                 );
 
-                Environment.Exit(1);
+                Environment.ExitCode = 1;
+                LazyServiceProvider.LazyGetService<IHostApplicationLifetime>()?.StopApplication();
             };
 
             _hubConnection.On<Guid, Dictionary<string, string>?>(
@@ -338,27 +348,30 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
                                     }
                                 }
 
-                                var automationResults = new List<AutomationExecutionResult>();
-
-                                foreach (var automation in automationsForEvent)
-                                {
-                                    var context = new AutomationExecutionContext
-                                    {
-                                        Kernel = Worker.Kernel,
-                                        Automation = automation,
-                                        Agent = Worker.Agent,
-                                        IsDryRun = automation.DryRun,
-                                        ExecutionStartTime = _clock.Now,
-                                        GlobalContext =
+                                var tasks = automationsForEvent
+                                    .Select(
+                                        automation =>
                                         {
-                                            ["EventName"] = eventName,
-                                            ["EventData"] = eventData
-                                        }
-                                    };
+                                            var context = new AutomationExecutionContext
+                                            {
+                                                Kernel = Worker.Kernel,
+                                                Automation = automation,
+                                                Agent = Worker.Agent,
+                                                IsDryRun = automation.DryRun,
+                                                ExecutionStartTime = _clock.Now,
+                                                GlobalContext =
+                                                {
+                                                    ["EventName"] = eventName,
+                                                    ["EventData"] = eventData
+                                                }
+                                            };
 
-                                    var automationResult = await Worker.EnqueueAutomationAsync(context, StoppingToken);
-                                    automationResults.Add(automationResult);
-                                }
+                                            return Worker.EnqueueAutomationAsync(context, StoppingToken);
+                                        }
+                                    )
+                                    .ToList();
+
+                                var automationResults = (await Task.WhenAll(tasks)).ToList();
 
                                 if (eventData.TryGetValue("TaskId", out var completeTaskId)
                                     && !string.IsNullOrWhiteSpace(completeTaskId)

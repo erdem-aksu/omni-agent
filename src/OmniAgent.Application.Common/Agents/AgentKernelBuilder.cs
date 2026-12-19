@@ -114,6 +114,7 @@ public class AgentKernelBuilder : ITransientDependency
             kernel.FunctionInvocationFilters.Add(
                 new ToolApprovalFilter(LazyServiceProvider.LazyGetService<IAgentApprovalGate>() ?? FileAgentApprovalGate.Instance)
             );
+            kernel.FunctionInvocationFilters.Add(new SideEffectTrackingFilter());
             kernel.AutoFunctionInvocationFilters.Add(new ToolResultLimitFilter());
 
             if (promptExecutionSettings != null)

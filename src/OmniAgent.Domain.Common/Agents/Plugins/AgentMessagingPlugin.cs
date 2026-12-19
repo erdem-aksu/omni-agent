@@ -46,16 +46,19 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
     }
 
     [KernelFunction("DelegateTask")]
+    [HasSideEffects]
     [Description("Delegates a task to another agent asynchronously and returns a task id. The target agent must have an enabled EventTriggered automation for event 'AgentTaskReceived'. If the target is offline the task is queued. When it completes, the result is delivered back into this chat (if linked to a session).")]
     public Task<string> DelegateTaskAsync(string targetAgentReference, string task, string? contextJson = null, int timeoutSeconds = 120) =>
         SendTaskAsync(targetAgentReference, task, contextJson, waitForResponse: false, timeoutSeconds, "AgentTaskReceived");
 
     [KernelFunction("AskAgent")]
+    [HasSideEffects]
     [Description("Sends a question/task to another agent and waits for its result (timeout in seconds, max 600). The target agent must have an enabled EventTriggered automation for event 'AgentTaskReceived'. Use for synchronous agent-to-agent requests.")]
     public Task<string> AskAgentAsync(string targetAgentReference, string question, string? contextJson = null, int timeoutSeconds = 120) =>
         SendTaskAsync(targetAgentReference, question, contextJson, waitForResponse: true, timeoutSeconds, "AgentTaskReceived");
 
     [KernelFunction("SendMessageToAgent")]
+    [HasSideEffects]
     [Description("Fire-and-forget message to another agent. The target agent must have an enabled EventTriggered automation for event 'AgentMessageReceived'.")]
     public Task<string> SendMessageToAgentAsync(string targetAgentReference, string message, string? contextJson = null) =>
         SendTaskAsync(targetAgentReference, message, contextJson, waitForResponse: false, timeoutSeconds: 120, "AgentMessageReceived");

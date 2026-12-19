@@ -42,8 +42,6 @@ public class Automation : FullAuditedAggregateRoot<Guid>
 
     public int MaxRetries { get; set; } = 3;
 
-    public int RetryCount { get; set; }
-
     public TimeSpan? Timeout { get; set; }
 
     public bool IsActive { get; set; } = true;
@@ -57,6 +55,8 @@ public class Automation : FullAuditedAggregateRoot<Guid>
     public string? WatchPath { get; set; }
 
     public string? WatchFilter { get; set; }
+
+    public FileWatchChangeTypes WatchChangeTypes { get; set; } = FileWatchChangeTypes.All;
 
     public bool IncludeSubdirectories { get; set; }
 

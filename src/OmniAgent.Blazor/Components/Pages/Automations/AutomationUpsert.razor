@@ -225,8 +225,21 @@
                                 <ValidationMessage For="@(() => EditingEntity.WatchFilter)" class="oa-field-error"/>
                             </div>
                         </div>
-                        <div class="mt-4">
-                            <MudCheckBox T="bool" @bind-Value="@EditingEntity.IncludeSubdirectories" Color="Color.Primary" Label="@L["WatchIncludeSubdirectories"]"/>
+                        <div class="mt-4 grid gap-4 md:grid-cols-2">
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["WatchChangeTypes"]</label>
+                                <MudSelect T="FileWatchChangeTypes" MultiSelection="true" SelectedValues="@GetWatchChangeTypes()" SelectedValuesChanged="@SetWatchChangeTypes" MultiSelectionTextFunc="@GetWatchChangeTypesDisplayText" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var changeType in GetEnumSelectListWithout<FileWatchChangeTypes>(FileWatchChangeTypes.None, FileWatchChangeTypes.All))
+                                    {
+                                        <MudSelectItem Value="@changeType.Value">@changeType.Name</MudSelectItem>
+                                    }
+                                </MudSelect>
+                                <p class="mt-1 block text-xs text-muted">@L["WatchChangeTypesHelpText"]</p>
+                                <ValidationMessage For="@(() => EditingEntity.WatchChangeTypes)" class="oa-field-error"/>
+                            </div>
+                            <div class="flex items-end">
+                                <MudCheckBox T="bool" @bind-Value="@EditingEntity.IncludeSubdirectories" Color="Color.Primary" Label="@L["WatchIncludeSubdirectories"]"/>
+                            </div>
                         </div>
                     </div>
                 }

@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web;
-using DynamicExpresso;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
 using OmniAgent.Agents.Execution;
@@ -41,71 +40,45 @@ public class AutomationStepConditionEvaluator : ITransientDependency
 
     private static bool EvaluateConditionDynamically(string condition, AutomationExecutionContext context)
     {
-        try
+        var stepResults = new ExpandoObject();
+        foreach (var kvp in context.StepResults)
         {
-            var interpreter = new Interpreter()
-                .EnableAssignment(AssignmentOperators.None);
-
-            var stepResults = new ExpandoObject();
-            foreach (var kvp in context.StepResults)
-            {
-                stepResults.As<IDictionary<string, object?>>()
-                    .Add(
-                        $"Step{kvp.Key}",
-                        new
-                        {
-                            kvp.Value.Success,
-                            kvp.Value.Result,
-                            kvp.Value.ErrorMessage,
-                            Duration = kvp.Value.Duration.TotalMilliseconds
-                        }
-                    );
-            }
-
-            interpreter.SetVariable("StepResults", stepResults);
-
-            var userContext = new ExpandoObject();
-            foreach (var kvp in context.UserContext)
-            {
-                userContext.As<IDictionary<string, object?>>().Add(kvp.Key, kvp.Value);
-            }
-
-            interpreter.SetVariable("UserContext", userContext);
-
-            var eventData = new ExpandoObject();
-            foreach (var kvp in context.GlobalContext.GetValueOrDefaultAs("EventData", new Dictionary<string, string?>()))
-            {
-                eventData.As<IDictionary<string, object?>>().Add(kvp.Key, kvp.Value);
-            }
-
-            interpreter.SetVariable("EventData", eventData);
-
-            interpreter.SetVariable("EventName", context.GlobalContext.GetValueOrDefaultAs<string?>("EventName"));
-            interpreter.SetVariable(
-                "Automation",
-                new
-                {
-                    context.Automation.Name,
-                    context.Automation.Description
-                }
-            );
-            interpreter.SetVariable(
-                "Agent",
-                new
-                {
-                    context.Agent.Name,
-                    context.Agent.Description
-                }
-            );
-
-            var result = interpreter.Eval<bool>(condition);
-
-            return result;
+            stepResults.As<IDictionary<string, object?>>()
+                .Add(
+                    $"Step{kvp.Key}",
+                    new
+                    {
+                        kvp.Value.Success,
+                        kvp.Value.Result,
+                        kvp.Value.ErrorMessage,
+                        Duration = kvp.Value.Duration.TotalMilliseconds
+                    }
+                );
         }
-        catch
+
+        var userContext = new ExpandoObject();
+        foreach (var kvp in context.UserContext)
         {
-            return false;
+            userContext.As<IDictionary<string, object?>>().Add(kvp.Key, kvp.Value);
         }
+
+        var eventData = new ExpandoObject();
+        foreach (var kvp in context.GlobalContext.GetValueOrDefaultAs("EventData", new Dictionary<string, string?>()))
+        {
+            eventData.As<IDictionary<string, object?>>().Add(kvp.Key, kvp.Value);
+        }
+
+        return AutomationConditionExpression.Evaluate(
+            condition,
+            new AutomationConditionScope(
+                stepResults,
+                userContext,
+                eventData,
+                context.GlobalContext.GetValueOrDefaultAs<string?>("EventName"),
+                new AutomationConditionSubject(context.Automation.Name, context.Automation.Description),
+                new AutomationConditionSubject(context.Agent.Name, context.Agent.Description)
+            )
+        );
     }
 
     private async Task<bool> EvaluateConditionWithAIAsync(AutomationStepDto step, AutomationExecutionContext context)

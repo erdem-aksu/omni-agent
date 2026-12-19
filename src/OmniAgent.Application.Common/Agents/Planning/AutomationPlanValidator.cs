@@ -14,6 +14,11 @@ public static class AutomationPlanValidator
     {
         foreach (var step in steps)
         {
+            if (!step.IsConditionAIAssisted && !AutomationConditionExpression.IsValid(step.Condition))
+            {
+                throw new UserFriendlyException($"Step {step.Order} '{step.Name}' has an invalid condition");
+            }
+
             if (string.IsNullOrWhiteSpace(step.Action))
             {
                 if (step.ExecutionType == AutomationStepExecutionType.Direct)

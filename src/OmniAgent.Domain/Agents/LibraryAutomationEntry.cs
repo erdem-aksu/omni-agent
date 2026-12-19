@@ -31,6 +31,8 @@ public class LibraryAutomationEntry
 
     public string? WatchFilter { get; set; }
 
+    public FileWatchChangeTypes WatchChangeTypes { get; set; } = FileWatchChangeTypes.All;
+
     public bool IncludeSubdirectories { get; set; }
 
     [NotMapped]
