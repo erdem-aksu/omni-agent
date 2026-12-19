@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OmniAgent.Agents;
+using OmniAgent.Agents.Plugins;
 using Shouldly;
 using Xunit;
 
@@ -78,6 +79,25 @@ public class StarterRecipesTests
                 plugin.PluginName.ShouldNotBeNullOrWhiteSpace();
             }
         }
+    }
+
+    [Fact]
+    public void Job_Application_Assistant_Should_Require_Approval_For_Browser_Interaction()
+    {
+        var options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters = { new JsonStringEnumConverter() }
+        };
+        var recipe = JsonSerializer.Deserialize<AutomationRecipeDto>(
+            File.ReadAllText(Path.Combine(FindRecipesDirectory(), "linkedin-job-assistant.recipe.json")),
+            options
+        )!;
+        var browser = recipe.Agent.Plugins.Single(x => x.PluginName == "Browser");
+
+        AgentPluginToolApproval.IsRequired(browser.Configuration, "BrowserClick", false).ShouldBeTrue();
+        AgentPluginToolApproval.IsRequired(browser.Configuration, "BrowserFill", false).ShouldBeTrue();
+        AgentPluginToolApproval.IsRequired(browser.Configuration, "BrowserNavigate", false).ShouldBeFalse();
     }
 
     [Fact]

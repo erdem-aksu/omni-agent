@@ -28,7 +28,11 @@
           "AllowedRoots": [
             "C:\\Users\\you\\Documents\\JobApplications"
           ],
-          "ProfileDirectory": "C:\\Users\\you\\Documents\\JobApplications\\browser-profile"
+          "ProfileDirectory": "C:\\Users\\you\\Documents\\JobApplications\\browser-profile",
+          "ToolApprovals": {
+            "BrowserClick": true,
+            "BrowserFill": true
+          }
         }
       },
       {
