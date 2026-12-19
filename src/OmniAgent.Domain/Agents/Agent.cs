@@ -27,6 +27,9 @@ public class Agent : FullAuditedAggregateRoot<Guid>
     [DisableAuditing]
     public string? ClientTokenHash { get; set; }
 
+    [DisableAuditing]
+    public int FailedAttempts { get; set; }
+
     public List<string> RequiredTags { get; set; } = [];
 
     public ICollection<AgentLog> Logs { get; set; } = new List<AgentLog>();

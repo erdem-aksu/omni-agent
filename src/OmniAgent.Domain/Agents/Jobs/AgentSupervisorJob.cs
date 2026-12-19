@@ -1,6 +1,7 @@
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Net;
 using System.Threading.Tasks;
 using Docker.DotNet;
@@ -24,7 +25,12 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
     private const int StuckRestartSeconds = 120;
     private const int StuckCreateSeconds = 600;
 
-    private static readonly ConcurrentDictionary<Guid, int> _failedAttempts = new();
+    private static readonly Expression<Func<Agent, bool>> IsReconcilable = x =>
+        (x.Status == AgentStatus.Running || x.Status == AgentStatus.Stopped)
+        && (x.Node.Kind == NodeKind.Docker || (x.ContainerId == null && x.Node.Kind == NodeKind.LocalWorker));
+
+    private static readonly Expression<Func<Agent, bool>> IsFailedOnDockerNode = x =>
+        x.Status == AgentStatus.Error && x.Node.Kind == NodeKind.Docker && !x.Node.IsDisabled;
 
     // Heartbeats could not arrive while this process was down, so none count as missed right after a start.
     private static readonly DateTime _startedAtUtc = DateTime.UtcNow;
@@ -69,90 +75,111 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
     {
         using var disableConcurrency = _dataFilter.Disable<IHasConcurrencyStamp>();
 
-        var agents = await _agentRepository.GetListAsync(
-            x => (x.Status == AgentStatus.Running || x.Status == AgentStatus.Stopped) &&
-                 (x.Node.Kind == NodeKind.Docker || (x.ContainerId == null && x.Node.Kind == NodeKind.LocalWorker))
-        );
-
+        var agents = await _agentRepository.GetListAsync(IsReconcilable);
         var nodes = await _nodeRepository.GetListAsync();
         var nodeById = nodes.ToDictionary(x => x.Id);
 
-        var dirty = false;
-
-        if (DateTime.UtcNow - _startedAtUtc > TimeSpan.FromSeconds(NodeConsts.OfflineThresholdSeconds))
+        if (DateTime.UtcNow - _startedAtUtc > TimeSpan.FromSeconds(NodeConsts.OfflineThresholdSeconds)
+            && await _offlineMonitor.MarkOfflineAsync(nodes, agents))
         {
-            dirty = await _offlineMonitor.MarkOfflineAsync(nodes, agents);
+            await _unitOfWorkManager.Current!.SaveChangesAsync();
         }
 
         var moved = await _agentReassigner.ReassignAsync(nodes);
 
-        foreach (var agent in agents.Where(x => !moved.Contains(x.Id)))
-        {
-            if (!nodeById.TryGetValue(agent.NodeId, out var node))
-            {
-                continue;
-            }
-
-            if (node.IsDisabled && agent.Status == AgentStatus.Running)
-            {
-                continue;
-            }
-
-            if (node.Kind == NodeKind.LocalWorker)
-            {
-                if (_localAgentLauncher.Manages(node))
-                {
-                    dirty |= ReconcileLocalAgent(agent);
-                }
-            }
-            else
-            {
-                dirty |= await ReconcileDockerAgentAsync(agent, node);
-            }
-        }
-
-        var failedAgents = await _agentRepository.GetListAsync(
-            x => x.Status == AgentStatus.Error && x.Node.Kind == NodeKind.Docker && !x.Node.IsDisabled
+        await ForEachFreshAsync(
+            agents.Select(x => x.Id).Where(x => !moved.Contains(x)),
+            IsReconcilable,
+            agent => ReconcileAsync(agent, nodeById)
         );
 
-        foreach (var agent in failedAgents.Where(x => !moved.Contains(x.Id)))
-        {
-            if (nodeById.TryGetValue(agent.NodeId, out var node))
+        var failedAgents = await _agentRepository.GetListAsync(IsFailedOnDockerNode);
+
+        await ForEachFreshAsync(
+            failedAgents.Select(x => x.Id).Where(x => !moved.Contains(x)),
+            IsFailedOnDockerNode,
+            async agent =>
             {
-                await RecreateStaleContainerAsync(agent, node);
+                if (nodeById.TryGetValue(agent.NodeId, out var node))
+                {
+                    await RecreateStaleContainerAsync(agent, node);
+                }
             }
-        }
+        );
 
         var restartingBefore = DateTime.UtcNow.AddSeconds(-StuckRestartSeconds);
         var creatingBefore = DateTime.UtcNow.AddSeconds(-StuckCreateSeconds);
-        var stuckAgents = await _agentRepository.GetListAsync(
-            x => (x.Status == AgentStatus.Restarting
-                  && (x.LastModificationTime ?? x.CreationTime) < restartingBefore)
-                 || (x.Status == AgentStatus.Creating
-                     && x.Node.Kind == NodeKind.Docker
-                     && (x.LastModificationTime ?? x.CreationTime) < creatingBefore)
+        Expression<Func<Agent, bool>> isStuck = x =>
+            (x.Status == AgentStatus.Restarting
+             && (x.LastModificationTime ?? x.CreationTime) < restartingBefore)
+            || (x.Status == AgentStatus.Creating
+                && x.Node.Kind == NodeKind.Docker
+                && (x.LastModificationTime ?? x.CreationTime) < creatingBefore);
+        var stuckAgents = await _agentRepository.GetListAsync(isStuck);
+
+        await ForEachFreshAsync(
+            stuckAgents.Select(x => x.Id).Where(x => !moved.Contains(x)),
+            isStuck,
+            async agent =>
+            {
+                if (agent.Status == AgentStatus.Creating)
+                {
+                    await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(agent.Id));
+                }
+                else
+                {
+                    await _hangfireJobManager.EnqueueAsync<IAgentUpdateJob>(
+                        new AgentUpdateJobArgs(agent.Id) { NewStatus = AgentStatus.Running }
+                    );
+                }
+
+                agent.LastModificationTime = DateTime.UtcNow;
+            }
         );
+    }
 
-        foreach (var agent in stuckAgents.Where(x => !moved.Contains(x.Id)))
+    // Each agent is re-read in its own unit of work right before its side effects, so a stop, delete or
+    // move made since the lists were loaded is never overwritten by a stale snapshot.
+    private async Task ForEachFreshAsync(
+        IEnumerable<Guid> agentIds,
+        Expression<Func<Agent, bool>> predicate,
+        Func<Agent, Task> action)
+    {
+        foreach (var agentId in agentIds)
         {
-            if (agent.Status == AgentStatus.Creating)
+            using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
+
+            var agent = await _agentRepository.AsyncExecuter.FirstOrDefaultAsync(
+                (await _agentRepository.GetQueryableAsync()).Where(predicate).Where(x => x.Id == agentId)
+            );
+
+            if (agent == null)
             {
-                await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(agent.Id));
-            }
-            else
-            {
-                await _hangfireJobManager.EnqueueAsync<IAgentUpdateJob>(
-                    new AgentUpdateJobArgs(agent.Id) { NewStatus = AgentStatus.Running }
-                );
+                continue;
             }
 
-            agent.LastModificationTime = DateTime.UtcNow;
-            dirty = true;
+            await action(agent);
+            await unitOfWork.CompleteAsync();
+        }
+    }
+
+    private async Task ReconcileAsync(Agent agent, Dictionary<Guid, Node> nodeById)
+    {
+        if (!nodeById.TryGetValue(agent.NodeId, out var node) || (node.IsDisabled && agent.Status == AgentStatus.Running))
+        {
+            return;
         }
 
-        if (dirty)
+        if (node.Kind == NodeKind.LocalWorker)
         {
-            await _unitOfWorkManager.Current!.SaveChangesAsync();
+            if (_localAgentLauncher.Manages(node))
+            {
+                ReconcileLocalAgent(agent);
+            }
+        }
+        else
+        {
+            await ReconcileDockerAgentAsync(agent, node);
         }
     }
 
@@ -180,37 +207,30 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
         }
     }
 
-    private bool ReconcileLocalAgent(Agent agent)
+    private void ReconcileLocalAgent(Agent agent)
     {
-        if (agent.Status == AgentStatus.Running)
+        if (agent.Status == AgentStatus.Running && !_localAgentLauncher.HasTrackedWorker(agent.Id))
         {
-            if (_localAgentLauncher.HasTrackedWorker(agent.Id))
-            {
-                _failedAttempts.TryRemove(agent.Id, out _);
-                return false;
-            }
-
-            if (RegisterFailedAttempt(agent.Id))
+            if (RegisterFailedAttempt(agent))
             {
                 agent.Status = AgentStatus.Error;
-                return true;
+                return;
             }
 
-            return _localAgentLauncher.TryStart(agent);
+            _localAgentLauncher.TryStart(agent);
+            return;
         }
 
-        if (_localAgentLauncher.HasTrackedWorker(agent.Id))
+        if (agent.Status != AgentStatus.Running && _localAgentLauncher.HasTrackedWorker(agent.Id))
         {
             _localAgentLauncher.TryStop(agent.Id);
         }
 
-        _failedAttempts.TryRemove(agent.Id, out _);
-        return false;
+        agent.FailedAttempts = 0;
     }
 
-    private async Task<bool> ReconcileDockerAgentAsync(Agent agent, Node node)
+    private async Task ReconcileDockerAgentAsync(Agent agent, Node node)
     {
-        var dirty = false;
         var containerName = $"omni-agent-{agent.Id}";
 
         try
@@ -238,68 +258,66 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
                 if (container == null && agent.ContainerId != null)
                 {
                     agent.ContainerId = null;
-                    dirty = true;
                 }
 
-                _failedAttempts.TryRemove(agent.Id, out _);
-                return dirty;
+                agent.FailedAttempts = 0;
+                return;
             }
 
             if (container == null)
             {
-                if (RegisterFailedAttempt(agent.Id))
+                if (RegisterFailedAttempt(agent))
                 {
                     agent.Status = AgentStatus.Error;
-                    return true;
+                    return;
                 }
 
                 agent.ContainerId = null;
                 await EnqueueCreateAsync(agent);
-                return false;
+                return;
             }
 
             if (!NodeContainerConfig.IsCurrent(node, container.Config?.Labels))
             {
-                if (RegisterFailedAttempt(agent.Id))
+                if (RegisterFailedAttempt(agent))
                 {
                     agent.Status = AgentStatus.Error;
                     await dockerClient.StopAgentContainerAsync(agent.Id);
-                    return true;
+                    return;
                 }
 
                 agent.ContainerId = container.ID;
                 await EnqueueCreateAsync(agent);
-                return false;
+                return;
             }
 
             if (container.State?.Running != true)
             {
-                if (RegisterFailedAttempt(agent.Id))
+                if (RegisterFailedAttempt(agent))
                 {
                     agent.Status = AgentStatus.Error;
                     await dockerClient.StopAgentContainerAsync(agent.Id);
-                    return true;
+                    return;
                 }
 
                 await dockerClient.Containers.StartContainerAsync(containerName, new ContainerStartParameters());
-                return false;
+                return;
             }
 
             if (IsHeartbeatStale(node))
             {
-                if (RegisterFailedAttempt(agent.Id))
+                if (RegisterFailedAttempt(agent))
                 {
                     agent.Status = AgentStatus.Error;
                     await dockerClient.StopAgentContainerAsync(agent.Id);
-                    return true;
+                    return;
                 }
 
                 await dockerClient.Containers.RestartContainerAsync(containerName, new ContainerRestartParameters());
-                return false;
+                return;
             }
 
-            _failedAttempts.TryRemove(agent.Id, out _);
-            return dirty;
+            agent.FailedAttempts = 0;
         }
         catch (Exception ex)
         {
@@ -308,37 +326,32 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
             // An unreachable daemon is the node's failure, not the agent's; the node is reported offline instead.
             if (ex is not DockerApiException && node.LastHeartbeatAtUtc.HasValue)
             {
-                return dirty;
+                return;
             }
 
-            if (RegisterFailedAttempt(agent.Id))
+            if (RegisterFailedAttempt(agent))
             {
                 agent.Status = AgentStatus.Error;
-                return true;
             }
-
-            return dirty;
         }
     }
 
     private async Task EnqueueCreateAsync(Agent agent)
     {
         agent.Status = AgentStatus.Creating;
-        await _unitOfWorkManager.Current!.SaveChangesAsync();
         await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(agent.Id));
     }
 
-    private static bool RegisterFailedAttempt(Guid agentId)
+    private static bool RegisterFailedAttempt(Agent agent)
     {
-        var attempts = _failedAttempts.AddOrUpdate(agentId, 1, (_, count) => count + 1);
-
-        if (attempts > MaxRestartAttempts)
+        if (++agent.FailedAttempts <= MaxRestartAttempts)
         {
-            _failedAttempts.TryRemove(agentId, out _);
-            return true;
+            return false;
         }
 
-        return false;
+        agent.FailedAttempts = 0;
+
+        return true;
     }
 
     private static bool IsHeartbeatStale(Node node) =>
