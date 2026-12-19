@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Newtonsoft.Json;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Data;
@@ -77,6 +78,17 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
             ["AllowPrivateMessages"] = true
         };
 
+        var mcpServer = new AgentMcpServerDto
+        {
+            Name = "mcp",
+            Endpoint = "https://mcp.example.test",
+            Headers = [new NameValueDto("X-Api-Key", "mcp-secret")]
+        };
+        mcpServer.ExtraProperties["OAuthAccessToken"] = "oauth-access-secret";
+        mcpServer.ExtraProperties["OAuthRefreshToken"] = "oauth-refresh-secret";
+        mcpServer.ExtraProperties["OAuthClientId"] = "oauth-client-secret";
+        mcpServer.ExtraProperties["OAuthExpiresAt"] = DateTime.UtcNow;
+
         return new AgentDto
         {
             Name = "recipe-agent",
@@ -90,15 +102,7 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
                 ImageApiKey = "image-secret-key",
                 EmbeddingApiKey = "embedding-secret-key"
             },
-            McpServers =
-            [
-                new AgentMcpServerDto
-                {
-                    Name = "mcp",
-                    Endpoint = "https://mcp.example.test",
-                    Headers = [new NameValueDto("X-Api-Key", "mcp-secret")]
-                }
-            ],
+            McpServers = [mcpServer],
             Plugins =
             [
                 new AgentPluginDto { PluginName = "Telegram", IsEnabled = true, Configuration = pluginConfiguration }
@@ -127,8 +131,32 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
         recipe.Agent.ModelConfig.Model.ShouldBe("gpt-test");
         recipe.Agent.Automations[0].ApiKey.ShouldBeNull();
         recipe.Agent.McpServers[0].Headers![0].Value.ShouldBe(string.Empty);
+        recipe.Agent.McpServers[0].ExtraProperties.ShouldBeEmpty();
         recipe.Agent.Plugins[0].Configuration.ContainsKey("BotToken").ShouldBeFalse();
         recipe.Agent.Plugins[0].Configuration.ContainsKey("AllowPrivateMessages").ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Exported_Recipe_Should_Not_Serialize_Secrets_And_Should_Import_Again()
+    {
+        var fake = new FakeAgentAppService { AgentToReturn = CreateAgentWithSecrets() };
+        var service = CreateService(fake);
+
+        var recipe = await service.ExportAsync(Guid.NewGuid());
+        var json = JsonConvert.SerializeObject(recipe);
+
+        json.ShouldNotContain("mcp-secret");
+        json.ShouldNotContain("oauth-access-secret");
+        json.ShouldNotContain("oauth-refresh-secret");
+        json.ShouldNotContain("oauth-client-secret");
+
+        await service.ImportAsync(JsonConvert.DeserializeObject<AutomationRecipeDto>(json)!);
+
+        var imported = fake.CapturedUpsert!.McpServers.ShouldHaveSingleItem();
+        imported.Name.ShouldBe("mcp");
+        imported.Endpoint.ShouldBe("https://mcp.example.test");
+        imported.Headers!.ShouldHaveSingleItem().Name.ShouldBe("X-Api-Key");
+        imported.Headers![0].Value.ShouldBe(string.Empty);
     }
 
     [Fact]

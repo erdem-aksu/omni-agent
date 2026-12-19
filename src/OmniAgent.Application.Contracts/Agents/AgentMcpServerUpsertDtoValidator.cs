@@ -26,7 +26,7 @@ public class AgentMcpServerUpsertDtoValidator : FluentValidatorBase<AgentMcpServ
                     r =>
                     {
                         r.RuleFor(p => p.Name).NotEmpty().MaximumLength(200).WithName(L["HeaderName"]);
-                        r.RuleFor(p => p.Value).NotEmpty().MaximumLength(2000).WithName(L["HeaderValue"]);
+                        r.RuleFor(p => p.Value).MaximumLength(2000).WithName(L["HeaderValue"]);
                     }
                 )
             );

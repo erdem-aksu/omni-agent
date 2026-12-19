@@ -227,11 +227,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 .Include(x => x.Node)
         );
 
-        var dto = ObjectMapper.Map<Agent, AgentDto>(entity);
-
-        await _agentModelProviderValidator.EnrichSnapshotAsync(dto.ModelConfig);
-
-        return dto;
+        return await MapToMaskedDtoAsync(entity);
     }
 
     [Authorize]
@@ -551,11 +547,21 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 break;
         }
 
-        var resultDto = ObjectMapper.Map<Agent, AgentDto>(entity);
+        return await MapToMaskedDtoAsync(entity);
+    }
 
-        await _agentModelProviderValidator.EnrichSnapshotAsync(resultDto.ModelConfig);
+    private async Task<AgentDto> MapToMaskedDtoAsync(Agent entity)
+    {
+        var dto = ObjectMapper.Map<Agent, AgentDto>(entity);
 
-        return resultDto;
+        foreach (var mcpServer in dto.McpServers)
+        {
+            McpServerSecrets.Mask(mcpServer);
+        }
+
+        await _agentModelProviderValidator.EnrichSnapshotAsync(dto.ModelConfig);
+
+        return dto;
     }
 
     private static void ApplySkillProposalSetting(Agent entity, bool? allow, Guid userId)
@@ -740,7 +746,12 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             input.McpServers,
             x => x.Id ?? Guid.Empty,
             x => x.Id,
-            (source, destination) => ObjectMapper.Map(source, destination),
+            (source, destination) =>
+            {
+                var headers = McpServerSecrets.MergeHeaders(source, destination);
+                ObjectMapper.Map(source, destination);
+                destination.Headers = headers;
+            },
             source => ObjectMapper.Map<AgentMcpServerUpsertDto, AgentMcpServer>(source)
         );
         CollectionMerger.MergeByKey(

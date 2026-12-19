@@ -182,7 +182,7 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
 
         foreach (var mcpServer in agent.McpServers)
         {
-            mcpServer.Headers = StripHeaderValues(mcpServer.Headers);
+            McpServerSecrets.Strip(mcpServer);
         }
 
         foreach (var plugin in agent.Plugins)
@@ -396,11 +396,6 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
         modelConfig.AudioApiSecret = null;
         modelConfig.EmbeddingApiKey = null;
         modelConfig.EmbeddingApiSecret = null;
-    }
-
-    private static List<NameValueDto>? StripHeaderValues(List<NameValueDto>? headers)
-    {
-        return headers?.Select(h => new NameValueDto(h.Name, string.Empty)).ToList();
     }
 
     private static AgentModelConfigUpsertDto ToModelConfigUpsertDto(AgentModelConfigDto modelConfig)

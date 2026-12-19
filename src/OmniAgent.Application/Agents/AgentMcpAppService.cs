@@ -278,7 +278,7 @@ public class AgentMcpAppService : OmniAgentAppService, IAgentMcpAppService
 
     private async Task<McpServerTestResultDto> TestHttpAsync(AgentMcpServerUpsertDto server, AgentMcpServer? saved)
     {
-        var headers = server.Headers?.Where(x => !string.IsNullOrWhiteSpace(x.Name)).ToList() ?? [];
+        var headers = McpServerSecrets.MergeHeaders(server, saved)?.Where(x => !string.IsNullOrWhiteSpace(x.Name)).ToList() ?? [];
         var secrets = headers.Select(x => x.Value).Where(x => !string.IsNullOrEmpty(x)).ToList();
         secrets.AddRange(secrets.Where(x => x.Contains(' ')).Select(x => x[(x.LastIndexOf(' ') + 1)..]).ToList());
 

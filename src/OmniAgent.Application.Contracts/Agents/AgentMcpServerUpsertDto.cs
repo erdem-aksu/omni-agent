@@ -16,6 +16,7 @@ public class AgentMcpServerUpsertDto : EntityDto<Guid?>
 
     public AgentMcpTransportType TransportType { get; set; }
 
+    // Null keeps the saved headers, an empty list clears them, and an empty value keeps the saved value of that header.
     [DisableAuditing]
     public List<NameValueDto>? Headers { get; set; }
 

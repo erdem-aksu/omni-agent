@@ -78,7 +78,7 @@
                                     </div>
                                     <div class="w-full flex-1">
                                         <label class="mb-1.5 block text-sm font-medium">@L["HeaderValue"]</label>
-                                        <MudTextField T="string" @bind-Value="header.Value" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                        <MudTextField T="string" @bind-Value="header.Value" Placeholder="********" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                                     </div>
                                     <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => RemoveHeader(header))"/>
                                 </div>
