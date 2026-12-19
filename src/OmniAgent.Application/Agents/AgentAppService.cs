@@ -10,6 +10,7 @@ using OmniAgent.Agents.Approvals;
 using OmniAgent.Agents.Jobs;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Agents.Providers;
+using OmniAgent.Agents.ToolPolicies;
 using OmniAgent.BackgroundJobs;
 using OmniAgent.Data;
 using OmniAgent.Extensions;
@@ -275,6 +276,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         var oldCpuQuota = entity.ResourceLimits.CpuQuota;
         var oldCpuShares = entity.ResourceLimits.CpuShares;
         var oldBlkioWeight = entity.ResourceLimits.BlkioWeight;
+        var oldToolPolicies = entity.ToolPolicies.ToList();
 
         var canUseHostAccess = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.AgentHostAccess);
 
@@ -333,6 +335,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         entity.ModelConfig.EmbeddingApiSecret = !input.ModelConfig.EmbeddingApiSecret.IsNullOrEmpty() ? _stringEncryptionService.Encrypt(input.ModelConfig.EmbeddingApiSecret) : entity.ModelConfig.EmbeddingApiSecret;
 
         var canApprove = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Approve);
+
+        PrepareToolPolicies(entity, oldToolPolicies, canApprove);
 
         foreach (var pluginInput in input.Plugins)
         {
@@ -680,6 +684,35 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                         ? AgentPluginToolApproval.IsRequired(existing.Configuration, tool.Name, tool.RequiresApprovalByDefault)
                         : tool.RequiresApprovalByDefault)
         );
+    }
+
+    // Allow rules, their order and the removal of stricter rules can all bypass approval, so they need the same permission as turning approval off.
+    private void PrepareToolPolicies(Agent entity, List<AgentToolPolicyRule> oldRules, bool canApprove)
+    {
+        foreach (var rule in entity.ToolPolicies.Where(x => x.Id == Guid.Empty))
+        {
+            rule.Id = GuidGenerator.Create();
+        }
+
+        if (canApprove)
+        {
+            return;
+        }
+
+        var allowed = oldRules
+            .Where(x => x.Effect == ToolPolicyEffect.Allow)
+            .Select(JsonConvert.SerializeObject)
+            .ToHashSet();
+        var oldIds = oldRules.Select(x => x.Id).ToList();
+        var keptIds = entity.ToolPolicies.Select(x => x.Id).Where(oldIds.Contains).ToList();
+        var restrictions = entity.ToolPolicies.Select(JsonConvert.SerializeObject).ToHashSet();
+
+        if (entity.ToolPolicies.Any(x => x.Effect == ToolPolicyEffect.Allow && !allowed.Contains(JsonConvert.SerializeObject(x)))
+            || !keptIds.SequenceEqual(oldIds.Where(keptIds.Contains))
+            || oldRules.Any(x => x.Effect != ToolPolicyEffect.Allow && !restrictions.Contains(JsonConvert.SerializeObject(x))))
+        {
+            throw new UserFriendlyException(L["AgentToolPolicyAllowRequiresPermission"]);
+        }
     }
 
     private static List<string> GetRequiredPlugins(AgentUpsertDto input) =>

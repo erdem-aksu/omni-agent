@@ -300,6 +300,7 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
 
     [KernelFunction("BanUser")]
     [Description("Bans a user from the chat")]
+    [RequiresApprovalByDefault]
     public async Task<string> BanUserAsync(
         long chatId,
         long userId,
@@ -319,6 +320,7 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
 
     [KernelFunction("KickUser")]
     [Description("Kicks a user from the chat")]
+    [RequiresApprovalByDefault]
     public async Task<string> KickUserAsync(
         long chatId,
         long userId,
@@ -340,6 +342,7 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
 
     [KernelFunction("MuteUser")]
     [Description("Mutes a user for a specified duration")]
+    [RequiresApprovalByDefault]
     public async Task<string> MuteUserAsync(
         long chatId,
         long userId,
@@ -386,6 +389,7 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
 
     [KernelFunction("DeleteMessage")]
     [Description("Deletes a message")]
+    [RequiresApprovalByDefault]
     public async Task<string> DeleteMessageAsync(
         long chatId,
         long messageId,

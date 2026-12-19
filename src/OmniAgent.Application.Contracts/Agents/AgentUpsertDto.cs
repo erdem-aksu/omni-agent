@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using OmniAgent.Agents.ToolPolicies;
 using Volo.Abp.Application.Dtos;
 using Volo.Abp.Domain.Entities;
 
@@ -31,6 +32,8 @@ public class AgentUpsertDto : EntityDto<Guid?>, IHasConcurrencyStamp
     public List<AgentMcpServerUpsertDto> McpServers { get; set; } = [];
 
     public List<AgentPluginUpsertDto> Plugins { get; set; } = [];
+
+    public List<AgentToolPolicyRule> ToolPolicies { get; set; } = [];
 
     public List<AutomationUpsertDto> Automations { get; set; } = [];
 

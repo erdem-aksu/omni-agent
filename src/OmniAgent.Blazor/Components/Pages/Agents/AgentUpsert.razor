@@ -345,6 +345,10 @@
                 <AgentPluginsTab Agent="@(EditingEntity!)"/>
             </MudTabPanel>
 
+            <MudTabPanel Text="@L["ToolPolicies"]" Icon="@Icons.Material.Filled.Policy" PanelClass="pt-5">
+                <AgentToolPoliciesTab Agent="@EditingEntity"/>
+            </MudTabPanel>
+
             @if (EditingEntity?.Id.HasValue == true)
             {
                 <MudTabPanel Text="@L["Knowledges"]" Icon="@Icons.Material.Filled.MenuBook" PanelClass="pt-5">

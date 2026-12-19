@@ -48,6 +48,7 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
 
     [KernelFunction("BanUser")]
     [Description("Bans a user from the server")]
+    [RequiresApprovalByDefault]
     public async Task<string> BanUserAsync(ulong guildId, ulong userId, string reason)
     {
         if (_discordClient == null)
@@ -74,6 +75,7 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
 
     [KernelFunction("KickUser")]
     [Description("Kicks a user from the server")]
+    [RequiresApprovalByDefault]
     public async Task<string> KickUserAsync(ulong guildId, ulong userId, string reason)
     {
         if (_discordClient == null)
@@ -100,6 +102,7 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
 
     [KernelFunction("MuteUser")]
     [Description("Mutes a user for a specified duration")]
+    [RequiresApprovalByDefault]
     public async Task<string> MuteUserAsync(
         ulong guildId,
         ulong userId,
@@ -134,6 +137,7 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
 
     [KernelFunction("DeleteMessage")]
     [Description("Deletes a message")]
+    [RequiresApprovalByDefault]
     public async Task<string> DeleteMessageAsync(ulong guildId, ulong channelId, ulong messageId, string reason)
     {
         if (_discordClient == null)
@@ -265,6 +269,7 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
 
     [KernelFunction("AddRole")]
     [Description("Adds a role to a user")]
+    [RequiresApprovalByDefault]
     public async Task AddRoleAsync(ulong userId, ulong roleId)
     {
         if (_discordClient == null)
@@ -293,6 +298,7 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
 
     [KernelFunction("RemoveRole")]
     [Description("Removes a role from a user")]
+    [RequiresApprovalByDefault]
     public async Task RemoveRoleAsync(ulong userId, ulong roleId)
     {
         if (_discordClient == null)

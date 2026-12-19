@@ -444,7 +444,8 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
             IsEnabled = plugin.IsEnabled,
             Configuration = CleanEncryptedConfiguration(plugin.PluginName, plugin.Configuration)
         }).ToList(),
-        Automations = agent.Automations.Select(MapAutomationToUpsert).ToList()
+        Automations = agent.Automations.Select(MapAutomationToUpsert).ToList(),
+        ToolPolicies = agent.ToolPolicies
     };
 
     private AgentPluginConfigurationDictionary CleanEncryptedConfiguration(string pluginName, AgentPluginConfigurationDictionary? configuration)

@@ -5,25 +5,36 @@ using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Agents.ToolPolicies;
 
 namespace OmniAgent.SemanticKernel;
 
 /// <summary>
 /// Holds back the tool calls listed in the kernel data until an approver decides.
+/// The first matching tool policy rule in the kernel data overrides that list.
 /// </summary>
 public class ToolApprovalFilter : IFunctionInvocationFilter
 {
     public const string RequiredFunctionsKey = "ApprovalRequiredFunctions";
+
+    public const string PolicyRulesKey = "ToolPolicyRules";
 
     private const int TimeoutSeconds = 300;
     private const int MaxArgumentsLength = 3000;
     private const int MaxCommandLineLength = 2000;
 
     private readonly IAgentApprovalGate _approvalGate;
+    private readonly IToolPolicyAuditor? _auditor;
+    private readonly TimeProvider _timeProvider;
 
-    public ToolApprovalFilter(IAgentApprovalGate approvalGate)
+    public ToolApprovalFilter(
+        IAgentApprovalGate approvalGate,
+        IToolPolicyAuditor? auditor = null,
+        TimeProvider? timeProvider = null)
     {
         _approvalGate = approvalGate;
+        _auditor = auditor;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public static string GetKey(KernelFunction function) => $"{function.PluginName}.{function.Name}";
@@ -59,7 +70,35 @@ public class ToolApprovalFilter : IFunctionInvocationFilter
         FunctionInvocationContext context,
         Func<FunctionInvocationContext, Task> next)
     {
-        if (IsApprovalRequired(context.Kernel, context.Function))
+        var key = GetKey(context.Function);
+        var required = IsApprovalRequired(context.Kernel, context.Function);
+        var match = FindPolicy(context);
+
+        switch (match?.Rule.Effect)
+        {
+            case ToolPolicyEffect.Deny:
+                await AuditAsync(context.Kernel, $"Tool {key} denied by tool policy rule {match.Label}");
+
+                throw new ArgumentException(
+                    $"Tool '{key}' is blocked by tool policy rule {match.Label}. Do not retry this call; use a different approach or tell the user it is not permitted."
+                );
+            case ToolPolicyEffect.Allow:
+                if (required)
+                {
+                    await AuditAsync(
+                        context.Kernel,
+                        $"Tool {key} allowed without approval by tool policy rule {match.Label}"
+                    );
+                }
+
+                required = false;
+                break;
+            case ToolPolicyEffect.RequireApproval:
+                required = true;
+                break;
+        }
+
+        if (required)
         {
             var action = $"Call tool '{GetKey(context.Function)}' with {Describe(context.Function, context.Arguments)}";
             var plugin = FindPlugin(context.Kernel, context.Function);
@@ -75,6 +114,25 @@ public class ToolApprovalFilter : IFunctionInvocationFilter
         }
 
         await next(context);
+    }
+
+    private ToolPolicyMatch? FindPolicy(FunctionInvocationContext context) =>
+        context.Kernel.Data.TryGetValue(PolicyRulesKey, out var value) && value is IReadOnlyList<AgentToolPolicyRule> rules
+            ? ToolPolicyEvaluator.Evaluate(
+                rules,
+                context.Function.PluginName ?? string.Empty,
+                context.Function.Name,
+                context.Arguments,
+                _timeProvider.GetUtcNow()
+            )
+            : null;
+
+    private async Task AuditAsync(Kernel kernel, string message)
+    {
+        if (_auditor != null && kernel.Data.TryGetValue("AgentId", out var value) && value is Guid agentId)
+        {
+            await _auditor.RecordAsync(agentId, $"{AgentLogAuditPrefix.Value} {message}");
+        }
     }
 
     private static BaseAgentPlugin? FindPlugin(Kernel kernel, KernelFunction function) =>

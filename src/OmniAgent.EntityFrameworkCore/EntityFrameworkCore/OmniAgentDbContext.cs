@@ -155,6 +155,7 @@ public class OmniAgentDbContext :
                 b.ConfigureByConvention();
 
                 b.Property(e => e.ResourceLimits).HasJsonConversion();
+                b.Property(e => e.ToolPolicies).HasJsonConversion();
 
                 b.HasIndex(e => e.ClientTokenHash);
 

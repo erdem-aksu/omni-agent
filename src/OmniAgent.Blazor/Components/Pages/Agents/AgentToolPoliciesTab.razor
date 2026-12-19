@@ -1,0 +1,84 @@
+@using OmniAgent.Agents.ToolPolicies
+@using OmniAgent.Extensions
+@inherits OmniAgentComponentBase
+
+<div class="mb-5 flex items-start justify-between flex-wrap gap-3">
+    <div>
+        <h3 class="text-lg font-semibold tracking-tight">@L["ToolPolicies"]</h3>
+        <p class="mt-0.5 text-sm text-muted">@L["ToolPoliciesDescription"]</p>
+    </div>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddRuleClick">@L["AddToolPolicy"]</MudButton>
+</div>
+
+@if (Agent.ToolPolicies.Count > 0)
+{
+    var rules = GetFilteredRules();
+    var pageIndex = Math.Min(_page, Math.Max(0, (rules.Count - 1) / _pageSize));
+    var canReorder = !IsFiltered;
+
+    <div class="oa-toolbar">
+        <ListSearch Value="@_searchText" ValueChanged="@OnSearchChanged" Placeholder="@L["SearchToolPolicies"]"/>
+        <ListFilterToggle Value="@_filter" ValueChanged="@OnFilterChanged"/>
+    </div>
+
+    if (rules.Count == 0)
+    {
+        <EmptyState Filtered="true" OnClearFilters="@ClearFilters"/>
+    }
+    else
+    {
+        <div class="oa-item-grid">
+            @foreach (var rule in rules.Skip(pageIndex * _pageSize).Take(_pageSize))
+            {
+                var position = Agent.ToolPolicies.IndexOf(rule) + 1;
+                <ItemCard @key="rule" Icon="policy" Title="@GetTitle(rule)" Highlighted="@rule.IsEnabled" OnClick="@(() => OpenUpsertModal(rule))">
+                    <Badges>
+                        <span class="oa-badge oa-badge-light">#@position</span>
+                        <span class="@($"oa-badge {GetEffectBadgeClass(rule.Effect)}")">@rule.Effect.GetLocalizedName(L)</span>
+                        <span class="@($"oa-badge {(rule.IsEnabled ? "oa-badge-success" : "oa-badge-light")}")">@(rule.IsEnabled ? L["Active"] : L["Inactive"])</span>
+                    </Badges>
+                    <Actions>
+                        @if (canReorder)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="@(position == 1)" OnClick="@(() => MoveUp(rule))" aria-label="@L["MoveUp"]"/>
+                            <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="@(position == Agent.ToolPolicies.Count)" OnClick="@(() => MoveDown(rule))" aria-label="@L["MoveDown"]"/>
+                        }
+                        <MudSwitch T="bool" Value="@rule.IsEnabled" ValueChanged="@(value => ToggleEnabled(rule, value))" Color="Color.Primary" Size="Size.Small" Class="m-0"/>
+                        <ItemActionsMenu OnEdit="@(() => OpenUpsertModal(rule))" OnDelete="@(() => DeleteRule(rule))"/>
+                    </Actions>
+                    <ChildContent>
+                        <dl class="oa-meta">
+                            <div class="min-w-0 basis-full">
+                                <dt>@L["ToolPolicyTool"]</dt>
+                                <dd class="truncate" title="@GetToolName(rule)">@GetToolName(rule)</dd>
+                            </div>
+                            @if (rule.Condition != null)
+                            {
+                                <div class="min-w-0 basis-full">
+                                    <dt>@L["ToolPolicyCondition"]</dt>
+                                    <dd class="truncate" title="@DescribeCondition(rule.Condition)">@DescribeCondition(rule.Condition)</dd>
+                                </div>
+                            }
+                            @if (rule.TimeWindow != null)
+                            {
+                                <div class="min-w-0 basis-full">
+                                    <dt>@L["ToolPolicyTimeWindow"]</dt>
+                                    <dd class="truncate" title="@DescribeWindow(rule.TimeWindow)">@DescribeWindow(rule.TimeWindow)</dd>
+                                </div>
+                            }
+                        </dl>
+                    </ChildContent>
+                </ItemCard>
+            }
+        </div>
+        <ListPager Page="@pageIndex" PageChanged="@(value => _page = value)" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@rules.Count"/>
+    }
+}
+else
+{
+    <EmptyState Icon="policy" Title="@L["ToolPoliciesEmptyTitle"]" Description="@L["NoToolPoliciesYet"]">
+        <Actions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddRuleClick">@L["AddToolPolicy"]</MudButton>
+        </Actions>
+    </EmptyState>
+}

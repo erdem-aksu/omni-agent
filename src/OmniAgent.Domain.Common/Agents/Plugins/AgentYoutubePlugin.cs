@@ -155,6 +155,7 @@ public class AgentYoutubePlugin : BaseAgentPlugin, IAgentYoutubePlugin
     [KernelFunction("UploadVideo")]
     [HasSideEffects]
     [Description("Uploads a video to YouTube")]
+    [RequiresApprovalByDefault]
     public async Task<string> UploadVideoAsync(
         byte[] videoData,
         string title,

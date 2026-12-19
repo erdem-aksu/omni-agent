@@ -143,6 +143,7 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
     [KernelFunction("BrowserClick")]
     [HasSideEffects]
     [Description("Clicks the element matching a CSS selector on the current page")]
+    [RequiresApprovalByDefault]
     public async Task<string> ClickAsync(string selector)
     {
         await _gate.WaitAsync();
@@ -167,6 +168,7 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
     [KernelFunction("BrowserFill")]
     [HasSideEffects]
     [Description("Fills an input matching a CSS selector with text")]
+    [RequiresApprovalByDefault]
     public async Task<string> FillAsync(string selector, string text)
     {
         await _gate.WaitAsync();

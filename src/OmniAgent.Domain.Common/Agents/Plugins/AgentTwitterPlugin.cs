@@ -94,6 +94,7 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
     [KernelFunction("PostTweet")]
     [HasSideEffects]
     [Description("Posts a tweet to Twitter")]
+    [RequiresApprovalByDefault]
     public async Task<string> PostTweetAsync(
         string text,
         [Description("Optional media ID to attach to the tweet.")]
@@ -167,6 +168,7 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
     [KernelFunction("ReplyToTweet")]
     [HasSideEffects]
     [Description("Replies to a tweet")]
+    [RequiresApprovalByDefault]
     public async Task<string> ReplyToTweetAsync(
         string text,
         [Description("The ID of the tweet to reply to.")]
@@ -200,6 +202,7 @@ public class AgentTwitterPlugin : BaseAgentPlugin, IAgentTwitterPlugin
     [KernelFunction("QuoteTweet")]
     [HasSideEffects]
     [Description("Quotes a tweet")]
+    [RequiresApprovalByDefault]
     public async Task<string> QuoteTweetAsync(
         string text,
         [Description("The ID of the tweet to quote.")]

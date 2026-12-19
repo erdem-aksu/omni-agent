@@ -12,6 +12,7 @@ using Microsoft.SemanticKernel;
 using ModelContextProtocol.Client;
 using OmniAgent.Agents.Budget;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Agents.ToolPolicies;
 using OmniAgent.Localization;
 using OmniAgent.SemanticKernel;
 using Volo.Abp;
@@ -112,10 +113,18 @@ public class AgentKernelBuilder : ITransientDependency
             kernel.Data["AgentId"] = agent.Id;
             kernel.AutoFunctionInvocationFilters.Add(new ChatToolActivityFilter());
             kernel.FunctionInvocationFilters.Add(
-                new ToolApprovalFilter(LazyServiceProvider.LazyGetService<IAgentApprovalGate>() ?? FileAgentApprovalGate.Instance)
+                new ToolApprovalFilter(
+                    LazyServiceProvider.LazyGetService<IAgentApprovalGate>() ?? FileAgentApprovalGate.Instance,
+                    LazyServiceProvider.LazyGetService<IToolPolicyAuditor>()
+                )
             );
             kernel.FunctionInvocationFilters.Add(new SideEffectTrackingFilter());
             kernel.AutoFunctionInvocationFilters.Add(new ToolResultLimitFilter());
+
+            if (agent.ToolPolicies.Count > 0)
+            {
+                kernel.Data[ToolApprovalFilter.PolicyRulesKey] = agent.ToolPolicies;
+            }
 
             if (promptExecutionSettings != null)
             {

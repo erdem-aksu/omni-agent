@@ -1,6 +1,7 @@
 using OmniAgent.Account;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Agents.ToolPolicies;
 using OmniAgent.Nodes;
 using Riok.Mapperly.Abstractions;
 using Volo.Abp.Identity;
@@ -86,6 +87,14 @@ public partial class AgentMcpServerUpsertDtoToAgentMcpServerUpsertDtoMapper : Ma
     public override partial AgentMcpServerUpsertDto Map(AgentMcpServerUpsertDto source);
 
     public override partial void Map(AgentMcpServerUpsertDto source, AgentMcpServerUpsertDto destination);
+}
+
+[Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target, UseDeepCloning = true)]
+public partial class AgentToolPolicyRuleToAgentToolPolicyRuleMapper : MapperBase<AgentToolPolicyRule, AgentToolPolicyRule>
+{
+    public override partial AgentToolPolicyRule Map(AgentToolPolicyRule source);
+
+    public override partial void Map(AgentToolPolicyRule source, AgentToolPolicyRule destination);
 }
 
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target, UseDeepCloning = true)]

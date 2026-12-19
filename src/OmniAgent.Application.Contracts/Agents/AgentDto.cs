@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using OmniAgent.Agents.ToolPolicies;
 using OmniAgent.Nodes;
 using Volo.Abp.Application.Dtos;
 using Volo.Abp.Domain.Entities;
@@ -33,6 +34,8 @@ public class AgentDto : AuditedEntityDto<Guid>, IHasConcurrencyStamp
     public List<AgentMcpServerDto> McpServers { get; set; } = [];
 
     public List<AgentPluginDto> Plugins { get; set; } = [];
+
+    public List<AgentToolPolicyRule> ToolPolicies { get; set; } = [];
 
     public List<AutomationDto> Automations { get; set; } = [];
 

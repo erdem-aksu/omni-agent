@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Agents.ToolPolicies;
 using OmniAgent.BackgroundJobs;
 using OmniAgent.Workers;
 using Polly;
@@ -97,6 +98,7 @@ public class OmniAgentAgentModule : AbpModule
         ConfigureBackgroundJobs();
 
         context.Services.AddTransient<IAgentApprovalGate, RemoteApprovalGate>();
+        context.Services.AddTransient<IToolPolicyAuditor, ToolPolicyAuditor>();
     }
 
     private void ConfigureAuthentication(ServiceConfigurationContext context)
