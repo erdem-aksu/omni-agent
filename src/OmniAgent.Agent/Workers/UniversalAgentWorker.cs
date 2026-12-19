@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -30,6 +31,8 @@ public class UniversalAgentWorker : BackgroundWorkerBase
     private readonly AgentPluginManager _pluginManager;
     private readonly IAgentLogAppService _agentLogAppService;
     private readonly IAutomationAppService _agentAutomationAppService;
+    private readonly IAutomationRunAppService _automationRunAppService;
+    private readonly AutomationEscalationService _escalationService;
     private readonly IAutomationExecutionEngine _automationExecutionEngine;
     private readonly IAutomationPlanningService _planningService;
     private readonly AgentKernelBuilder _kernelBuilder;
@@ -51,6 +54,7 @@ public class UniversalAgentWorker : BackgroundWorkerBase
 
     private readonly PriorityQueue<QueuedAutomation, int> _automationQueue = new();
     private readonly HashSet<Guid> _queuedAutomationIds = [];
+    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _runCancellations = new();
     private readonly List<Kernel> _retiredKernels = [];
     private int _activeAutomationCount;
     private readonly Lock _queueLock = new();
@@ -75,6 +79,8 @@ public class UniversalAgentWorker : BackgroundWorkerBase
         AgentPluginManager pluginManager,
         IAgentLogAppService agentLogAppService,
         IAutomationAppService agentAutomationAppService,
+        IAutomationRunAppService automationRunAppService,
+        AutomationEscalationService escalationService,
         IAutomationExecutionEngine automationExecutionEngine,
         IAutomationPlanningService planningService,
         AgentKernelBuilder kernelBuilder,
@@ -91,6 +97,8 @@ public class UniversalAgentWorker : BackgroundWorkerBase
         _pluginManager = pluginManager;
         _agentLogAppService = agentLogAppService;
         _agentAutomationAppService = agentAutomationAppService;
+        _automationRunAppService = automationRunAppService;
+        _escalationService = escalationService;
         _automationExecutionEngine = automationExecutionEngine;
         _planningService = planningService;
         _kernelBuilder = kernelBuilder;
@@ -600,6 +608,11 @@ public class UniversalAgentWorker : BackgroundWorkerBase
             automation.CompletionSource.TrySetException(ex);
         }
 
+        if (_runCancellations.TryRemove(automation.Context.RunId, out var runCancellation))
+        {
+            runCancellation.Dispose();
+        }
+
         using (_queueLock.EnterScope())
         {
             _activeAutomationCount--;
@@ -637,11 +650,14 @@ public class UniversalAgentWorker : BackgroundWorkerBase
                 context.Kernel = _kernel;
             }
 
+            var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _runCancellations[context.RunId] = runCancellation;
+
             var queuedAutomation = new QueuedAutomation
             {
                 Context = context,
                 CompletionSource = tcs,
-                CancellationToken = cancellationToken
+                CancellationToken = runCancellation.Token
             };
 
             var priority = (int) context.Automation.Priority;
@@ -650,6 +666,25 @@ public class UniversalAgentWorker : BackgroundWorkerBase
 
         _signal.Release();
         return tcs.Task;
+    }
+
+    internal void CancelRuns(Guid? runId)
+    {
+        var runCancellations = runId.HasValue
+            ? _runCancellations.Where(x => x.Key == runId.Value)
+            : _runCancellations;
+
+        foreach (var (_, runCancellation) in runCancellations)
+        {
+            try
+            {
+                runCancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // ignore
+            }
+        }
     }
 
     private async Task<AutomationExecutionResult> ProcessAutomationAsync(AutomationExecutionContext context, CancellationToken cancellationToken)
@@ -684,11 +719,33 @@ public class UniversalAgentWorker : BackgroundWorkerBase
         _currentAutomationId = context.Automation.Id;
         await ReportCurrentActivityAsync();
 
-        var executionResult = await _automationExecutionEngine.ExecuteAutomationAsync(context, cancellationToken);
+        await ReportRunAsync(AutomationRunReport.CreateStarted(context));
+
+        AutomationExecutionResult executionResult;
+
+        try
+        {
+            executionResult = await _automationExecutionEngine.ExecuteAutomationAsync(context, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            var failedRun = AutomationRunReport.CreateStarted(context);
+            failedRun.Status = AutomationRunStatus.Failed;
+            failedRun.EndTime = _clock.Now;
+            failedRun.ErrorMessage = ex.Message;
+            await ReportRunAsync(failedRun);
+
+            throw;
+        }
 
         _currentAutomationName = null;
         _currentAutomationId = Guid.Empty;
         await ReportCurrentActivityAsync();
+
+        await HandleRunReportAsync(
+            context,
+            await ReportRunAsync(AutomationRunReport.CreateFinished(context, executionResult))
+        );
 
         var finalStatus = executionResult.Success
             ? AutomationStatus.Completed
@@ -708,8 +765,7 @@ public class UniversalAgentWorker : BackgroundWorkerBase
                     Id = context.Automation.Id,
                     Status = finalStatus,
                     LastExecution = now,
-                    NextExecution = _automationScheduler.CalculateNextExecution(context.Automation, now),
-                    Steps = ToUpdateDtos(context.Automation.Steps)
+                    NextExecution = _automationScheduler.CalculateNextExecution(context.Automation, now)
                 }
             );
 
@@ -799,15 +855,42 @@ public class UniversalAgentWorker : BackgroundWorkerBase
                 Dependencies = s.Dependencies,
                 ExecutionType = s.ExecutionType,
                 Condition = s.Condition,
-                IsConditionAIAssisted = s.IsConditionAIAssisted,
-                Result = s.Result,
-                ErrorMessage = s.ErrorMessage,
-                StartTime = s.StartTime,
-                EndTime = s.EndTime,
-                RetryCount = s.RetryCount
+                IsConditionAIAssisted = s.IsConditionAIAssisted
             }
         )
     ];
+
+    private async Task<AutomationRunReportResultDto?> ReportRunAsync(AutomationRunDto run)
+    {
+        try
+        {
+            return await _automationRunAppService.ReportRunForClientAsync(run);
+        }
+        catch
+        {
+            // ignore
+            return null;
+        }
+    }
+
+    private async Task HandleRunReportAsync(AutomationExecutionContext context, AutomationRunReportResultDto? report)
+    {
+        if (report is not { AutomationPaused: true })
+        {
+            return;
+        }
+
+        await CreateAgentLogAsync(
+            L("AgentLog.AutomationPausedAfterFailures"),
+            p => p.AddProperty("AutomationName", context.Automation.Name)
+                .AddProperty("ConsecutiveFailures", report.ConsecutiveFailures)
+        );
+
+        _escalationService.Notify(
+            context.Automation,
+            $"The automation was paused after {report.ConsecutiveFailures} consecutive failed runs."
+        );
+    }
 
     private async Task ReportCurrentActivityAsync()
     {

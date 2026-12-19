@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Telemetry;
 using Volo.Abp.DependencyInjection;
 
 namespace OmniAgent.Agents;
@@ -15,13 +16,16 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 {
     private readonly AutomationStepConditionEvaluator _conditionEvaluator;
     private readonly AutomationStepExecutor _stepExecutor;
+    private readonly AutomationEscalationService _escalationService;
 
     public AutomationExecutionEngine(
         AutomationStepConditionEvaluator conditionEvaluator,
-        AutomationStepExecutor stepExecutor)
+        AutomationStepExecutor stepExecutor,
+        AutomationEscalationService escalationService)
     {
         _conditionEvaluator = conditionEvaluator;
         _stepExecutor = stepExecutor;
+        _escalationService = escalationService;
     }
 
     public async Task<AutomationExecutionResult> ExecuteAutomationAsync(
@@ -36,11 +40,51 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         using var runSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
         using var timeoutRegistration = timeoutSource.Token.Register(() => context.TimedOut = true);
 
+        var tracker = new AutomationRunTracker(
+            new AutomationRunBudget(context.Automation.MaxTokens, context.Automation.MaxToolCalls),
+            _ => runSource.Cancel()
+        );
+        context.RunTracker = tracker;
+
+        using var runScope = AutomationRunContext.Begin(context.Automation.Id, tracker);
+        using var activity = AutomationTelemetry.Source.StartActivity("automation.run");
+        activity?.SetTag("automation.id", context.Automation.Id);
+        activity?.SetTag("automation.name", context.Automation.Name);
+        activity?.SetTag("automation.run.id", context.RunId);
+        activity?.SetTag("automation.trigger", context.Automation.Type.ToString());
+
+        var result = await RunStepsAsync(context, stopwatch, runSource.Token);
+
+        result.Status = ResolveStatus(result, context, tracker, cancellationToken);
+        result.ErrorMessage = ResolveError(result, context, tracker);
+
+        activity?.SetTag("automation.run.status", result.Status.ToString());
+        activity?.SetTag("automation.run.tokens", tracker.Tokens);
+        activity?.SetTag("automation.run.tool_calls", tracker.ToolCallCount);
+
+        if (!result.Success)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, result.ErrorMessage);
+        }
+
+        if (result.Status == AutomationRunStatus.BudgetExceeded)
+        {
+            _escalationService.Notify(context.Automation, $"The run was stopped. {result.ErrorMessage}");
+        }
+
+        return result;
+    }
+
+    private async Task<AutomationExecutionResult> RunStepsAsync(
+        AutomationExecutionContext context,
+        Stopwatch stopwatch,
+        CancellationToken cancellationToken)
+    {
         try
         {
             context.Automation.Status = AutomationStatus.InProgress;
 
-            await ExecuteMultiStepAutomationAsync(context, runSource.Token);
+            await ExecuteMultiStepAutomationAsync(context, cancellationToken);
 
             var stepResultsDict = context.StepResults.OrderBy(kvp => kvp.Key).ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
             var stepResults = stepResultsDict.Values.ToList();
@@ -231,16 +275,23 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     {
         var stopwatch = Stopwatch.StartNew();
 
-        using var runScope = AutomationRunContext.Begin(context.Automation.Id);
+        using var runScope = AutomationRunContext.Begin(context.Automation.Id, stepOrder: step.Order);
+        using var activity = AutomationTelemetry.Source.StartActivity("automation.step");
+        activity?.SetTag("automation.step.order", step.Order);
+        activity?.SetTag("automation.step.name", step.Name);
+        activity?.SetTag("automation.step.type", step.ExecutionType.ToString());
 
         try
         {
             step.Status = AutomationStepStatus.InProgress;
             step.StartTime = DateTime.UtcNow;
 
-            var execution = step.ExecutionType == AutomationStepExecutionType.AIAssisted
-                ? _stepExecutor.ExecuteAIAssistedStepAsync(step, context, cancellationToken)
-                : _stepExecutor.ExecuteDirectToolAsync(step, context, cancellationToken);
+            var execution = step.ExecutionType switch
+            {
+                AutomationStepExecutionType.AIAssisted => _stepExecutor.ExecuteAIAssistedStepAsync(step, context, cancellationToken),
+                AutomationStepExecutionType.Escalation => _escalationService.ExecuteStepAsync(step, context, cancellationToken),
+                _ => _stepExecutor.ExecuteDirectToolAsync(step, context, cancellationToken)
+            };
 
             var result = await execution.WaitAsync(cancellationToken);
 
@@ -260,6 +311,11 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
             context.StepResults[step.Order] = result;
 
+            if (!result.Success)
+            {
+                activity?.SetStatus(ActivityStatusCode.Error, result.ErrorMessage);
+            }
+
             return result;
         }
         catch (Exception ex)
@@ -267,6 +323,8 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             stopwatch.Stop();
 
             var message = context.TimedOut ? CreateTimeoutMessage(context) : ex.Message;
+
+            activity?.SetStatus(ActivityStatusCode.Error, message);
 
             step.Status = AutomationStepStatus.Failed;
             step.EndTime = DateTime.UtcNow;
@@ -282,6 +340,43 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
     private static string CreateTimeoutMessage(AutomationExecutionContext context) =>
         $"The automation timed out after {context.Automation.Timeout?.TotalSeconds:0} seconds";
+
+    private static AutomationRunStatus ResolveStatus(
+        AutomationExecutionResult result,
+        AutomationExecutionContext context,
+        AutomationRunTracker tracker,
+        CancellationToken cancellationToken)
+    {
+        if (result.Success)
+        {
+            return AutomationRunStatus.Completed;
+        }
+
+        if (tracker.ExceededReason != null)
+        {
+            return AutomationRunStatus.BudgetExceeded;
+        }
+
+        if (context.TimedOut)
+        {
+            return AutomationRunStatus.TimedOut;
+        }
+
+        return cancellationToken.IsCancellationRequested ? AutomationRunStatus.Cancelled : AutomationRunStatus.Failed;
+    }
+
+    private static string? ResolveError(
+        AutomationExecutionResult result,
+        AutomationExecutionContext context,
+        AutomationRunTracker tracker) =>
+        result.Status switch
+        {
+            AutomationRunStatus.Completed => null,
+            AutomationRunStatus.BudgetExceeded => tracker.ExceededReason,
+            AutomationRunStatus.TimedOut => CreateTimeoutMessage(context),
+            AutomationRunStatus.Cancelled => "The run was cancelled.",
+            _ => result.StepResults.FirstOrDefault(x => x is { Success: false, Skipped: false })?.ErrorMessage ?? result.Message
+        };
 
     private async Task<StepExecutionResult> ExecuteStepWithRetryAsync(
         AutomationStepDto step,

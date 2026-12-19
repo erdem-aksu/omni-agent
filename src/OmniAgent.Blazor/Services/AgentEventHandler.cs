@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using OmniAgent.Agents;
@@ -7,7 +8,11 @@ using Volo.Abp.EventBus;
 
 namespace OmniAgent.Blazor.Services;
 
-public class AgentEventHandler : ILocalEventHandler<AutomationManualTriggerEventData>, ITransientDependency
+public class AgentEventHandler :
+    ILocalEventHandler<AutomationManualTriggerEventData>,
+    ILocalEventHandler<AutomationRunCancelEventData>,
+    ILocalEventHandler<AutomationRerunEventData>,
+    ITransientDependency
 {
     private IHubContext<AgentHub> HubContext { get; }
     private AgentConnectionManager ConnectionManager { get; }
@@ -18,12 +23,28 @@ public class AgentEventHandler : ILocalEventHandler<AutomationManualTriggerEvent
         ConnectionManager = connectionManager;
     }
 
-    public async Task HandleEventAsync(AutomationManualTriggerEventData eventData)
+    public Task HandleEventAsync(AutomationManualTriggerEventData eventData) =>
+        SendAsync(eventData.AgentId, "ProcessManualAutomation", eventData.AutomationId, eventData.Parameters);
+
+    public Task HandleEventAsync(AutomationRunCancelEventData eventData) =>
+        SendAsync(eventData.AgentId, "CancelAutomationRuns", eventData.RunId);
+
+    public Task HandleEventAsync(AutomationRerunEventData eventData) =>
+        SendAsync(
+            eventData.AgentId,
+            "RerunAutomation",
+            eventData.AutomationId,
+            eventData.TriggerEventName,
+            eventData.EventData,
+            eventData.Parameters
+        );
+
+    private async Task SendAsync(Guid agentId, string method, params object?[] arguments)
     {
-        var connectionId = ConnectionManager.GetConnectionId(eventData.AgentId);
+        var connectionId = ConnectionManager.GetConnectionId(agentId);
         if (connectionId != null)
         {
-            await HubContext.Clients.Client(connectionId).SendAsync("ProcessManualAutomation", eventData.AutomationId, eventData.Parameters);
+            await HubContext.Clients.Client(connectionId).SendCoreAsync(method, arguments);
         }
     }
 }

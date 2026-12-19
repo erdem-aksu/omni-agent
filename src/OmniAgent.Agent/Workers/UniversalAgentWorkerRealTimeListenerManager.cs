@@ -221,14 +221,7 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
                                     return;
                                 }
 
-                                var context = new AutomationExecutionContext
-                                {
-                                    Kernel = Worker.Kernel,
-                                    Automation = automation,
-                                    Agent = Worker.Agent,
-                                    IsDryRun = automation.DryRun,
-                                    ExecutionStartTime = _clock.Now
-                                };
+                                var context = CreateContext(automation);
 
                                 if (parameters is { Count: > 0 })
                                 {
@@ -275,14 +268,7 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
                                     };
                                 }
 
-                                var context = new AutomationExecutionContext
-                                {
-                                    Kernel = Worker.Kernel,
-                                    Automation = automation,
-                                    Agent = Worker.Agent,
-                                    IsDryRun = automation.DryRun,
-                                    ExecutionStartTime = _clock.Now
-                                };
+                                var context = CreateContext(automation);
 
                                 if (parameters is { Count: > 0 })
                                 {
@@ -352,19 +338,9 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
                                     .Select(
                                         automation =>
                                         {
-                                            var context = new AutomationExecutionContext
-                                            {
-                                                Kernel = Worker.Kernel,
-                                                Automation = automation,
-                                                Agent = Worker.Agent,
-                                                IsDryRun = automation.DryRun,
-                                                ExecutionStartTime = _clock.Now,
-                                                GlobalContext =
-                                                {
-                                                    ["EventName"] = eventName,
-                                                    ["EventData"] = eventData
-                                                }
-                                            };
+                                            var context = CreateContext(automation);
+                                            context.GlobalContext["EventName"] = eventName;
+                                            context.GlobalContext["EventData"] = eventData;
 
                                             return Worker.EnqueueAutomationAsync(context, StoppingToken);
                                         }
@@ -418,6 +394,57 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
                 }
             );
 
+            _hubConnection.On<Guid, string?, Dictionary<string, string?>, Dictionary<string, string?>>(
+                "RerunAutomation",
+                (automationId, eventName, eventData, parameters) =>
+                {
+                    Task.Run(
+                        async () =>
+                        {
+                            var automation = Worker.Agent.Automations.FirstOrDefault(g => g.Id == automationId && g.IsActive);
+
+                            try
+                            {
+                                if (automation == null)
+                                {
+                                    await Worker.CreateAgentLogAsync(
+                                        L("AgentLog.ManualAutomationNotFound"),
+                                        p => p.AddProperty("AutomationId", automationId)
+                                    );
+                                    return;
+                                }
+
+                                var context = CreateContext(automation);
+
+                                if (!string.IsNullOrEmpty(eventName))
+                                {
+                                    context.GlobalContext["EventName"] = eventName;
+                                    context.GlobalContext["EventData"] = eventData;
+                                }
+
+                                foreach (var param in parameters)
+                                {
+                                    context.UserContext[param.Key] = param.Value;
+                                }
+
+                                await Worker.EnqueueAutomationAsync(context, StoppingToken);
+                            }
+                            catch (Exception ex)
+                            {
+                                await Worker.CreateAgentLogAsync(
+                                    L("AgentLog.ErrorProcessingManualAutomation"),
+                                    p => p.AddProperty("AutomationName", automation?.Name ?? automationId.ToString())
+                                        .AddProperty("Exception", ex.Message)
+                                );
+                            }
+                        },
+                        StoppingToken
+                    );
+                }
+            );
+
+            _hubConnection.On<Guid?>("CancelAutomationRuns", runId => Worker.CancelRuns(runId));
+
             _hubConnection.On<McpStdioTestDto, McpServerTestResultDto>(
                 "TestMcpServer",
                 input => LazyServiceProvider.LazyGetRequiredService<McpConnectionTester>().TestStdioAsync(input)
@@ -433,6 +460,16 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
             );
         }
     }
+
+    private AutomationExecutionContext CreateContext(AutomationDto automation) =>
+        new()
+        {
+            Kernel = Worker.Kernel,
+            Automation = automation,
+            Agent = Worker.Agent,
+            IsDryRun = automation.DryRun,
+            ExecutionStartTime = _clock.Now
+        };
 
     public async Task ReportActivityAsync(AgentActivityDto activity)
     {

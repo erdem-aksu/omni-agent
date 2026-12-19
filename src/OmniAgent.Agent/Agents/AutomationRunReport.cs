@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using OmniAgent.Agents.Execution;
+using OmniAgent.DataMasking;
+using OmniAgent.Extensions;
+using Volo.Abp;
+
+namespace OmniAgent.Agents;
+
+public static partial class AutomationRunReport
+{
+    public static AutomationRunDto CreateStarted(AutomationExecutionContext context) =>
+        new()
+        {
+            Id = context.RunId,
+            AutomationId = context.Automation.Id,
+            AutomationName = context.Automation.Name,
+            TriggerType = context.Automation.Type,
+            TriggerEventName = context.GlobalContext.GetValueOrDefaultAs<string?>("EventName"),
+            TriggerEventData = SanitizeTrigger(
+                context.GlobalContext.GetValueOrDefaultAs("EventData", new Dictionary<string, string?>())
+                    .Select(x => (x.Key, x.Value))
+            ),
+            TriggerParameters = SanitizeTrigger(context.UserContext.Select(x => (x.Key, x.Value?.ToString()))),
+            StartTime = context.ExecutionStartTime,
+            Status = AutomationRunStatus.Running,
+            IsDryRun = context.IsDryRun
+        };
+
+    public static AutomationRunDto CreateFinished(AutomationExecutionContext context, AutomationExecutionResult result)
+    {
+        var run = CreateStarted(context);
+        var tracker = context.RunTracker;
+        var toolCalls = tracker?.ToolCalls.ToLookup(x => x.StepOrder);
+
+        run.Status = result.Status;
+        run.EndTime = result.EndTime;
+        run.Duration = result.TotalDuration;
+        run.ErrorMessage = SensitiveDataMasker.MaskDefault(result.ErrorMessage).Truncate(AutomationRunLimits.MaxErrorLength);
+        run.TokensUsed = tracker?.Tokens;
+        run.ModelRequestCount = tracker?.ModelRequestCount ?? 0;
+        run.ToolCallCount = tracker?.ToolCallCount ?? 0;
+        run.Steps = context.Automation.Steps
+            .OrderBy(x => x.Order)
+            .Select(
+                step =>
+                {
+                    context.StepResults.TryGetValue(step.Order, out var stepResult);
+
+                    return new AutomationStepRunDto
+                    {
+                        Order = step.Order,
+                        Name = step.Name,
+                        Status = GetStepStatus(stepResult),
+                        StartTime = step.StartTime,
+                        EndTime = step.EndTime,
+                        Duration = stepResult?.Duration,
+                        ErrorMessage = SensitiveDataMasker.MaskDefault(stepResult?.ErrorMessage).Truncate(AutomationRunLimits.MaxErrorLength),
+                        RetryCount = stepResult?.RetryCount ?? 0,
+                        SideEffectCompleted = stepResult?.SideEffectCompleted ?? false,
+                        OutputSummary = SensitiveDataMasker.MaskDefault(stepResult?.Result).Truncate(AutomationRunLimits.MaxOutputSummaryLength),
+                        ToolCalls = toolCalls?[step.Order]
+                            .Select(
+                                call => new AutomationToolCallDto
+                                {
+                                    PluginName = call.PluginName,
+                                    FunctionName = call.FunctionName,
+                                    StartTime = call.StartTime,
+                                    Duration = call.Duration,
+                                    Success = call.Success,
+                                    ErrorMessage = call.ErrorMessage,
+                                    ArgumentsSummary = call.ArgumentsSummary,
+                                    ResultSummary = call.ResultSummary,
+                                    Decision = call.Decision
+                                }
+                            )
+                            .ToList() ?? []
+                    };
+                }
+            )
+            .ToList();
+
+        return run;
+    }
+
+    private static AutomationStepStatus GetStepStatus(StepExecutionResult? stepResult) => stepResult switch
+    {
+        null => AutomationStepStatus.Pending,
+        { Skipped: true } => AutomationStepStatus.Skipped,
+        { Success: true } => AutomationStepStatus.Completed,
+        _ => AutomationStepStatus.Failed
+    };
+
+    // Keys that look like secrets are left out and the remaining values are masked, so a re-run never replays a credential.
+    private static Dictionary<string, string?> SanitizeTrigger(IEnumerable<(string Key, string? Value)> values) =>
+        values
+            .Where(x => !SensitiveKeyRegex().IsMatch(x.Key))
+            .Take(AutomationRunLimits.MaxTriggerEntries)
+            .ToDictionary(
+                x => x.Key.Truncate(AutomationRunLimits.MaxNameLength)!,
+                x => SensitiveDataMasker.MaskDefault(x.Value).Truncate(AutomationRunLimits.MaxTriggerValueLength)
+            );
+
+    [GeneratedRegex("token|secret|password|api[-_]?key|authorization|credential", RegexOptions.IgnoreCase)]
+    private static partial Regex SensitiveKeyRegex();
+}

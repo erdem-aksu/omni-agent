@@ -16,8 +16,6 @@ namespace OmniAgent.Agents;
 
 public class AutomationStepExecutor : ITransientDependency
 {
-    private const int MaxModelRequests = 25;
-
     private const string ToolLimitInstruction =
         "You have reached the tool call limit for this turn. Do not call any more tools. "
         + "Answer the user now with what you have, and say what is left unfinished.";
@@ -179,6 +177,11 @@ public class AutomationStepExecutor : ITransientDependency
         var chatDelivered = false;
         var streamed = false;
         var inputBudget = ModelContextBudget.GetEffectiveInputBudget(context.Agent.ModelConfig);
+        var maxModelRequests = Math.Clamp(
+            context.Automation.MaxModelRequestsPerStep ?? AutomationRunLimits.DefaultMaxModelRequestsPerStep,
+            1,
+            AutomationRunLimits.MaxModelRequestsPerStepLimit
+        );
         var isStreamingTarget = TryGetWebChatStreamingTarget(step, context, out var streamSessionId, out var streamPlugin);
 
         try
@@ -194,7 +197,7 @@ public class AutomationStepExecutor : ITransientDependency
 
             try
             {
-                for (var requestIndex = 0; requestIndex < MaxModelRequests; requestIndex++)
+                for (var requestIndex = 0; requestIndex < maxModelRequests; requestIndex++)
                 {
                     while (seededCount > 0 && ModelContextBudget.EstimateChatHistoryTokens(chatHistory) > inputBudget)
                     {
@@ -202,7 +205,7 @@ public class AutomationStepExecutor : ITransientDependency
                         seededCount--;
                     }
 
-                    var isLastRequest = requestIndex == MaxModelRequests - 1;
+                    var isLastRequest = requestIndex == maxModelRequests - 1;
                     var requestSettings = promptSettings;
                     ChatMessageContent? limitInstruction = null;
 
@@ -240,6 +243,7 @@ public class AutomationStepExecutor : ITransientDependency
                     }
 
                     context.TotalAIInteractions++;
+                    context.RunTracker?.RequireMeasuredTokens(context.TotalAIInteractions);
 
                     var functionCalls = result.Items.OfType<FunctionCallContent>().ToList();
 
