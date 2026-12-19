@@ -13,6 +13,8 @@ public interface IAgentDiscordPlugin : IAgentPlugin
 
     List<string> AllowedChannels { get; }
 
+    List<string> AllowedUsers { get; }
+
     Task SendMessageAsync(ulong channelId, string text, ulong? replyToMessageId = null);
 
     Task<string> BanUserAsync(ulong guildId, ulong userId, string reason);

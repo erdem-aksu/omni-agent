@@ -16,6 +16,7 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
     public bool AllowPrivateMessages => Configuration.GetValueOrDefaultAs<bool>("AllowPrivateMessages");
     public List<string> AllowedGuilds => Configuration.GetValueOrDefaultAs<List<string>>("AllowedGuilds") ?? [];
     public List<string> AllowedChannels => Configuration.GetValueOrDefaultAs<List<string>>("AllowedChannels") ?? [];
+    public List<string> AllowedUsers => Configuration.GetValueOrDefaultAs<List<string>>("AllowedUsers") ?? [];
 
     private DiscordSocketClient? _discordClient;
     private readonly SemaphoreSlim _messageSemaphore = new(10);
@@ -338,17 +339,19 @@ public class AgentDiscordPlugin : BaseAgentPlugin, IAgentDiscordPlugin, IAgentEv
                 return;
             }
 
-            if (message.Channel is IDMChannel && !AllowPrivateMessages)
-            {
-                return;
-            }
-
             if (message.Channel is IGuildChannel guildChannel && AllowedGuilds.Count > 0 && !AllowedGuilds.Contains(guildChannel.GuildId.ToString()))
             {
                 return;
             }
 
-            if (AllowedChannels.Count > 0 && !AllowedChannels.Contains(message.Channel.Id.ToString()))
+            if (!ChatAccessPolicy.IsAllowed(
+                    message.Channel is IDMChannel,
+                    AllowPrivateMessages,
+                    message.Channel.Id.ToString(),
+                    AllowedChannels,
+                    message.Author.Id.ToString(),
+                    AllowedUsers
+                ))
             {
                 return;
             }

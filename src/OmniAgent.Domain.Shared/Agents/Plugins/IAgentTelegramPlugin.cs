@@ -11,6 +11,8 @@ public interface IAgentTelegramPlugin : IAgentPlugin
 
     public List<string> AllowedGroups { get; }
 
+    public List<string> AllowedUsers { get; }
+
     Task SendMessageAsync(long chatId, string text, int? replyToMessageId = null, string parseMode = "none");
 
     Task SendMediaAsync(long chatId, string mediaSource, string mediaSourceType, string mediaType, string? fileName = null, string? caption = null, int? replyToMessageId = null, string parseMode = "none");

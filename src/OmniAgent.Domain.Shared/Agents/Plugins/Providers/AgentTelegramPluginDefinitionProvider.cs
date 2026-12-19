@@ -44,6 +44,15 @@ public class AgentTelegramPluginDefinitionProvider : AgentPluginDefinitionProvid
                         IsRequired = false,
                         IsEncrypted = false,
                         Description = LS("Plugin.Telegram.AllowedGroupsDescription")
+                    },
+                    new AgentPluginFieldDefinition
+                    {
+                        Name = "AllowedUsers",
+                        DisplayName = LS("Plugin.Telegram.AllowedUsers"),
+                        ValueType = typeof(List<string>),
+                        IsRequired = false,
+                        IsEncrypted = false,
+                        Description = LS("Plugin.Telegram.AllowedUsersDescription")
                     }
                 ],
                 EventDefinitions =

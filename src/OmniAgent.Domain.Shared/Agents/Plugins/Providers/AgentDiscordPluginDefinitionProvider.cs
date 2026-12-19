@@ -49,6 +49,14 @@ public class AgentDiscordPluginDefinitionProvider : AgentPluginDefinitionProvide
                         ValueType = typeof(List<string>),
                         DefaultValue = new List<string>(),
                         Description = LS("Plugin.Discord.AllowedChannelsDescription")
+                    },
+                    new AgentPluginFieldDefinition
+                    {
+                        Name = "AllowedUsers",
+                        DisplayName = LS("Plugin.Discord.AllowedUsers"),
+                        ValueType = typeof(List<string>),
+                        DefaultValue = new List<string>(),
+                        Description = LS("Plugin.Discord.AllowedUsersDescription")
                     }
                 ],
                 EventDefinitions =

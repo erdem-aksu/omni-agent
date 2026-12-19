@@ -19,6 +19,7 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
     public string BotToken => Configuration.GetValueOrDefaultAs<string>("BotToken") ?? string.Empty;
     public bool AllowPrivateMessages => Configuration.GetValueOrDefaultAs<bool>("AllowPrivateMessages");
     public List<string> AllowedGroups => Configuration.GetValueOrDefaultAs<List<string>>("AllowedGroups") ?? [];
+    public List<string> AllowedUsers => Configuration.GetValueOrDefaultAs<List<string>>("AllowedUsers") ?? [];
 
     private TelegramBotClient? _telegramClient;
     private CancellationTokenSource? _cancelSource;
@@ -587,12 +588,14 @@ public class AgentTelegramPlugin : BaseAgentPlugin, IAgentTelegramPlugin, IAgent
                     return;
                 }
 
-                if (message.Chat.Type == ChatType.Private && !AllowPrivateMessages)
-                {
-                    return;
-                }
-
-                if (AllowedGroups.Count > 0 && !AllowedGroups.Contains(message.Chat.Id.ToString()))
+                if (!ChatAccessPolicy.IsAllowed(
+                        message.Chat.Type == ChatType.Private,
+                        AllowPrivateMessages,
+                        message.Chat.Id.ToString(),
+                        AllowedGroups,
+                        message.From.Id.ToString(),
+                        AllowedUsers
+                    ))
                 {
                     return;
                 }
