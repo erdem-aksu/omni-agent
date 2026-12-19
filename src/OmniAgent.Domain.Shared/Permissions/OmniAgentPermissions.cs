@@ -81,6 +81,14 @@ public static class OmniAgentPermissions
         public const string Approve = Default + ".Approve";
         public const string Delete = Default + ".Delete";
         public const string ViewAllAudit = Default + ".ViewAllAudit";
+        public const string TriggerShared = Default + ".TriggerShared";
+    }
+
+    public static class ModelProviders
+    {
+        public const string Default = GroupName + ".ModelProviders";
+
+        public const string Manage = Default + ".Manage";
     }
 
     public static class LibraryAutomations

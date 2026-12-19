@@ -56,6 +56,10 @@ public class OmniAgentPermissionDefinitionProvider : PermissionDefinitionProvide
         agentPermission.AddChild(OmniAgentPermissions.Agents.Approve, L("Permission:OmniAgent.Agents.Approve"));
         agentPermission.AddChild(OmniAgentPermissions.Agents.Delete, L("Permission:OmniAgent.Agents.Delete"));
         agentPermission.AddChild(OmniAgentPermissions.Agents.ViewAllAudit, L("Permission:OmniAgent.Agents.ViewAllAudit"));
+        agentPermission.AddChild(OmniAgentPermissions.Agents.TriggerShared, L("Permission:OmniAgent.Agents.TriggerShared"));
+
+        var modelProvidersPermission = group.AddPermission(OmniAgentPermissions.ModelProviders.Default, L("Permission:OmniAgent.ModelProviders"));
+        modelProvidersPermission.AddChild(OmniAgentPermissions.ModelProviders.Manage, L("Permission:OmniAgent.ModelProviders.Manage"));
 
         var libraryAutomationPermission = group.AddPermission(OmniAgentPermissions.LibraryAutomations.Default, L("Permission:OmniAgent.LibraryAutomations"));
         libraryAutomationPermission.AddChild(OmniAgentPermissions.LibraryAutomations.Upsert, L("Permission:OmniAgent.LibraryAutomations.Upsert"));
