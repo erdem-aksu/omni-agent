@@ -43,6 +43,24 @@ public class ApprovalDecisionManager : DomainService
             .Where(predicate)
         );
 
+    public async Task ExpirePendingForAgentAsync(Guid agentId)
+    {
+        var pending = await AsyncExecuter.ToListAsync(
+            (await _approvalRequestRepository.GetQueryableAsync())
+            .Where(x => x.AgentId == agentId && x.Status == ApprovalRequestStatus.Pending)
+        );
+
+        foreach (var request in pending)
+        {
+            request.Status = ApprovalRequestStatus.Expired;
+        }
+
+        if (pending.Count > 0)
+        {
+            await _approvalRequestRepository.UpdateManyAsync(pending, autoSave: true);
+        }
+    }
+
     /// <summary>
     /// Returns true only for the caller whose decision was saved. An expired request is closed and returns false.
     /// </summary>

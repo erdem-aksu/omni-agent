@@ -178,7 +178,7 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
                         options.Headers[AgentClientConsts.HeaderName] = _configuration["Agent:ClientToken"] ?? string.Empty;
                     }
                 )
-                .WithAutomaticReconnect([TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10)])
+                .WithAutomaticReconnect([TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1)])
                 .Build();
 
             _hubConnection.Closed += async error =>

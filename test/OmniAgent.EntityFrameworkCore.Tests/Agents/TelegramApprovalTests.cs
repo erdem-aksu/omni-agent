@@ -171,6 +171,19 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Lost_Agent_Should_Have_Only_Its_Pending_Requests_Expired()
+    {
+        var lost = await ArrangeAsync();
+        var other = await ArrangeAsync(configureBot: false);
+        var manager = ServiceProvider.GetRequiredService<ApprovalDecisionManager>();
+
+        await WithUnitOfWorkAsync(() => manager.ExpirePendingForAgentAsync(lost.AgentId!.Value));
+
+        (await GetRequestAsync(lost.Id)).Status.ShouldBe(ApprovalRequestStatus.Expired);
+        (await GetRequestAsync(other.Id)).Status.ShouldBe(ApprovalRequestStatus.Pending);
+    }
+
+    [Fact]
     public async Task Bot_Should_Stay_Off_Without_Configuration_Or_Approvers()
     {
         await ArrangeAsync(configureBot: false);

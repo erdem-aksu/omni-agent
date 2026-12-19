@@ -45,7 +45,13 @@
 
     @if (IsExpanded && _editingConfiguration != null)
     {
-        @if (_showConfig && !IsLocked)
+        RenderFragment actionButtons =
+            @<div class="mt-4 flex items-center justify-end gap-2">
+                <MudButton Variant="Variant.Text" OnClick="@CancelConfigureClick">@L["Cancel"]</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="@SaveConfigureClick">@L["Save"]</MudButton>
+            </div>;
+
+        @if (_showConfig && !IsLocked && HasFormContent)
         {
         <CascadingValue Value="@_editContext">
             <div class="border-t border-slate-200 pt-4 dark:border-white/10" @onclick:stopPropagation="true">
@@ -144,10 +150,7 @@
                     </div>
                 }
 
-                <div class="mt-4 flex items-center justify-end gap-2">
-                    <MudButton Variant="Variant.Text" OnClick="@CancelConfigureClick">@L["Cancel"]</MudButton>
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="@SaveConfigureClick">@L["Save"]</MudButton>
-                </div>
+                @actionButtons
             </div>
         </CascadingValue>
         }
@@ -183,6 +186,10 @@
                         </div>
                     }
                 </div>
+                }
+                @if (!HasFormContent && !IsLocked)
+                {
+                    <div @onclick:stopPropagation="true">@actionButtons</div>
                 }
             </div>
         }

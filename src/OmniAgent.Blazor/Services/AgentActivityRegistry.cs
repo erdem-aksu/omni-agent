@@ -31,6 +31,8 @@ public class AgentActivityRegistry : ISingletonDependency
         Updated?.Invoke(activity);
     }
 
+    public void Remove(Guid agentId) => _activities.TryRemove(agentId, out _);
+
     public AgentActivityDto? Get(Guid agentId)
     {
         if (!_activities.TryGetValue(agentId, out var activity))

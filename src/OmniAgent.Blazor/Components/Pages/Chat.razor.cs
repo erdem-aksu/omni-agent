@@ -258,6 +258,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             }
 
             ChatService.AgentConnected += OnAgentConnected;
+            ChatService.AgentDisconnected += OnAgentDisconnected;
             ChatService.AgentActivityUpdated += OnAgentActivityUpdated;
 
             await FlushPendingMessagesAsync();
@@ -1209,6 +1210,45 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             {
                 await RefreshChatableAgentsAsync();
                 await FlushPendingMessagesAsync();
+                StateHasChanged();
+            }
+            catch
+            {
+                // ignore
+            }
+        });
+    }
+
+    private void OnAgentDisconnected(Guid agentId)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                var interruptedSessionIds = _typingBySession
+                    .Where(x => x.Value.Contains(agentId))
+                    .Select(x => x.Key)
+                    .Concat(_streamingMessages.Keys.Where(x => x.AgentId == agentId).Select(x => x.SessionId))
+                    .Distinct()
+                    .ToList();
+
+                foreach (var sessionId in interruptedSessionIds)
+                {
+                    await FinalizeStreamingAsync(sessionId, agentId);
+                }
+
+                if (ActiveSession != null && interruptedSessionIds.Contains(ActiveSession.Id))
+                {
+                    await Message.Error(L["ChatAgentDisconnected"]);
+                    await RefreshPendingApprovalsAsync(ActiveSession.Id);
+                }
+
+                StateHasChanged();
             }
             catch
             {
@@ -2535,6 +2575,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         _disposed = true;
 
         ChatService.AgentConnected -= OnAgentConnected;
+        ChatService.AgentDisconnected -= OnAgentDisconnected;
         ChatService.AgentActivityUpdated -= OnAgentActivityUpdated;
 
         foreach (var timeoutCts in _typingTimeouts.Values.ToList())

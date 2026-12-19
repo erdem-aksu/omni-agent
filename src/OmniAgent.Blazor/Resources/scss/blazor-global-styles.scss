@@ -32,6 +32,10 @@
     @apply border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300;
   }
 
+  .oa-alert-warning {
+    @apply border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300;
+  }
+
   .oa-field-error {
     @apply mt-1 block text-xs text-danger;
   }

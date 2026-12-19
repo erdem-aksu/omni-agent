@@ -53,6 +53,10 @@ public partial class AgentPluginCard
 
     private AgentPluginConfigurationDictionary? _editingConfiguration;
 
+    private bool HasFormContent =>
+        PluginDefinition.UiActionDefinitions.Count > 0
+        || PluginDefinition.FieldDefinitions.Any(f => !f.IsHiddenToClients && !f.IsInternal);
+
     private AgentPluginConfigurationValidator Validator { get; set; } = null!;
 
     private EditContext _editContext = null!;

@@ -51,7 +51,13 @@ public class ChatService : ISingletonDependency, IDisposable
 
     public event Action<OmniAgent.Agents.AgentActivityDto>? AgentActivityUpdated;
 
+    public event Action<Guid>? AgentDisconnected;
+
     public void NotifyAgentConnected(Guid agentId) => AgentConnected?.Invoke(agentId);
+
+    public void NotifyAgentDisconnected(Guid agentId) => AgentDisconnected?.Invoke(agentId);
+
+    public bool IsAgentOnline(Guid agentId) => _connectionManager.GetConnectionId(agentId) != null;
 
     public record ChatAttachmentPayload(string DataUrl, string FileName, string ContentType);
 

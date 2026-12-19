@@ -25,14 +25,20 @@ public class AgentHub : AbpHub
     private readonly ChatService _chatService;
     private readonly AgentConnectionManager _connectionManager;
     private readonly AgentActivityRegistry _activityRegistry;
+    private readonly AgentDisconnectHandler _disconnectHandler;
 
     private ICurrentClient CurrentClient => LazyServiceProvider.LazyGetRequiredService<ICurrentClient>();
 
-    public AgentHub(ChatService chatService, AgentConnectionManager connectionManager, AgentActivityRegistry activityRegistry)
+    public AgentHub(
+        ChatService chatService,
+        AgentConnectionManager connectionManager,
+        AgentActivityRegistry activityRegistry,
+        AgentDisconnectHandler disconnectHandler)
     {
         _chatService = chatService;
         _connectionManager = connectionManager;
         _activityRegistry = activityRegistry;
+        _disconnectHandler = disconnectHandler;
     }
 
     public override async Task OnConnectedAsync()
@@ -79,6 +85,11 @@ public class AgentHub : AbpHub
         }
 
         _connectionManager.RemoveConnection(Context.ConnectionId);
+
+        if (info != null)
+        {
+            _disconnectHandler.Schedule(info.Value.AgentId);
+        }
 
         await base.OnDisconnectedAsync(exception);
     }

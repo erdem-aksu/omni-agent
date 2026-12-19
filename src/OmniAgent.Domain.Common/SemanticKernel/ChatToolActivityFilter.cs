@@ -31,6 +31,7 @@ public class ChatToolActivityFilter : IAutoFunctionInvocationFilter
         {
             // The plugin reports its own run, so the approval gets an entry of its own that ends with the decision.
             var approvalCallId = Guid.NewGuid().ToString("N");
+            var approvalArguments = ChatActivityReporter.SummarizeArguments(context.Arguments, 600);
 
             using (ChatApprovalNotifier.Begin(
                        approved => ChatActivityReporter.ReportAsync(
@@ -38,7 +39,7 @@ public class ChatToolActivityFilter : IAutoFunctionInvocationFilter
                            sessionId,
                            approvalCallId,
                            title,
-                           null,
+                           approvalArguments,
                            approved switch
                            {
                                null => ChatActivityReporter.StatusAwaitingApproval,
