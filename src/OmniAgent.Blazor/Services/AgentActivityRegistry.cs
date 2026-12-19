@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Linq;
 using OmniAgent.Agents;
 using Volo.Abp.DependencyInjection;
 
@@ -49,7 +47,4 @@ public class AgentActivityRegistry : ISingletonDependency
 
         return activity;
     }
-
-    public IReadOnlyList<AgentActivityDto> GetAll() =>
-        _activities.Values.Where(x => DateTime.UtcNow - x.LastSeenUtc <= StaleAfter).ToList();
 }

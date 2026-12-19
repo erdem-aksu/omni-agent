@@ -34,11 +34,7 @@ public class AgentModelProviderValidator : ITransientDependency
 
     public IReadOnlySet<string> ImageProviderTypes => GetProviderIds(AgentModelModality.Image);
 
-    public IReadOnlySet<string> VideoProviderTypes => GetProviderIds(AgentModelModality.Video);
-
     public IReadOnlySet<string> AudioProviderTypes => GetProviderIds(AgentModelModality.Audio);
-
-    public IReadOnlySet<string> EmbeddingProviderTypes => GetProviderIds(AgentModelModality.Embedding);
 
     public async Task ValidateAsync(
         string? type,

@@ -146,13 +146,6 @@ public class ChatRateLimitService : ISingletonDependency, IDisposable
         }
     }
 
-    public async Task RefreshLimitersAsync()
-    {
-        _currentMinuteLimit = -1;
-        _currentHourLimit = -1;
-        await EnsureLimitersInitializedAsync();
-    }
-
     public void Dispose()
     {
         _minuteLimiter?.Dispose();

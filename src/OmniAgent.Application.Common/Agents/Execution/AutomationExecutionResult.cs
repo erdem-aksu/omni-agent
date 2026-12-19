@@ -22,10 +22,6 @@ public class AutomationExecutionResult
 
     public DateTime EndTime { get; set; }
 
-    public bool IsPartialSuccess => CompletedSteps > 0 && CompletedSteps < TotalSteps;
-
-    public double SuccessRate => TotalSteps > 0 ? (double) CompletedSteps / TotalSteps : 0;
-
     public static AutomationExecutionResult CreateSuccess(List<StepExecutionResult> stepResults, string? message = null)
     {
         return new AutomationExecutionResult
