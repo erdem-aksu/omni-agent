@@ -38,6 +38,7 @@ Typical uses:
 
 - Each **agent** has its own system prompt, models, plugins, skills, MCP servers and knowledge base.
 - An **automation** is a trigger plus ordered or parallel **steps** with dependencies, conditions, retries, timeouts and dry-run. An AI planner can draft the steps from a plain-language objective for you to review.
+- **Escalation step:** a step can stop the run and ask a human for a decision before the automation continues.
 - **Triggers:** manual, schedule (cron or interval), signed webhook or API key, folder changes and plugin events such as a Telegram message.
 - **Live chat** with agents, with streaming responses.
 
@@ -62,13 +63,20 @@ Typical uses:
 
 The browser plugin needs the Playwright browsers on the agent's machine and tells you the install command if they are missing.
 
+### Run control
+
+- **Run history:** every automation run is kept with a timeline of its steps, tool calls, tokens and status.
+- **Cancel and re-run:** cancel a running automation, stop all runs of an agent at once, or re-run a past run.
+- **Run limits:** cap the tokens, tool calls and model requests per step. A run that reaches a limit stops, and an agent that fails several runs in a row is paused.
+- **Tool policies:** per-agent rules that allow, deny or require approval for a tool. Rules match on plugin and function name, argument values, time of day or what the run has already used. Only users who may approve can change them.
+
 ### Teams and operations
 
 ![Approvals page](docs/images/approvals.png)
 
 - Users, roles and permissions, with agents shared with a role for use without editing.
 - Approvals in the web UI or through a dedicated Telegram bot.
-- Audit log of tool calls and approval decisions, agent activity logs, and the status, last run time and per-step results of each automation. Only the latest run of an automation is kept, not a history of past runs.
+- Audit log of tool calls and approval decisions and agent activity logs.
 - Monthly token limit per user.
 - Execution **nodes** with enrollment tokens, capability tags and offline alerts.
 - Two-factor authentication and single sign-on (OpenID Connect).
@@ -182,6 +190,7 @@ Tests: `dotnet test OmniAgent.slnx`
 - Self-registration is off by default; administrators create accounts.
 - Commands, file access, Git, the browser and local MCP servers require the separate `AgentHostAccess` permission. If an agent's owner loses it, those capabilities are removed when the agent loads its configuration.
 - Folder and command allowlists are enforced in code and match exactly. Tools that write or delete files, run commands, send messages or make non-read HTTP calls ask for human approval by default; you can change this per tool for each agent. MCP servers have their own approval mode, which defaults to asking for every tool that is not marked read-only.
+- The Telegram and Discord plugins ignore messages until `AllowedUsers` is set.
 - Every worker has its own token, stored as a hash, and its API and SignalR calls are bound to that agent.
 - Model API keys, plugin credential fields, MCP headers and OAuth tokens, automation API keys, node tokens and approval bot tokens are encrypted before they reach the database with the key from `StringEncryption:DefaultPassPhrase`; other settings are stored as plain text. Exported JSON never contains secrets.
 - Outbound HTTP is checked against SSRF, including DNS rebinding. Private addresses need an explicit allowlist.
@@ -265,6 +274,10 @@ Traefik reads Docker through a read-only socket proxy. Set your email for Let's 
 Ideas, not commitments:
 
 - Fallback models per agent, used when the first one fails or hits a limit
+- A *for each* step that repeats steps for every item of a list
+- A step that waits for a free-text answer from a person, beyond the yes-or-no decision of the escalation step
+- Agent memory: remember, recall and forget facts across runs
+- Calling one automation from another
 - More starter automations and skills
 
 ## License

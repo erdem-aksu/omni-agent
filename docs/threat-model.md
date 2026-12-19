@@ -77,17 +77,19 @@ Everything below is untrusted text that can end up in the model's context and th
 - **Isolation.** Agent containers run as non-root, drop all capabilities and have a process limit (see the README).
 - **Sharing limits.** Members of a shared role cannot edit, export or configure an agent. Agents with host access or access to other agents cannot be used by members.
 - **Budget.** An optional monthly token limit per user.
+- **Tool policies.** Per-agent rules can allow, deny or require approval for a tool by plugin and function name, argument values, time window or how much the current automation run has used. They are evaluated in `ToolApprovalFilter` before the default approval setting.
+- **Run limits.** Automations can be capped by tokens, tool calls and model requests per step. A run that reaches a cap stops, and an agent that fails several runs in a row is paused. Runs can be cancelled, and all runs of an agent can be stopped at once.
+- **Run history.** Each automation run is stored with its steps, tool calls and approval decisions.
+- **Child process environment.** Processes started by plugins receive only the variables listed in `ProcessEnvironment:AllowedVariables`.
+- **Chat channels.** The Telegram and Discord plugins ignore incoming messages until `AllowedUsers` is set.
 
 ## Known gaps
 
-Some of these are being fixed ("in the process of being fixed"); the others are accepted limits that operators must plan around.
+These are accepted limits that operators must plan around.
 
 | Gap | Status |
 | --- | --- |
-| Steps executed in *Direct* mode skip the approval check that tool calls made by the model go through. | Being fixed |
-| An automation without steps can start an automatically planned run without a review. | Being fixed |
-| The text shown to an approver is truncated, so a long argument list may hide part of the action. | Being fixed |
-| Child processes started by plugins can inherit the worker's environment variables, which may include secrets. | Being fixed |
+| The text shown to an approver is shortened for long argument lists, so part of the action may be hidden. | Accepted: command-line arguments are shown separately, but read the full request on the Approvals page |
 | An approved command, an external agent or a local MCP server runs with the worker's operating system rights. It can reach anything that account can, including approval files and, on the server's machine, its configuration. | Accepted: run workers under a separate account, container or machine |
 | MCP servers over HTTP are not classified by what they can do. | Accepted: review them before sharing an agent |
 | `X-Gitlab-Token` and `X-API-Key` triggers have no replay protection. | Accepted |
