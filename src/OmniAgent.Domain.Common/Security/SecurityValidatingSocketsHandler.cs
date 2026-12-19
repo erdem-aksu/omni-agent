@@ -11,8 +11,7 @@ public static class SecurityValidatingSocketsHandler
 {
     public static SocketsHttpHandler Create(IConfiguration configuration)
     {
-        var allowedPrivateHosts = (configuration["Security:AllowPrivateNetworkHosts"] ?? string.Empty)
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var allowedPrivateHosts = HttpSecurityValidator.GetAllowedPrivateHosts(configuration);
 
         return new SocketsHttpHandler
         {
@@ -23,10 +22,17 @@ public static class SecurityValidatingSocketsHandler
                 var addresses = await Dns.GetHostAddressesAsync(endPoint.Host, cancellationToken);
                 var uri = context.InitialRequestMessage.RequestUri!;
 
-                // A different host means a configured proxy, which is trusted and often on the private network.
                 var isProxy = !string.Equals(endPoint.Host.Trim('[', ']'), uri.Host.Trim('[', ']'), StringComparison.OrdinalIgnoreCase);
+                var connectUri = uri;
 
-                if (!isProxy && !HttpSecurityValidator.IsAllowedPrivateHost(uri, allowedPrivateHosts))
+                if (isProxy)
+                {
+                    // The proxy resolves the target itself, so the target can only be checked by URL here.
+                    await HttpSecurityValidator.ValidateUrlAsync(uri.ToString(), allowedPrivateHosts);
+                    connectUri = new UriBuilder(uri.Scheme, endPoint.Host, endPoint.Port).Uri;
+                }
+
+                if (!HttpSecurityValidator.IsAllowedPrivateHost(connectUri, allowedPrivateHosts))
                 {
                     // Validate the very addresses we connect to, so DNS rebinding cannot swap them after the URL check.
                     foreach (var address in addresses)

@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
 
 namespace OmniAgent.Agents;
 
@@ -11,6 +12,10 @@ public static class HttpSecurityValidator
 {
     private const int MaxRequestSize = 10 * 1024 * 1024; // 10MB
     private const int MaxResponseSize = 10 * 1024 * 1024; // 10MB
+
+    public static string[] GetAllowedPrivateHosts(IConfiguration configuration) =>
+        (configuration["Security:AllowPrivateNetworkHosts"] ?? string.Empty)
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     public static Task ValidateUrlAsync(string url) => ValidateUrlAsync(url, null);
 

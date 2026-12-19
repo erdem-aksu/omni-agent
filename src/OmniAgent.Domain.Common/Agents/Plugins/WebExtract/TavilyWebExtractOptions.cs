@@ -4,7 +4,7 @@ namespace OmniAgent.Agents.Plugins.WebExtract;
 
 public class TavilyWebExtractOptions
 {
-    public HttpClient? HttpClient { get; set; }
+    public required HttpClient HttpClient { get; set; }
 
     public int MaxLength { get; set; } = 10000;
 

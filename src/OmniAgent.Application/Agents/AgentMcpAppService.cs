@@ -12,6 +12,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using OmniAgent.Extensions;
 using OmniAgent.Permissions;
+using OmniAgent.Security;
 using Volo.Abp;
 using Volo.Abp.Auditing;
 using Volo.Abp.Caching;
@@ -87,6 +88,12 @@ public class AgentMcpAppService : OmniAgentAppService, IAgentMcpAppService
             return null;
         }
 
+        if (discovery.Value<JArray>("code_challenge_methods_supported") is { } pkceMethods &&
+            pkceMethods.All(m => m.Value<string>() != OAuthPkce.ChallengeMethod))
+        {
+            return null;
+        }
+
         var redirectUri = $"{_configuration["App:SelfUrl"]!.TrimEnd('/')}/api/integration/mcp/auth";
         var registrationRequest = new
         {
@@ -114,13 +121,15 @@ public class AgentMcpAppService : OmniAgentAppService, IAgentMcpAppService
             return null;
         }
 
+        var codeVerifier = OAuthPkce.CreateVerifier();
         var data = new
         {
             agentId = input.AgentId,
             endpoint = input.Endpoint,
             clientId,
             tokenEndpoint = discovery.Value<string>("token_endpoint"),
-            redirectUri
+            redirectUri,
+            codeVerifier
         };
 
         await _authCache.SetAsync(
@@ -147,7 +156,9 @@ public class AgentMcpAppService : OmniAgentAppService, IAgentMcpAppService
                 ["client_id"] = clientId,
                 ["redirect_uri"] = redirectUri,
                 ["scope"] = scope,
-                ["state"] = stateKey.ToString()
+                ["state"] = stateKey.ToString(),
+                ["code_challenge"] = OAuthPkce.CreateChallenge(codeVerifier),
+                ["code_challenge_method"] = OAuthPkce.ChallengeMethod
             }
         );
 

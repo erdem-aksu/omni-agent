@@ -1,4 +1,3 @@
-using System;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,8 +13,7 @@ public class SecurityValidatingHttpMessageHandler : DelegatingHandler, ITransien
 
     public SecurityValidatingHttpMessageHandler(IConfiguration configuration)
     {
-        _allowedPrivateHosts = (configuration["Security:AllowPrivateNetworkHosts"] ?? string.Empty)
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        _allowedPrivateHosts = HttpSecurityValidator.GetAllowedPrivateHosts(configuration);
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(

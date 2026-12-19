@@ -36,33 +36,17 @@ public class OmniAgentDomainCommonModule : AbpModule
                 .SetHandlerLifetime(TimeSpan.FromMinutes(5));
         }
 
-        context.Services.AddHttpClient("AgentHttpPlugin")
-            .ConfigurePrimaryHttpMessageHandler(
-                (_, services) => SecurityValidatingSocketsHandler.Create(services.GetRequiredService<IConfiguration>())
-            )
-            .AddHttpMessageHandler<SecurityValidatingHttpMessageHandler>()
-            .SetHandlerLifetime(TimeSpan.FromMinutes(5));
+        string[] pluginClients = ["AgentHttpPlugin", "AgentSkillGitHub", "McpClient", "WebSearch", "WebExtract", "Twitter"];
 
-        context.Services.AddHttpClient("CommonPlugin")
-            .ConfigurePrimaryHttpMessageHandler(
-                (_, services) => SecurityValidatingSocketsHandler.Create(services.GetRequiredService<IConfiguration>())
-            )
-            .AddHttpMessageHandler<SecurityValidatingHttpMessageHandler>()
-            .SetHandlerLifetime(TimeSpan.FromMinutes(2));
-
-        context.Services.AddHttpClient("AgentSkillGitHub")
-            .ConfigurePrimaryHttpMessageHandler(
-                (_, services) => SecurityValidatingSocketsHandler.Create(services.GetRequiredService<IConfiguration>())
-            )
-            .AddHttpMessageHandler<SecurityValidatingHttpMessageHandler>()
-            .SetHandlerLifetime(TimeSpan.FromMinutes(5));
-
-        context.Services.AddHttpClient("McpClient")
-            .ConfigurePrimaryHttpMessageHandler(
-                (_, services) => SecurityValidatingSocketsHandler.Create(services.GetRequiredService<IConfiguration>())
-            )
-            .AddHttpMessageHandler<SecurityValidatingHttpMessageHandler>()
-            .SetHandlerLifetime(TimeSpan.FromMinutes(5));
+        foreach (var name in pluginClients)
+        {
+            context.Services.AddHttpClient(name)
+                .ConfigurePrimaryHttpMessageHandler(
+                    (_, services) => SecurityValidatingSocketsHandler.Create(services.GetRequiredService<IConfiguration>())
+                )
+                .AddHttpMessageHandler<SecurityValidatingHttpMessageHandler>()
+                .SetHandlerLifetime(TimeSpan.FromMinutes(5));
+        }
     }
 
 }

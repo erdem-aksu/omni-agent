@@ -17,10 +17,10 @@ public class TavilyWebExtract : IWebExtract
     private readonly string _apiKey;
     private readonly TavilyWebExtractOptions _options;
 
-    public TavilyWebExtract(string apiKey, TavilyWebExtractOptions? options = null)
+    public TavilyWebExtract(string apiKey, TavilyWebExtractOptions options)
     {
         _apiKey = apiKey ?? throw new ArgumentNullException(nameof(apiKey));
-        _options = options ?? new TavilyWebExtractOptions();
+        _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
     public async Task<IAsyncEnumerable<TextSearchResult>> ExtractContentAsync(
@@ -37,7 +37,7 @@ public class TavilyWebExtract : IWebExtract
             return AsyncEnumerable.Empty<TextSearchResult>();
         }
 
-        using var httpClient = _options.HttpClient ?? new HttpClient();
+        using var httpClient = _options.HttpClient;
         httpClient.DefaultRequestHeaders.Clear();
         httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
 

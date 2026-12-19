@@ -269,7 +269,7 @@ public class AgentKnowledgeAppService : OmniAgentAppService, IAgentKnowledgeAppS
     {
         var builder = Kernel.CreateBuilder();
 
-        var httpClient = _httpClientFactory.CreateClient("EmbeddingModelProvider");
+        var httpClient = _httpClientFactory.CreateClient("ModelProviderEmbedding");
 
         var embeddingApiKey = _stringEncryptionService.Decrypt(agent.ModelConfig.EmbeddingApiKey);
         var embeddingModel = Check.NotNullOrWhiteSpace(agent.ModelConfig.EmbeddingModel, nameof(agent.ModelConfig.EmbeddingModel));

@@ -137,7 +137,8 @@ public class IntegrationController : OmniAgentControllerBase
             ["grant_type"] = "authorization_code",
             ["code"] = code,
             ["redirect_uri"] = data.Value<string>("redirectUri") ?? "",
-            ["client_id"] = data.Value<string>("clientId") ?? ""
+            ["client_id"] = data.Value<string>("clientId") ?? "",
+            ["code_verifier"] = data.Value<string>("codeVerifier") ?? ""
         };
 
         try

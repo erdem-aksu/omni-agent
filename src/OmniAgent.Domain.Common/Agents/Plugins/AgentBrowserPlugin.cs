@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Playwright;
 using Microsoft.SemanticKernel;
 
@@ -58,6 +59,38 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
                 (string.Equals(uri.Host, domain.Trim(), StringComparison.OrdinalIgnoreCase) ||
                  uri.Host.EndsWith("." + domain.Trim(), StringComparison.OrdinalIgnoreCase))
         );
+    }
+
+    public static async Task<bool> IsRequestAllowedAsync(
+        string? url,
+        bool isMainFrameNavigation,
+        IReadOnlyList<string> allowedDomains,
+        IReadOnlyCollection<string> allowedPrivateHosts)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        if (uri.Scheme is "data" or "blob" or "about")
+        {
+            return true;
+        }
+
+        if (uri.Scheme is not ("http" or "https") || (isMainFrameNavigation && !IsDomainAllowed(url, allowedDomains)))
+        {
+            return false;
+        }
+
+        try
+        {
+            await HttpSecurityValidator.ValidateUrlAsync(url!, allowedPrivateHosts);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     [KernelFunction("BrowserNavigate")]
@@ -208,6 +241,21 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
         }
     }
 
+    private async Task RouteRequestAsync(IRoute route, string[] allowedPrivateHosts)
+    {
+        var request = route.Request;
+        var isMainFrameNavigation = request.IsNavigationRequest && request.Frame.ParentFrame == null;
+
+        if (await IsRequestAllowedAsync(request.Url, isMainFrameNavigation, AllowedDomains, allowedPrivateHosts))
+        {
+            await route.ContinueAsync();
+        }
+        else
+        {
+            await route.AbortAsync("blockedbyclient");
+        }
+    }
+
     private async Task<IPage> EnsurePageAsync()
     {
         if (_page != null && !_page.IsClosed)
@@ -219,18 +267,26 @@ public class AgentBrowserPlugin : BaseAgentPlugin, IAgentBrowserPlugin
         {
             _playwright ??= await Playwright.CreateAsync();
 
-            var profileDirectory = ResolveProfileDirectory();
-            if (profileDirectory != null)
+            if (_context == null)
             {
-                _context ??= await _playwright.Chromium.LaunchPersistentContextAsync(
-                    profileDirectory,
-                    new BrowserTypeLaunchPersistentContextOptions { Headless = Headless }
+                var profileDirectory = ResolveProfileDirectory();
+                if (profileDirectory != null)
+                {
+                    _context = await _playwright.Chromium.LaunchPersistentContextAsync(
+                        profileDirectory,
+                        new BrowserTypeLaunchPersistentContextOptions { Headless = Headless }
+                    );
+                }
+                else
+                {
+                    _browser ??= await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = Headless });
+                    _context = await _browser.NewContextAsync();
+                }
+
+                var allowedPrivateHosts = HttpSecurityValidator.GetAllowedPrivateHosts(
+                    LazyServiceProvider.LazyGetRequiredService<IConfiguration>()
                 );
-            }
-            else
-            {
-                _browser ??= await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = Headless });
-                _context ??= await _browser.NewContextAsync();
+                await _context.RouteAsync("**/*", route => RouteRequestAsync(route, allowedPrivateHosts));
             }
         }
         catch (Exception ex)
