@@ -1,0 +1,194 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
+using NSubstitute;
+using OmniAgent.Agents.Plugins;
+using Shouldly;
+using Xunit;
+
+namespace OmniAgent.Agents;
+
+public class RemoteApprovalGateTests : IDisposable
+{
+    private const string Token = "node-token";
+
+    private readonly IApprovalAppService _approvalAppService = Substitute.For<IApprovalAppService>();
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"omniagent-remote-approval-{Guid.NewGuid():N}");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Without_a_node_token_the_timeout_overload_should_refuse_and_not_call_the_server()
+    {
+        var gate = CreateGate(token: null);
+
+        var exception = await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 30));
+
+        exception.Message.ShouldContain("not connected to a server");
+        await _approvalAppService.DidNotReceiveWithAnyArgs().CreateForClientAsync(default!);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Without_a_node_token_the_configuration_overload_should_use_the_local_approval_files(string? token)
+    {
+        var gate = CreateGate(token);
+        var configuration = new AgentPluginConfigurationDictionary
+        {
+            ["AllowedRoots"] = new List<string> { _root },
+            ["ApprovalDirectory"] = Path.Combine(_root, "approvals"),
+            ["ApprovalTimeoutSeconds"] = 1
+        };
+
+        var exception = await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync(configuration, "Delete file", "FileSystem"));
+
+        exception.Message.ShouldNotContain("not connected to a server");
+        await _approvalAppService.DidNotReceiveWithAnyArgs().CreateForClientAsync(default!);
+        await _approvalAppService.DidNotReceiveWithAnyArgs().GetDecisionForClientAsync(default!);
+    }
+
+    [Fact]
+    public async Task Approved_request_should_be_created_for_the_agent_and_let_the_action_run()
+    {
+        var agentId = Guid.NewGuid();
+        var gate = CreateGate(Token, agentId);
+        ApprovalCreateDto? created = null;
+        _approvalAppService.CreateForClientAsync(Arg.Do<ApprovalCreateDto>(x => created = x)).Returns(Guid.NewGuid());
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Approved);
+        var before = DateTimeOffset.UtcNow;
+
+        await gate.EnsureApprovedAsync("Delete file", "FileSystem", 60);
+
+        created.ShouldNotBeNull();
+        created.Token.ShouldBe(Token);
+        created.AgentId.ShouldBe(agentId);
+        created.Action.ShouldBe("Delete file");
+        created.PluginName.ShouldBe("FileSystem");
+        created.ExternalId.ShouldNotBeNullOrWhiteSpace();
+        created.ExpiresAtUtc.ShouldBeInRange(before.AddSeconds(59), DateTimeOffset.UtcNow.AddSeconds(61));
+        await _approvalAppService.Received(1).GetDecisionForClientAsync(
+            Arg.Is<ApprovalDecisionDto>(x => x.Token == Token && x.ExternalId == created.ExternalId)
+        );
+    }
+
+    [Fact]
+    public async Task Configuration_overload_should_default_to_five_minutes()
+    {
+        var gate = CreateGate(Token);
+        ApprovalCreateDto? created = null;
+        _approvalAppService.CreateForClientAsync(Arg.Do<ApprovalCreateDto>(x => created = x)).Returns(Guid.NewGuid());
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Approved);
+
+        await gate.EnsureApprovedAsync(new AgentPluginConfigurationDictionary(), "Delete file", "FileSystem");
+
+        created.ShouldNotBeNull().ExpiresAtUtc.ShouldBeInRange(DateTimeOffset.UtcNow.AddSeconds(295), DateTimeOffset.UtcNow.AddSeconds(301));
+    }
+
+    [Fact]
+    public async Task Configuration_overload_should_honor_the_configured_timeout()
+    {
+        var gate = CreateGate(Token);
+        ApprovalCreateDto? created = null;
+        _approvalAppService.CreateForClientAsync(Arg.Do<ApprovalCreateDto>(x => created = x)).Returns(Guid.NewGuid());
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Approved);
+
+        await gate.EnsureApprovedAsync(
+            new AgentPluginConfigurationDictionary { ["ApprovalTimeoutSeconds"] = 90 },
+            "Delete file",
+            "FileSystem"
+        );
+
+        created.ShouldNotBeNull().ExpiresAtUtc.ShouldBeInRange(DateTimeOffset.UtcNow.AddSeconds(85), DateTimeOffset.UtcNow.AddSeconds(91));
+    }
+
+    [Fact]
+    public async Task Rejected_request_should_stop_the_action()
+    {
+        var gate = CreateGate(Token);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Rejected);
+
+        var exception = await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 60));
+
+        exception.Message.ShouldBe("Action was rejected by the approver: Delete file");
+    }
+
+    [Fact]
+    public async Task Decision_should_be_polled_until_it_is_no_longer_pending()
+    {
+        var gate = CreateGate(Token);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>())
+            .Returns(ApprovalRequestStatus.Pending, ApprovalRequestStatus.Approved);
+
+        await gate.EnsureApprovedAsync("Delete file", "FileSystem", 60);
+
+        await _approvalAppService.Received(2).GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>());
+    }
+
+    [Fact]
+    public async Task Unanswered_request_should_time_out_with_a_clear_message()
+    {
+        var gate = CreateGate(Token);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Pending);
+
+        var exception = await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 0));
+
+        exception.Message.ShouldBe("Approval timed out after 1s: Delete file");
+    }
+
+    [Fact]
+    public async Task Expired_request_should_be_reported_as_timed_out()
+    {
+        var gate = CreateGate(Token);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Expired);
+
+        var exception = await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 60));
+
+        exception.Message.ShouldBe("Approval timed out after 60s: Delete file");
+    }
+
+    [Fact]
+    public async Task Chat_should_be_told_when_the_request_opens_and_how_it_was_decided()
+    {
+        var gate = CreateGate(Token);
+        var notifications = new List<bool?>();
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Rejected);
+
+        using (ChatApprovalNotifier.Begin(
+                   approved =>
+                   {
+                       notifications.Add(approved);
+
+                       return Task.CompletedTask;
+                   }
+               ))
+        {
+            await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 60));
+        }
+
+        notifications.ShouldBe([null, false]);
+    }
+
+    private RemoteApprovalGate CreateGate(string? token, Guid? agentId = null) =>
+        new(
+            _approvalAppService,
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(
+                    new Dictionary<string, string?>
+                    {
+                        ["Agent:NodeToken"] = token,
+                        ["Agent:Id"] = (agentId ?? Guid.NewGuid()).ToString()
+                    }
+                )
+                .Build()
+        );
+}

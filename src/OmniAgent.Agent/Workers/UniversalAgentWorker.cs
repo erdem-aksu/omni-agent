@@ -613,7 +613,7 @@ public class UniversalAgentWorker : BackgroundWorkerBase
         await TryDisposeRetiredKernelsAsync();
     }
 
-    internal Task<AutomationExecutionResult> EnqueueAutomationAsync(AutomationExecutionContext context, CancellationToken cancellationToken)
+    internal virtual Task<AutomationExecutionResult> EnqueueAutomationAsync(AutomationExecutionContext context, CancellationToken cancellationToken)
     {
         if (_isPaused)
         {

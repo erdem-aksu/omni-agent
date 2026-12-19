@@ -1,0 +1,374 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.SemanticKernel;
+using OmniAgent.Agents.Execution;
+using OmniAgent.Agents.Plugins;
+using OmniAgent.SemanticKernel;
+using Shouldly;
+using Xunit;
+
+namespace OmniAgent.Agents;
+
+public class AutomationExecutionEngineTests
+{
+    private readonly List<string> _calls = [];
+    private readonly AutomationExecutionEngine _engine = new(
+        new AutomationStepConditionEvaluator(new AutomationStepPromptBuilder()),
+        new AutomationStepExecutor(new AutomationStepPromptBuilder(), [])
+    );
+
+    [Fact]
+    public async Task Timeout_should_stop_the_run_and_report_it()
+    {
+        var kernel = CreateKernel(
+            Tool(
+                "Hang",
+                async (CancellationToken token) =>
+                {
+                    await Task.Delay(Timeout.Infinite, token);
+
+                    return "never";
+                }
+            ),
+            Recorder("B")
+        );
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Hang"), Step(2, "B"));
+        automation.Timeout = TimeSpan.FromSeconds(1);
+        var context = CreateContext(kernel, automation);
+
+        var result = await _engine.ExecuteAutomationAsync(context);
+
+        result.Success.ShouldBeFalse();
+        result.Message.ShouldNotBeNull().ShouldContain("The automation timed out after 1 seconds");
+        context.TimedOut.ShouldBeTrue();
+        automation.Status.ShouldBe(AutomationStatus.Failed);
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Failed_step_should_be_retried_and_report_the_retry_count()
+    {
+        var attempts = 0;
+        var kernel = CreateKernel(
+            Tool(
+                "Flaky",
+                () =>
+                {
+                    Record("Flaky");
+
+                    return ++attempts == 1 ? throw new InvalidOperationException("first attempt fails") : "ok";
+                }
+            )
+        );
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Flaky"));
+        automation.MaxRetries = 1;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["Flaky", "Flaky"]);
+        result.StepResults.ShouldHaveSingleItem().RetryCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Step_should_not_be_retried_after_a_tool_changed_something_outside_the_agent()
+    {
+        var kernel = CreateKernel(
+            Tool("Send", () => "sent", hasSideEffects: true),
+            Tool(
+                "SendThenFail",
+                async Task<string> (Kernel kernel) =>
+                {
+                    await kernel.Plugins["Local"]["Send"].InvokeAsync(kernel);
+                    Record("SendThenFail");
+
+                    throw new InvalidOperationException("boom");
+                }
+            )
+        );
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "SendThenFail"));
+        automation.MaxRetries = 3;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        _calls.ShouldBe(["SendThenFail"]);
+        var stepResult = result.StepResults.ShouldHaveSingleItem();
+        stepResult.SideEffectCompleted.ShouldBeTrue();
+        stepResult.RetryCount.ShouldBe(0);
+        stepResult.ErrorMessage.ShouldNotBeNull().ShouldContain("is not retried because a tool had already changed something");
+        automation.Steps[0].ErrorMessage.ShouldBe(stepResult.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Read_only_tool_should_not_mark_a_side_effect()
+    {
+        var kernel = CreateKernel(Tool("Read", () => "data"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Read"));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.StepResults.ShouldHaveSingleItem().SideEffectCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Tool_with_side_effects_should_mark_the_step()
+    {
+        var kernel = CreateKernel(Tool("Send", () => "sent", hasSideEffects: true));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Send"));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        result.StepResults.ShouldHaveSingleItem().SideEffectCompleted.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, new string[0])]
+    [InlineData(true, new[] { "B" })]
+    public async Task Broken_condition_should_fail_the_step_and_follow_continue_on_failure(
+        bool continueOnStepFailure,
+        string[] expectedCalls)
+    {
+        var kernel = CreateKernel(Recorder("A"), Recorder("B"));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            Step(1, "A", condition: "when the site is down"),
+            Step(2, "B")
+        );
+        automation.ContinueOnStepFailure = continueOnStepFailure;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        result.Message.ShouldNotBeNull().ShouldContain("Step 1: Failed");
+        result.Message.ShouldContain("when the site is down");
+        automation.Steps[0].Status.ShouldBe(AutomationStepStatus.Failed);
+        automation.Steps[0].ErrorMessage.ShouldNotBeNull().ShouldContain("when the site is down");
+        _calls.ShouldBe(expectedCalls);
+    }
+
+    [Fact]
+    public async Task Unmet_condition_should_skip_the_step_without_failing_the_run()
+    {
+        var kernel = CreateKernel(Recorder("A"), Recorder("B"));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            Step(1, "A", condition: "1 == 2"),
+            Step(2, "B", condition: "1 == 1")
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        result.Message.ShouldNotBeNull().ShouldContain("Step 1: Skipped");
+        result.Message.ShouldContain("Step 2: Completed");
+        automation.Steps[0].Status.ShouldBe(AutomationStepStatus.Skipped);
+        _calls.ShouldBe(["B"]);
+    }
+
+    [Theory]
+    [InlineData(StepExecutionMode.Sequential)]
+    [InlineData(StepExecutionMode.Parallel)]
+    public async Task Step_should_be_skipped_when_a_dependency_failed(StepExecutionMode mode)
+    {
+        var kernel = CreateKernel(Tool("Fail", string () => throw new InvalidOperationException("boom")), Recorder("B"));
+        var automation = CreateAutomation(mode, Step(1, "Fail"), Step(2, "B", [1]));
+        automation.ContinueOnStepFailure = true;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        result.Message.ShouldNotBeNull().ShouldContain("Step 2: Skipped");
+        automation.Steps[1].Status.ShouldBe(AutomationStepStatus.Skipped);
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Sequential_mode_should_follow_step_order_instead_of_list_position()
+    {
+        var kernel = CreateKernel(Recorder("A"), Recorder("B"), Recorder("C"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(3, "C"), Step(1, "A"), Step(2, "B"));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["A", "B", "C"]);
+    }
+
+    [Theory]
+    [InlineData(false, new string[0])]
+    [InlineData(true, new[] { "B" })]
+    public async Task Sequential_mode_should_stop_at_the_first_failure_unless_told_to_continue(
+        bool continueOnStepFailure,
+        string[] expectedCalls)
+    {
+        var kernel = CreateKernel(Tool("Fail", string () => throw new InvalidOperationException("boom")), Recorder("B"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Fail"), Step(2, "B"));
+        automation.ContinueOnStepFailure = continueOnStepFailure;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        result.StepResults.Count.ShouldBe(expectedCalls.Length + 1);
+        _calls.ShouldBe(expectedCalls);
+    }
+
+    [Fact]
+    public async Task Parallel_mode_should_run_independent_steps_at_the_same_time()
+    {
+        var arrived = 0;
+        var bothArrived = new TaskCompletionSource();
+
+        async Task<string> MeetAsync()
+        {
+            if (Interlocked.Increment(ref arrived) == 2)
+            {
+                bothArrived.SetResult();
+            }
+
+            await bothArrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            return "met";
+        }
+
+        var kernel = CreateKernel(Tool("One", MeetAsync), Tool("Two", MeetAsync));
+        var automation = CreateAutomation(StepExecutionMode.Parallel, Step(1, "One"), Step(2, "Two"));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        result.CompletedSteps.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Parallel_mode_should_wait_for_dependencies()
+    {
+        var kernel = CreateKernel(
+            Tool(
+                "Slow",
+                async () =>
+                {
+                    await Task.Delay(300);
+
+                    return Record("A");
+                }
+            ),
+            Recorder("B")
+        );
+        var automation = CreateAutomation(StepExecutionMode.Parallel, Step(2, "B", [1]), Step(1, "Slow"));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["A", "B"]);
+    }
+
+    [Fact]
+    public async Task Parallel_mode_should_reject_circular_dependencies()
+    {
+        var kernel = CreateKernel(Recorder("A"), Recorder("B"));
+        var automation = CreateAutomation(StepExecutionMode.Parallel, Step(1, "A", [2]), Step(2, "B", [1]));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        result.Message.ShouldNotBeNull().ShouldContain("Circular dependencies detected");
+        _calls.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(StepExecutionMode.Sequential)]
+    [InlineData(StepExecutionMode.Parallel)]
+    public async Task Duplicate_step_orders_should_fail_the_run(StepExecutionMode mode)
+    {
+        var kernel = CreateKernel(Recorder("A"), Recorder("B"));
+        var automation = CreateAutomation(mode, Step(1, "A"), Step(1, "B"));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        result.Message.ShouldBe("Step orders must be unique.");
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Unknown_step_mode_should_fail_the_run()
+    {
+        var kernel = CreateKernel(Recorder("A"));
+        var automation = CreateAutomation((StepExecutionMode) 99, Step(1, "A"));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        result.Message.ShouldNotBeNull().ShouldContain("Unknown step execution mode");
+    }
+
+    private string Record(string name)
+    {
+        lock (_calls)
+        {
+            _calls.Add(name);
+        }
+
+        return name;
+    }
+
+    private KernelFunction Recorder(string name) => Tool(name, () => Record(name));
+
+    private static KernelFunction Tool(string name, Delegate body, bool hasSideEffects = false) =>
+        KernelFunctionFactory.CreateFromMethod(
+            body,
+            new KernelFunctionFromMethodOptions
+            {
+                FunctionName = name,
+                AdditionalMetadata = hasSideEffects
+                    ? new ReadOnlyDictionary<string, object?>(
+                        new Dictionary<string, object?> { [HasSideEffectsAttribute.MetadataKey] = true }
+                    )
+                    : null
+            }
+        );
+
+    private static Kernel CreateKernel(params KernelFunction[] functions)
+    {
+        var kernel = new Kernel();
+        kernel.ImportPluginFromFunctions("Local", functions);
+        kernel.FunctionInvocationFilters.Add(new SideEffectTrackingFilter());
+
+        return kernel;
+    }
+
+    private static AutomationStepDto Step(int order, string action, int[]? dependencies = null, string? condition = null) =>
+        new()
+        {
+            Order = order,
+            Name = $"Step {order}",
+            Action = $"Local-{action}",
+            ExecutionType = AutomationStepExecutionType.Direct,
+            Dependencies = [.. dependencies ?? []],
+            Condition = condition
+        };
+
+    private static AutomationDto CreateAutomation(StepExecutionMode mode, params AutomationStepDto[] steps) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            Name = "Nightly",
+            Description = "Runs",
+            StepMode = mode,
+            MaxRetries = 0,
+            Steps = [.. steps]
+        };
+
+    private static AutomationExecutionContext CreateContext(Kernel kernel, AutomationDto automation) =>
+        new()
+        {
+            Kernel = kernel,
+            Automation = automation,
+            Agent = new AgentDto { Name = "Bot", Description = "Bot" }
+        };
+}

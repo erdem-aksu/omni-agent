@@ -13,8 +13,6 @@ namespace OmniAgent.Workers;
 
 public class UniversalAgentWorkerFileWatchManager : ITransientDependency
 {
-    private const int DebounceMilliseconds = 2000;
-
     private readonly IClock _clock;
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly Lock _pendingLock = new();
@@ -31,6 +29,8 @@ public class UniversalAgentWorkerFileWatchManager : ITransientDependency
     private UniversalAgentWorker Worker => LazyServiceProvider.LazyGetRequiredService<UniversalAgentWorker>();
 
     public List<AutomationDto> FileWatchAutomations { get; } = [];
+
+    internal TimeSpan DebounceDelay { get; set; } = TimeSpan.FromSeconds(2);
 
     public async Task StartAsync()
     {
@@ -90,7 +90,7 @@ public class UniversalAgentWorkerFileWatchManager : ITransientDependency
         }
     }
 
-    private void OnFileEvent(AutomationDto automation, WatcherChangeTypes changeType, string fullPath)
+    internal void OnFileEvent(AutomationDto automation, WatcherChangeTypes changeType, string fullPath)
     {
         var fileChangeType = ToFileWatchChangeType(changeType);
         if (fileChangeType == FileWatchChangeTypes.None || !automation.WatchChangeTypes.HasFlag(fileChangeType))
@@ -128,7 +128,7 @@ public class UniversalAgentWorkerFileWatchManager : ITransientDependency
     {
         try
         {
-            await Task.Delay(DebounceMilliseconds, cts.Token);
+            await Task.Delay(DebounceDelay, cts.Token);
         }
         catch (OperationCanceledException)
         {
