@@ -13,6 +13,7 @@ using OmniAgent.Emailing;
 using OmniAgent.EntityFrameworkCore;
 using Shouldly;
 using Volo.Abp;
+using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Identity;
 using Volo.Abp.ObjectMapping;
@@ -320,6 +321,108 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Supervisor_Should_Persist_Failed_Attempts_And_Fail_The_Agent_Past_The_Threshold()
+    {
+        var node = await CreateNodeAsync(x => x.Kind = NodeKind.Docker);
+        var agent = await CreateAgentAsync(node.Id);
+        var supervisor = ServiceProvider.GetRequiredService<IAgentSupervisorJob>();
+
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            await supervisor.ExecuteAsync();
+
+            var retried = await AgentRepository.GetAsync(agent.Id);
+
+            retried.FailedAttempts.ShouldBe(attempt);
+            retried.Status.ShouldBe(AgentStatus.Running);
+        }
+
+        await supervisor.ExecuteAsync();
+
+        var failed = await AgentRepository.GetAsync(agent.Id);
+
+        failed.Status.ShouldBe(AgentStatus.Error);
+        failed.FailedAttempts.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Supervisor_Should_Reset_Failed_Attempts_Of_A_Stopped_Local_Agent()
+    {
+        var node = await CreateNodeAsync();
+        var agent = await CreateAgentAsync(node.Id, status: AgentStatus.Stopped);
+
+        agent.ContainerId = null;
+        agent.FailedAttempts = 2;
+        await AgentRepository.UpdateAsync(agent, autoSave: true);
+
+        await ServiceProvider.GetRequiredService<IAgentSupervisorJob>().ExecuteAsync();
+
+        (await AgentRepository.GetAsync(agent.Id)).FailedAttempts.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Create_And_Update_Jobs_Should_Fail_For_An_Unknown_Agent_And_Skip_Agents_That_Need_Nothing()
+    {
+        var node = await CreateNodeAsync(x => x.Kind = NodeKind.Docker);
+        var running = await CreateAgentAsync(node.Id);
+        var creating = await CreateAgentAsync(node.Id, status: AgentStatus.Creating);
+        var deleted = await CreateAgentAsync(node.Id, status: AgentStatus.Creating);
+        var createJob = ServiceProvider.GetRequiredService<IAgentCreateJob>();
+        var updateJob = ServiceProvider.GetRequiredService<IAgentUpdateJob>();
+
+        await AgentRepository.DeleteAsync(deleted, autoSave: true);
+
+        await Should.ThrowAsync<EntityNotFoundException>(() => createJob.ExecuteAsync(new AgentCreateJobArgs(Guid.NewGuid())));
+        await Should.ThrowAsync<EntityNotFoundException>(() => updateJob.ExecuteAsync(new AgentUpdateJobArgs(Guid.NewGuid())));
+
+        await createJob.ExecuteAsync(new AgentCreateJobArgs(running.Id));
+        await createJob.ExecuteAsync(new AgentCreateJobArgs(deleted.Id));
+        await updateJob.ExecuteAsync(new AgentUpdateJobArgs(creating.Id) { NewStatus = AgentStatus.Running });
+        await updateJob.ExecuteAsync(new AgentUpdateJobArgs(deleted.Id) { NewStatus = AgentStatus.Running });
+
+        (await AgentRepository.GetAsync(running.Id)).Status.ShouldBe(AgentStatus.Running);
+        (await AgentRepository.GetAsync(creating.Id)).Status.ShouldBe(AgentStatus.Creating);
+    }
+
+    [Theory]
+    [InlineData(AgentStatus.Running)]
+    [InlineData(AgentStatus.Restarting)]
+    public async Task Update_Job_Should_Recreate_A_Docker_Agent_That_Has_No_Container(AgentStatus newStatus)
+    {
+        var node = await CreateNodeAsync(x => x.Kind = NodeKind.Docker);
+        var agent = await CreateAgentAsync(node.Id, status: AgentStatus.Error);
+        var jobs = (FakeJobManager)ServiceProvider.GetRequiredService<IHangfireJobManager>();
+
+        agent.ContainerId = null;
+        await AgentRepository.UpdateAsync(agent, autoSave: true);
+
+        await ServiceProvider.GetRequiredService<IAgentUpdateJob>()
+            .ExecuteAsync(new AgentUpdateJobArgs(agent.Id) { NewStatus = newStatus });
+
+        (await AgentRepository.GetAsync(agent.Id)).Status.ShouldBe(AgentStatus.Creating);
+        jobs.Jobs.ShouldBe([typeof(IAgentCreateJob)]);
+    }
+
+    [Fact]
+    public async Task Moving_An_Agent_That_Is_Creating_Should_Be_Refused()
+    {
+        var source = await CreateNodeAsync();
+        var target = await CreateNodeAsync();
+        var agent = await CreateAgentAsync(source.Id, status: AgentStatus.Creating);
+
+        using (UseUser(agent.UserId))
+        {
+            var exception = await Should.ThrowAsync<UserFriendlyException>(
+                () => WithUnitOfWorkAsync(async () => await MoveAgentAsync(agent, target.Id))
+            );
+
+            exception.Message.ShouldContain("being created");
+        }
+
+        (await AgentRepository.GetAsync(agent.Id)).ContainerId.ShouldBe("container");
+    }
+
+    [Fact]
     public async Task Docker_Node_Should_Not_Be_Saved_Without_An_Api_Address()
     {
         await Should.ThrowAsync<AbpValidationException>(
@@ -375,6 +478,20 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
 
         reloaded.NodeId.ShouldBe(source.Id);
         reloaded.ContainerId.ShouldBe("container");
+        jobs.Enqueued.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Reassign_Should_Not_Move_An_Agent_That_Is_Creating()
+    {
+        var tag = $"t-{Guid.NewGuid():N}";
+        var (source, target) = await CreateDockerPairAsync(tag, optIn: true);
+        var agent = await CreateAgentAsync(source.Id, tag, AgentStatus.Creating);
+        var jobs = new FakeJobManager();
+
+        await ReassignAsync([source, target], new FakeContainerRemover(true), jobs);
+
+        (await AgentRepository.GetAsync(agent.Id)).NodeId.ShouldBe(source.Id);
         jobs.Enqueued.ShouldBe(0);
     }
 
@@ -644,23 +761,6 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
         public bool Result { get; set; } = true;
 
         public Task<bool> TryRemoveAsync(Node node, Guid agentId) => Task.FromResult(Result);
-    }
-
-    private sealed class FakeJobManager : IHangfireJobManager
-    {
-        public int Enqueued { get; private set; }
-
-        public List<Type> Jobs { get; } = [];
-
-        public Task<string> EnqueueAsync<TJob>(object? args = null, string queue = "default", TimeSpan? delay = null)
-        {
-            Enqueued++;
-            Jobs.Add(typeof(TJob));
-
-            return Task.FromResult(string.Empty);
-        }
-
-        public Task<bool> DeleteAsync(string jobId) => Task.FromResult(true);
     }
 
     private sealed class FakeEmailer : IWorkflowEmailer
