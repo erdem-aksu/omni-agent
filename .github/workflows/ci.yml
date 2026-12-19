@@ -27,3 +27,5 @@ jobs:
         run: dotnet test test/OmniAgent.Application.Tests/OmniAgent.Application.Tests.csproj -v q
       - name: Run EntityFrameworkCore tests
         run: dotnet test test/OmniAgent.EntityFrameworkCore.Tests/OmniAgent.EntityFrameworkCore.Tests.csproj -v q
+      - name: Run Blazor tests
+        run: dotnet test test/OmniAgent.Blazor.Tests/OmniAgent.Blazor.Tests.csproj -v q
