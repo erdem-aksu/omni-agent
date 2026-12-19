@@ -23,6 +23,21 @@ public class Node : FullAuditedAggregateRoot<Guid>
     [DisableAuditing]
     public string? TokenHash { get; set; }
 
+    public string? ApiEndpoint { get; set; }
+
+    public string? WebEndpoint { get; set; }
+
+    public string? DockerNetwork { get; set; }
+
+    public string? ContainerImage { get; set; }
+
+    public string? RegistryServerAddress { get; set; }
+
+    public string? RegistryUsername { get; set; }
+
+    [DisableAuditing]
+    public string? RegistryPassword { get; set; }
+
     public DateTime? LastHeartbeatAtUtc { get; set; }
 
     public string? Version { get; set; }

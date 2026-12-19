@@ -7,6 +7,7 @@ using Docker.DotNet;
 using Docker.DotNet.Models;
 using OmniAgent.Data;
 using OmniAgent.Extensions;
+using OmniAgent.Nodes;
 using OmniAgent.Settings;
 using Volo.Abp;
 using Volo.Abp.Data;
@@ -85,15 +86,8 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
 
         var agentSettings = (await _settingProvider.GetAllAsync(
             [
-                OmniAgentSettings.Agent.ContainerImage,
-                OmniAgentSettings.Agent.ContainerImageServerAddress,
-                OmniAgentSettings.Agent.ContainerImageUsername,
-                OmniAgentSettings.Agent.ContainerImagePassword,
                 OmniAgentSettings.Agent.WorkerPeriod,
-                OmniAgentSettings.Agent.MaxConcurrentAutomations,
-                OmniAgentSettings.Agent.ApiEndpoint,
-                OmniAgentSettings.Agent.WebEndpoint,
-                OmniAgentSettings.Agent.DockerNetwork
+                OmniAgentSettings.Agent.MaxConcurrentAutomations
             ]
         )).ToDictionary(s => s.Name, s => s.Value);
 
@@ -120,13 +114,12 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
         CreateContainerResponse container;
         try
         {
+            var image = NodeContainerConfig.GetImage(agent.Node);
             var imageExists = true;
 
             try
             {
-                await dockerClient.Images.InspectImageAsync(
-                    agentSettings[OmniAgentSettings.Agent.ContainerImage] + ":" + agent.Version
-                );
+                await dockerClient.Images.InspectImageAsync($"{image}:{agent.Version}");
             }
             catch (DockerApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
             {
@@ -138,18 +131,21 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
                 await dockerClient.Images.CreateImageAsync(
                     new ImagesCreateParameters
                     {
-                        FromImage = agentSettings[OmniAgentSettings.Agent.ContainerImage],
+                        FromImage = image,
                         Tag = agent.Version
                     },
                     new AuthConfig
                     {
-                        Username = agentSettings[OmniAgentSettings.Agent.ContainerImageUsername],
-                        Password = agentSettings[OmniAgentSettings.Agent.ContainerImagePassword],
-                        ServerAddress = agentSettings[OmniAgentSettings.Agent.ContainerImageServerAddress]
+                        Username = agent.Node.RegistryUsername ?? string.Empty,
+                        Password = _stringEncryptionService.Decrypt(agent.Node.RegistryPassword) ?? string.Empty,
+                        ServerAddress = agent.Node.RegistryServerAddress ?? string.Empty
                     },
                     new Progress<JSONMessage>()
                 );
             }
+
+            var apiEndpoint = agent.Node.ApiEndpoint
+                              ?? throw new InvalidOperationException($"Node '{agent.Node.Name}' has no API address.");
 
             var containerEnv = new List<string>
             {
@@ -157,13 +153,13 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
                 $"Agent__Id={agent.Id}",
                 $"Agent__Name={agent.Name}",
                 $"Agent__Version={agent.Version}",
-                $"Agent__ClientToken={AgentClientTokens.Issue(agent)}",
+                $"Agent__ClientToken={await IssueClientTokenAsync(agent.Id)}",
                 $"Agent__WorkerPeriod={agentSettings[OmniAgentSettings.Agent.WorkerPeriod]}",
                 $"Agent__MaxConcurrentAutomations={agentSettings[OmniAgentSettings.Agent.MaxConcurrentAutomations]}",
                 $"Agent__CpuQuota={agent.ResourceLimits.CpuQuota ?? 10000}",
                 $"Agent__MemoryLimit={(agent.ResourceLimits.MemoryLimit ?? 256L) * 1024 * 1024}",
-                $"RemoteServices__Default__BaseUrl={agentSettings[OmniAgentSettings.Agent.ApiEndpoint]}",
-                $"IdentityClients__Default__Authority={agentSettings[OmniAgentSettings.Agent.ApiEndpoint]}"
+                $"RemoteServices__Default__BaseUrl={apiEndpoint}",
+                $"IdentityClients__Default__Authority={apiEndpoint}"
             };
 
             if (!string.IsNullOrEmpty(agent.Node.Token))
@@ -171,20 +167,23 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
                 containerEnv.Add($"Agent__NodeToken={_stringEncryptionService.Decrypt(agent.Node.Token)}");
             }
 
-            var webEndpoint = agentSettings[OmniAgentSettings.Agent.WebEndpoint];
-
-            if (!string.IsNullOrWhiteSpace(webEndpoint))
+            if (!string.IsNullOrWhiteSpace(agent.Node.WebEndpoint))
             {
-                containerEnv.Add($"App__WebUrl={webEndpoint}");
+                containerEnv.Add($"App__WebUrl={agent.Node.WebEndpoint}");
+                containerEnv.Add($"IdentityClients__Web__Authority={agent.Node.WebEndpoint}");
             }
 
-            var dockerNetwork = agentSettings[OmniAgentSettings.Agent.DockerNetwork];
+            var dockerNetwork = agent.Node.DockerNetwork;
 
             container = await dockerClient.Containers.CreateContainerAsync(
                 new CreateContainerParameters
                 {
-                    Image = agentSettings[OmniAgentSettings.Agent.ContainerImage] + ":" + agent.Version,
+                    Image = $"{image}:{agent.Version}",
                     Env = containerEnv,
+                    Labels = new Dictionary<string, string>
+                    {
+                        { NodeContainerConfig.LabelName, NodeContainerConfig.GetFingerprint(agent.Node) }
+                    },
                     Name = $"omni-agent-{agent.Id}",
                     HostConfig = new HostConfig
                     {
@@ -196,7 +195,7 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
                         MemorySwap = (agent.ResourceLimits.MemoryLimit ?? 256L) * 1024 * 1024 * 2,
                         CPUQuota = agent.ResourceLimits.CpuQuota ?? 10000,
                         CPUShares = agent.ResourceLimits.CpuShares ?? 64,
-                        BlkioWeight = agent.ResourceLimits.BlkioWeight ?? 500,
+                        BlkioWeight = agent.ResourceLimits.BlkioWeight.GetValueOrDefault(),
                         SecurityOpt = ["no-new-privileges"],
                         CapDrop = ["ALL"],
                         PidsLimit = 512
@@ -255,6 +254,11 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
                 "running" => AgentStatus.Running,
                 _ => AgentStatus.Error
             };
+
+            if (agent.Status == AgentStatus.Error)
+            {
+                await dockerClient.StopAgentContainerAsync(agent.Id);
+            }
         }
         else
         {
@@ -262,5 +266,16 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
         }
 
         await _unitOfWorkManager.Current!.SaveChangesAsync();
+    }
+
+    private async Task<string> IssueClientTokenAsync(Guid agentId)
+    {
+        using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
+
+        var token = AgentClientTokens.Issue(await _agentRepository.GetAsync(agentId));
+
+        await unitOfWork.CompleteAsync();
+
+        return token;
     }
 }

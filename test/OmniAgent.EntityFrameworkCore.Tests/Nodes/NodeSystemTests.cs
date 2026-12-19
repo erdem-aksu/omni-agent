@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using OmniAgent.Agents;
 using OmniAgent.BackgroundJobs;
@@ -13,9 +14,12 @@ using Shouldly;
 using Volo.Abp;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Identity;
+using Volo.Abp.ObjectMapping;
 using Volo.Abp.Security.Claims;
+using Volo.Abp.Security.Encryption;
 using Volo.Abp.Timing;
 using Volo.Abp.Uow;
+using Volo.Abp.Validation;
 using Xunit;
 
 namespace OmniAgent.Nodes;
@@ -28,6 +32,14 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
     private IRepository<Node, Guid> NodeRepository => ServiceProvider.GetRequiredService<IRepository<Node, Guid>>();
 
     private IRepository<Agent, Guid> AgentRepository => ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>();
+
+    private SwitchableContainerRemover ContainerRemover => (SwitchableContainerRemover)ServiceProvider.GetRequiredService<INodeContainerRemover>();
+
+    protected override void AfterAddApplication(IServiceCollection services)
+    {
+        services.Replace(ServiceDescriptor.Singleton<INodeContainerRemover>(new SwitchableContainerRemover()));
+        services.Replace(ServiceDescriptor.Singleton<IHangfireJobManager>(new FakeJobManager()));
+    }
 
     [Fact]
     public async Task Enroll_Should_Accept_A_Registration_Token_Only_Once()
@@ -186,6 +198,7 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
                     Name = node.Name,
                     Kind = NodeKind.Docker,
                     Host = "npipe://./pipe/docker_engine",
+                    ApiEndpoint = "http://host.docker.internal:44313",
                     Tags = [" GPU ", "gpu"],
                     ConcurrencyStamp = node.ConcurrencyStamp
                 }
@@ -199,6 +212,89 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
         item.IsDisabled.ShouldBeTrue();
         item.IsEnrolled.ShouldBeTrue();
         item.Kind.ShouldBe(NodeKind.LocalWorker);
+    }
+
+    [Theory]
+    [InlineData(NodeKind.Docker, AgentStatus.Creating)]
+    [InlineData(NodeKind.LocalWorker, AgentStatus.Restarting)]
+    public async Task Moving_An_Agent_With_A_Container_Should_Clear_It_And_Rebuild_On_The_New_Node(NodeKind targetKind, AgentStatus expected)
+    {
+        var source = await CreateNodeAsync();
+        var target = await CreateNodeAsync(x => x.Kind = targetKind);
+        var agent = await CreateAgentAsync(source.Id);
+
+        using (UseUser(agent.UserId))
+        {
+            await WithUnitOfWorkAsync(async () => await MoveAgentAsync(agent, target.Id));
+        }
+
+        var moved = await AgentRepository.GetAsync(agent.Id);
+
+        moved.NodeId.ShouldBe(target.Id);
+        moved.ContainerId.ShouldBeNull();
+        moved.ClientTokenHash.ShouldBeNull();
+        moved.Status.ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task Agent_Should_Stay_On_Its_Docker_Node_When_The_Container_Cannot_Be_Removed()
+    {
+        var source = await CreateNodeAsync(x => x.Kind = NodeKind.Docker);
+        var target = await CreateNodeAsync();
+        var agent = await CreateAgentAsync(source.Id);
+
+        ContainerRemover.Result = false;
+
+        using (UseUser(agent.UserId))
+        {
+            await Should.ThrowAsync<UserFriendlyException>(
+                () => WithUnitOfWorkAsync(async () => await MoveAgentAsync(agent, target.Id))
+            );
+        }
+
+        var unchanged = await AgentRepository.GetAsync(agent.Id);
+
+        unchanged.ContainerId.ShouldBe("container");
+        unchanged.ClientTokenHash.ShouldBe(agent.ClientTokenHash);
+    }
+
+    [Fact]
+    public async Task Docker_Node_Should_Not_Be_Saved_Without_An_Api_Address()
+    {
+        await Should.ThrowAsync<AbpValidationException>(
+            () => NodeAppService.UpsertAsync(CreateDockerDto())
+        );
+    }
+
+    [Fact]
+    public async Task Registry_Password_Should_Be_Stored_Encrypted_Hidden_And_Kept_When_Left_Empty()
+    {
+        var encryption = ServiceProvider.GetRequiredService<IStringEncryptionService>();
+        var dto = CreateDockerDto();
+        dto.ApiEndpoint = "http://host.docker.internal:44313";
+        dto.RegistryPassword = "secret";
+
+        var created = await NodeAppService.UpsertAsync(dto);
+        var stored = await NodeRepository.GetAsync(created.Id);
+
+        stored.RegistryPassword.ShouldNotBeNullOrEmpty();
+        stored.RegistryPassword.ShouldNotBe("secret");
+        encryption.Decrypt(stored.RegistryPassword).ShouldBe("secret");
+        ServiceProvider.GetRequiredService<IObjectMapper>().Map<Node, NodeUpsertDto>(stored).RegistryPassword.ShouldBeNull();
+
+        dto.Id = created.Id;
+        dto.ConcurrencyStamp = created.ConcurrencyStamp;
+        dto.RegistryPassword = null;
+
+        var updated = await NodeAppService.UpsertAsync(dto);
+
+        (await NodeRepository.GetAsync(created.Id)).RegistryPassword.ShouldBe(stored.RegistryPassword);
+
+        dto.ConcurrencyStamp = updated.ConcurrencyStamp;
+        dto.RegistryPassword = "other";
+        await NodeAppService.UpsertAsync(dto);
+
+        encryption.Decrypt((await NodeRepository.GetAsync(created.Id)).RegistryPassword).ShouldBe("other");
     }
 
     [Theory]
@@ -288,6 +384,14 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
         return (source, target);
     }
 
+    private static NodeUpsertDto CreateDockerDto() =>
+        new()
+        {
+            Name = $"node-{Guid.NewGuid():N}",
+            Kind = NodeKind.Docker,
+            Host = "npipe://./pipe/docker_engine"
+        };
+
     private Task<Node> CreateNodeAsync(Action<Node>? configure = null)
     {
         var node = new Node(Guid.NewGuid()) { Name = $"node-{Guid.NewGuid():N}", Kind = NodeKind.LocalWorker };
@@ -340,6 +444,26 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
             }
         );
 
+    private Task<AgentDto> MoveAgentAsync(Agent agent, Guid nodeId) =>
+        ServiceProvider.GetRequiredService<IAgentAppService>().UpsertAsync(
+            new AgentUpsertDto
+            {
+                Id = agent.Id,
+                Name = agent.Name,
+                Version = agent.Version,
+                NodeId = nodeId,
+                Status = agent.Status,
+                ConcurrencyStamp = agent.ConcurrencyStamp,
+                ModelConfig = new AgentModelConfigUpsertDto
+                {
+                    Type = AgentModelProviderIds.OpenAI,
+                    Model = "gpt-test",
+                    ApiKey = "key",
+                    ConcurrencyStamp = agent.ModelConfig.ConcurrencyStamp
+                }
+            }
+        );
+
     private IDisposable UseAgentClient(Guid agentId) =>
         UsePrincipal(
             new Claim(AbpClaimTypes.ClientId, AgentClientConsts.ClientId),
@@ -355,6 +479,13 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
     private sealed class FakeContainerRemover(bool result) : INodeContainerRemover
     {
         public Task<bool> TryRemoveAsync(Node node, Guid agentId) => Task.FromResult(result);
+    }
+
+    private sealed class SwitchableContainerRemover : INodeContainerRemover
+    {
+        public bool Result { get; set; } = true;
+
+        public Task<bool> TryRemoveAsync(Node node, Guid agentId) => Task.FromResult(Result);
     }
 
     private sealed class FakeJobManager : IHangfireJobManager

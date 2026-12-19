@@ -5,6 +5,7 @@ using Docker.DotNet;
 using Docker.DotNet.Models;
 using OmniAgent.Data;
 using OmniAgent.Extensions;
+using OmniAgent.Nodes;
 using Volo.Abp.Data;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Entities;
@@ -62,7 +63,7 @@ public class AgentUpdateJob : IAgentUpdateJob, ITransientDependency
             return;
         }
 
-        if (agent.ContainerId == null)
+        if (agent.ContainerId == null || agent.Node.Kind != NodeKind.Docker)
         {
             switch (args.NewStatus)
             {
@@ -105,12 +106,20 @@ public class AgentUpdateJob : IAgentUpdateJob, ITransientDependency
 
         switch (args.NewStatus)
         {
-            case AgentStatus.Running when !container.State.Running:
-                await dockerClient.Containers.StartContainerAsync($"omni-agent-{agent.Id}", new ContainerStartParameters());
+            case AgentStatus.Running:
+                if (!container.State.Running)
+                {
+                    await dockerClient.Containers.StartContainerAsync($"omni-agent-{agent.Id}", new ContainerStartParameters());
+                }
+
                 agent.Status = AgentStatus.Running;
                 break;
-            case AgentStatus.Stopped when container.State.Running:
-                await dockerClient.Containers.StopContainerAsync($"omni-agent-{agent.Id}", new ContainerStopParameters());
+            case AgentStatus.Stopped:
+                if (container.State.Running)
+                {
+                    await dockerClient.Containers.StopContainerAsync($"omni-agent-{agent.Id}", new ContainerStopParameters());
+                }
+
                 agent.Status = AgentStatus.Stopped;
                 break;
             case AgentStatus.Restarting:

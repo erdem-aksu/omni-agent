@@ -31,15 +31,19 @@ public partial class NodeToNodeListDtoMapper : MapperBase<Node, NodeListDto>
 public partial class ServerToNodeUpsertDtoMapper : TwoWayMapperBase<Node, NodeUpsertDto>
 {
     [MapperIgnoreTarget(nameof(NodeUpsertDto.Config))]
+    [MapperIgnoreTarget(nameof(NodeUpsertDto.RegistryPassword))]
     public override partial NodeUpsertDto Map(Node source);
 
     [MapperIgnoreTarget(nameof(NodeUpsertDto.Config))]
+    [MapperIgnoreTarget(nameof(NodeUpsertDto.RegistryPassword))]
     public override partial void Map(Node source, NodeUpsertDto destination);
 
     [MapperIgnoreTarget(nameof(Node.Config))]
+    [MapperIgnoreTarget(nameof(Node.RegistryPassword))]
     public override partial Node ReverseMap(NodeUpsertDto destination);
 
     [MapperIgnoreTarget(nameof(Node.Config))]
+    [MapperIgnoreTarget(nameof(Node.RegistryPassword))]
     public override partial void ReverseMap(NodeUpsertDto destination, Node source);
 }
 

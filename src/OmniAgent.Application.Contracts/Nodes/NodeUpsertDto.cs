@@ -17,6 +17,21 @@ public class NodeUpsertDto : EntityDto<Guid?>, IHasConcurrencyStamp
     [DisableAuditing]
     public string? Config { get; set; }
 
+    public string? ApiEndpoint { get; set; }
+
+    public string? WebEndpoint { get; set; }
+
+    public string? DockerNetwork { get; set; }
+
+    public string? ContainerImage { get; set; }
+
+    public string? RegistryServerAddress { get; set; }
+
+    public string? RegistryUsername { get; set; }
+
+    [DisableAuditing]
+    public string? RegistryPassword { get; set; }
+
     public int MaxAgents { get; set; }
 
     public List<string> Tags { get; set; } = [];

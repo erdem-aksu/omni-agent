@@ -16,7 +16,7 @@ namespace OmniAgent.Workers;
 
 public class UniversalAgentWorkerAutomationScheduler : ITransientDependency
 {
-    public IAbpLazyServiceProvider LazyServiceProvider { get; set; } = null!;
+    public IAbpLazyServiceProvider LazyServiceProvider { get; set; }
 
     private readonly IClock _clock;
     private readonly ITimezoneProvider _timezoneProvider;
@@ -199,7 +199,9 @@ public class UniversalAgentWorkerAutomationScheduler : ITransientDependency
             ? TimeZoneInfo.Utc
             : _timezoneProvider.GetTimeZoneInfo(automation.TimeZone);
 
-        return CronExpression.Parse(automation.Cron).GetNextOccurrence(fromUtc, timeZone);
+        return !string.IsNullOrEmpty(automation.Cron)
+            ? CronExpression.Parse(automation.Cron).GetNextOccurrence(fromUtc, timeZone)
+            : null;
     }
 
     private string L(string name)

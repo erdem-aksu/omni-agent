@@ -21,6 +21,7 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
 {
     private const int MaxRestartAttempts = 3;
     private const int HangHeartbeatThresholdSeconds = 180;
+    private const int StuckRestartSeconds = 120;
 
     private static readonly ConcurrentDictionary<Guid, int> _failedAttempts = new();
 
@@ -109,9 +110,57 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
             }
         }
 
+        var failedAgents = await _agentRepository.GetListAsync(
+            x => x.Status == AgentStatus.Error && x.Node.Kind == NodeKind.Docker && !x.Node.IsDisabled
+        );
+
+        foreach (var agent in failedAgents.Where(x => !moved.Contains(x.Id)))
+        {
+            if (nodeById.TryGetValue(agent.NodeId, out var node))
+            {
+                await RecreateStaleContainerAsync(agent, node);
+            }
+        }
+
+        var stuckBefore = DateTime.UtcNow.AddSeconds(-StuckRestartSeconds);
+        var stuckAgents = await _agentRepository.GetListAsync(
+            x => x.Status == AgentStatus.Restarting && x.LastModificationTime < stuckBefore
+        );
+
+        foreach (var agent in stuckAgents.Where(x => !moved.Contains(x.Id)))
+        {
+            await _hangfireJobManager.EnqueueAsync<IAgentUpdateJob>(
+                new AgentUpdateJobArgs(agent.Id) { NewStatus = AgentStatus.Running }
+            );
+        }
+
         if (dirty)
         {
             await _unitOfWorkManager.Current!.SaveChangesAsync();
+        }
+    }
+
+    private async Task RecreateStaleContainerAsync(Agent agent, Node node)
+    {
+        try
+        {
+            using var dockerClient = NodeDockerClientFactory.CreateClient(node, _stringEncryptionService);
+
+            var container = await dockerClient.Containers.InspectContainerAsync($"omni-agent-{agent.Id}");
+
+            if (!NodeContainerConfig.IsCurrent(node, container.Config?.Labels))
+            {
+                agent.ContainerId = container.ID;
+                await EnqueueCreateAsync(agent);
+            }
+        }
+        catch (DockerApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            // ignore
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Docker supervisor failed for agent {AgentId}", agent.Id);
         }
     }
 
@@ -189,9 +238,21 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
                 }
 
                 agent.ContainerId = null;
-                agent.Status = AgentStatus.Creating;
-                await _unitOfWorkManager.Current!.SaveChangesAsync();
-                await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(agent.Id));
+                await EnqueueCreateAsync(agent);
+                return false;
+            }
+
+            if (!NodeContainerConfig.IsCurrent(node, container.Config?.Labels))
+            {
+                if (RegisterFailedAttempt(agent.Id))
+                {
+                    agent.Status = AgentStatus.Error;
+                    await dockerClient.StopAgentContainerAsync(agent.Id);
+                    return true;
+                }
+
+                agent.ContainerId = container.ID;
+                await EnqueueCreateAsync(agent);
                 return false;
             }
 
@@ -200,6 +261,7 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
                 if (RegisterFailedAttempt(agent.Id))
                 {
                     agent.Status = AgentStatus.Error;
+                    await dockerClient.StopAgentContainerAsync(agent.Id);
                     return true;
                 }
 
@@ -212,6 +274,7 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
                 if (RegisterFailedAttempt(agent.Id))
                 {
                     agent.Status = AgentStatus.Error;
+                    await dockerClient.StopAgentContainerAsync(agent.Id);
                     return true;
                 }
 
@@ -240,6 +303,13 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
 
             return dirty;
         }
+    }
+
+    private async Task EnqueueCreateAsync(Agent agent)
+    {
+        agent.Status = AgentStatus.Creating;
+        await _unitOfWorkManager.Current!.SaveChangesAsync();
+        await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(agent.Id));
     }
 
     private static bool RegisterFailedAttempt(Guid agentId)

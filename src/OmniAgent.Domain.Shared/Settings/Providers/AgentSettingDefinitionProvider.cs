@@ -1,4 +1,3 @@
-using System;
 using FluentValidation;
 using OmniAgent.Permissions;
 using Volo.Abp.Settings;
@@ -13,57 +12,6 @@ public class AgentSettingDefinitionProvider : SettingDefinitionProviderBase
 
         context.Add(
             new SettingDefinition(
-                    OmniAgentSettings.Agent.ContainerImageServerAddress,
-                    null,
-                    L("Setting:Agent.ContainerImageServerAddress")
-                ).SetValueType<string>()
-                .SetPermission(OmniAgentPermissions.Settings.Default)
-                .SetValidation<string>(r => r.MaximumLength(256), StringLocalizerFactory)
-                .WithProviders(
-                    DefaultValueSettingValueProvider.ProviderName,
-                    GlobalSettingValueProvider.ProviderName
-                )
-                .SetGroup(group),
-            new SettingDefinition(
-                    OmniAgentSettings.Agent.ContainerImage,
-                    "omni-agent",
-                    L("Setting:Agent.ContainerImage"),
-                    isEncrypted: true
-                ).SetValueType<string>()
-                .SetPermission(OmniAgentPermissions.Settings.Default)
-                .SetValidation<string>(r => r.MaximumLength(256), StringLocalizerFactory)
-                .WithProviders(
-                    DefaultValueSettingValueProvider.ProviderName,
-                    GlobalSettingValueProvider.ProviderName
-                )
-                .SetGroup(group),
-            new SettingDefinition(
-                    OmniAgentSettings.Agent.ContainerImageUsername,
-                    null,
-                    L("Setting:Agent.ContainerImageUsername"),
-                    isEncrypted: true
-                ).SetValueType<string>()
-                .SetPermission(OmniAgentPermissions.Settings.Default)
-                .SetValidation<string>(r => r.MaximumLength(256), StringLocalizerFactory)
-                .WithProviders(
-                    DefaultValueSettingValueProvider.ProviderName,
-                    GlobalSettingValueProvider.ProviderName
-                )
-                .SetGroup(group),
-            new SettingDefinition(
-                    OmniAgentSettings.Agent.ContainerImagePassword,
-                    null,
-                    L("Setting:Agent.ContainerImagePassword"),
-                    isEncrypted: true
-                ).SetValueType<string>()
-                .SetPermission(OmniAgentPermissions.Settings.Default)
-                .SetValidation<string>(r => r.MaximumLength(256), StringLocalizerFactory)
-                .WithProviders(
-                    DefaultValueSettingValueProvider.ProviderName,
-                    GlobalSettingValueProvider.ProviderName
-                )
-                .SetGroup(group),
-            new SettingDefinition(
                     OmniAgentSettings.Agent.LatestVersion,
                     "1.0.0",
                     L("Setting:Agent.LatestVersion"),
@@ -71,42 +19,6 @@ public class AgentSettingDefinitionProvider : SettingDefinitionProviderBase
                 ).SetValueType<string>()
                 .SetPermission(OmniAgentPermissions.Settings.Default)
                 .SetValidation<string>(r => r.MaximumLength(32), StringLocalizerFactory)
-                .WithProviders(
-                    DefaultValueSettingValueProvider.ProviderName,
-                    GlobalSettingValueProvider.ProviderName
-                )
-                .SetGroup(group),
-            new SettingDefinition(
-                    OmniAgentSettings.Agent.ApiEndpoint,
-                    "https://localhost:44313",
-                    L("Setting:Agent.ApiEndpoint")
-                ).SetValueType<string>()
-                .SetPermission(OmniAgentPermissions.Settings.Default)
-                .SetValidation<string>(r => r.Must(s => Uri.TryCreate(s, UriKind.Absolute, out _)), StringLocalizerFactory)
-                .WithProviders(
-                    DefaultValueSettingValueProvider.ProviderName,
-                    GlobalSettingValueProvider.ProviderName
-                )
-                .SetGroup(group),
-            new SettingDefinition(
-                    OmniAgentSettings.Agent.WebEndpoint,
-                    null,
-                    L("Setting:Agent.WebEndpoint")
-                ).SetValueType<string>()
-                .SetPermission(OmniAgentPermissions.Settings.Default)
-                .SetValidation<string>(r => r.Must(s => string.IsNullOrEmpty(s) || Uri.TryCreate(s, UriKind.Absolute, out _)), StringLocalizerFactory)
-                .WithProviders(
-                    DefaultValueSettingValueProvider.ProviderName,
-                    GlobalSettingValueProvider.ProviderName
-                )
-                .SetGroup(group),
-            new SettingDefinition(
-                    OmniAgentSettings.Agent.DockerNetwork,
-                    null,
-                    L("Setting:Agent.DockerNetwork")
-                ).SetValueType<string>()
-                .SetPermission(OmniAgentPermissions.Settings.Default)
-                .SetValidation<string>(r => r.MaximumLength(128), StringLocalizerFactory)
                 .WithProviders(
                     DefaultValueSettingValueProvider.ProviderName,
                     GlobalSettingValueProvider.ProviderName

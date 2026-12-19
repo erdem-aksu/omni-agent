@@ -130,6 +130,11 @@ public class NodeAppService : OmniAgentAppService, INodeAppService
             entity.Config = _stringEncryptionService.Encrypt(input.Config)!;
         }
 
+        if (!string.IsNullOrEmpty(input.RegistryPassword))
+        {
+            entity.RegistryPassword = _stringEncryptionService.Encrypt(input.RegistryPassword);
+        }
+
         if (input.Id.HasValue)
         {
             await _nodeRepository.UpdateAsync(entity);

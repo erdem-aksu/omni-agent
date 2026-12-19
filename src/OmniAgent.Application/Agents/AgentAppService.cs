@@ -38,6 +38,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
     private readonly IDistributedCache<string> _authCache;
     private readonly AgentModelProviderValidator _agentModelProviderValidator;
     private readonly LocalAgentLauncher _localAgentLauncher;
+    private readonly INodeContainerRemover _containerRemover;
     private readonly AgentHostAccessChecker _agentHostAccessChecker;
     private readonly AgentShareAccessChecker _agentShareAccessChecker;
     private readonly IRepository<AgentSkill, Guid> _agentSkillRepository;
@@ -62,6 +63,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         IDistributedCache<string> authCache,
         AgentModelProviderValidator agentModelProviderValidator,
         LocalAgentLauncher localAgentLauncher,
+        INodeContainerRemover containerRemover,
         AgentHostAccessChecker agentHostAccessChecker,
         AgentShareAccessChecker agentShareAccessChecker,
         IRepository<AgentSkill, Guid> agentSkillRepository,
@@ -78,6 +80,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         _authCache = authCache;
         _agentModelProviderValidator = agentModelProviderValidator;
         _localAgentLauncher = localAgentLauncher;
+        _containerRemover = containerRemover;
         _agentHostAccessChecker = agentHostAccessChecker;
     }
 
@@ -444,12 +447,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 var chosen = candidates.FirstOrDefault(x => x.Node.Id == entity.NodeId)
                              ?? throw new UserFriendlyException(L["NoAvailableNode"]);
 
-                if (entity.ContainerId != null && chosen.Node.Kind != NodeKind.Docker)
-                {
-                    throw new UserFriendlyException(L["NodeKindMismatch"]);
-                }
-
                 CheckPlacement(chosen, GetRequiredPlugins(input), entity.RequiredTags);
+                await DetachFromNodeAsync(entity, oldNodeId, chosen.Node);
             }
             else if (!entity.RequiredTags.ToHashSet().SetEquals(oldRequiredTags))
             {
@@ -599,6 +598,31 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
     }
 
     private sealed record NodeCandidate(Node Node, int AgentCount);
+
+    private async Task DetachFromNodeAsync(Agent entity, Guid oldNodeId, Node target)
+    {
+        var oldNode = await _nodeRepository.GetAsync(oldNodeId);
+
+        if (oldNode.Kind == NodeKind.Docker)
+        {
+            if (entity.ContainerId != null && !await _containerRemover.TryRemoveAsync(oldNode, entity.Id))
+            {
+                throw new UserFriendlyException(L["NodeContainerRemovalFailed", oldNode.Name]);
+            }
+        }
+        else
+        {
+            _localAgentLauncher.TryStop(entity.Id);
+        }
+
+        entity.ContainerId = null;
+        entity.ClientTokenHash = null;
+
+        if (target.Kind == NodeKind.Docker && entity.Status is AgentStatus.Running or AgentStatus.Restarting or AgentStatus.Error)
+        {
+            entity.Status = AgentStatus.Creating;
+        }
+    }
 
     private void CheckPlacement(NodeCandidate candidate, List<string> requiredPlugins, List<string> requiredTags)
     {

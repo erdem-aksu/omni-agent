@@ -17,4 +17,4 @@ docker build -f "etc/docker/agent/Dockerfile.runtime" -t "${IMAGE}:${VERSION}" "
 
 echo ""
 echo "Built agent image: ${IMAGE}:${VERSION}"
-echo "Next: in Settings -> Agent, make sure Container image is '${IMAGE}' and Latest version is '${VERSION}'."
+echo "Next: make sure the Docker node's Container image is '${IMAGE}' (or empty) and Settings -> Agent Latest version is '${VERSION}'."

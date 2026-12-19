@@ -55,21 +55,7 @@ public static class OmniAgentSettings
 
     public static class Agent
     {
-        public const string ContainerImage = Prefix + ".Agent.ContainerImage";
-
-        public const string ContainerImageUsername = Prefix + ".Agent.ContainerImageUsername";
-
-        public const string ContainerImagePassword = Prefix + ".Agent.ContainerImagePassword";
-
-        public const string ContainerImageServerAddress = Prefix + ".Agent.ContainerImageServerAddress";
-
         public const string LatestVersion = Prefix + ".Agent.LatestVersion";
-
-        public const string ApiEndpoint = Prefix + ".Agent.ApiEndpoint";
-
-        public const string WebEndpoint = Prefix + ".Agent.WebEndpoint";
-
-        public const string DockerNetwork = Prefix + ".Agent.DockerNetwork";
 
         public const string WorkerPeriod = Prefix + ".Agent.WorkerPeriod";
 

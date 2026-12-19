@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218125541_ToolApprovals";
+    public override string LastMigrationId => "20261219101827_NodeDockerSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1760,6 +1760,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<string>("ApiEndpoint")
+                    .HasColumnType("text");
+
                 b.Property<string>("Capabilities")
                     .HasColumnType("text");
 
@@ -1771,6 +1774,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("ConcurrencyStamp");
 
                 b.Property<string>("Config")
+                    .HasColumnType("text");
+
+                b.Property<string>("ContainerImage")
                     .HasColumnType("text");
 
                 b.Property<DateTime>("CreationTime")
@@ -1788,6 +1794,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("DeletionTime")
                     .HasColumnType("timestamp without time zone")
                     .HasColumnName("DeletionTime");
+
+                b.Property<string>("DockerNetwork")
+                    .HasColumnType("text");
 
                 b.Property<string>("ExtraProperties")
                     .IsRequired()
@@ -1836,6 +1845,15 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("ReassignAgents")
                     .HasColumnType("boolean");
 
+                b.Property<string>("RegistryPassword")
+                    .HasColumnType("text");
+
+                b.Property<string>("RegistryServerAddress")
+                    .HasColumnType("text");
+
+                b.Property<string>("RegistryUsername")
+                    .HasColumnType("text");
+
                 b.PrimitiveCollection<List<string>>("Tags")
                     .IsRequired()
                     .HasColumnType("text[]");
@@ -1847,6 +1865,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.Property<string>("Version")
+                    .HasColumnType("text");
+
+                b.Property<string>("WebEndpoint")
                     .HasColumnType("text");
 
                 b.HasKey("Id");

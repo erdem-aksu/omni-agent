@@ -46,5 +46,5 @@ finally {
 
 Write-Host ""
 Write-Host "Built agent image: $tag"
-Write-Host "Next: in Settings -> Agent, make sure Container image is '$Image' and Latest version is '$Version'."
-Write-Host "For Docker agents on Windows, set API address and Web address to http://host.docker.internal:<your-host-port> values."
+Write-Host "Next: make sure the Docker node's Container image is '$Image' (or empty) and Settings -> Agent Latest version is '$Version'."
+Write-Host "For Docker agents on Windows, set the Docker node's API address and Web address to http://host.docker.internal:<your-host-port> values."

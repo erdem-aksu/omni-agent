@@ -60,6 +60,63 @@
                             </div>
                         }
 
+                        @if (EditingEntity.Kind == NodeKind.Docker)
+                        {
+                            <div class="grid gap-4 md:grid-cols-2">
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium">@L["NodeApiEndpoint"]</label>
+                                    <MudTextField T="string" @bind-Value="@EditingEntity.ApiEndpoint" Placeholder="http://host.docker.internal:44316" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <p class="mt-1 text-xs text-muted">@L["NodeApiEndpointHelp"]</p>
+                                    <ValidationMessage For="@(() => EditingEntity.ApiEndpoint)" class="oa-field-error"/>
+                                </div>
+
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium">@L["NodeWebEndpoint"]</label>
+                                    <MudTextField T="string" @bind-Value="@EditingEntity.WebEndpoint" Placeholder="http://host.docker.internal:44315" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <p class="mt-1 text-xs text-muted">@L["NodeWebEndpointHelp"]</p>
+                                    <ValidationMessage For="@(() => EditingEntity.WebEndpoint)" class="oa-field-error"/>
+                                </div>
+                            </div>
+
+                            <div class="grid gap-4 md:grid-cols-2">
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium">@L["NodeContainerImage"]</label>
+                                    <MudTextField T="string" @bind-Value="@EditingEntity.ContainerImage" Placeholder="omni-agent" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <p class="mt-1 text-xs text-muted">@L["NodeContainerImageHelp"]</p>
+                                    <ValidationMessage For="@(() => EditingEntity.ContainerImage)" class="oa-field-error"/>
+                                </div>
+
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium">@L["NodeDockerNetwork"]</label>
+                                    <MudTextField T="string" @bind-Value="@EditingEntity.DockerNetwork" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <p class="mt-1 text-xs text-muted">@L["NodeDockerNetworkHelp"]</p>
+                                    <ValidationMessage For="@(() => EditingEntity.DockerNetwork)" class="oa-field-error"/>
+                                </div>
+                            </div>
+
+                            <div class="grid gap-4 md:grid-cols-3">
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium">@L["NodeRegistryServerAddress"]</label>
+                                    <MudTextField T="string" @bind-Value="@EditingEntity.RegistryServerAddress" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <ValidationMessage For="@(() => EditingEntity.RegistryServerAddress)" class="oa-field-error"/>
+                                </div>
+
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium">@L["NodeRegistryUsername"]</label>
+                                    <MudTextField T="string" @bind-Value="@EditingEntity.RegistryUsername" UserAttributes="@(new Dictionary<string, object> { ["autocomplete"] = "off" })" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <ValidationMessage For="@(() => EditingEntity.RegistryUsername)" class="oa-field-error"/>
+                                </div>
+
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium">@L["NodeRegistryPassword"]</label>
+                                    <MudTextField T="string" @bind-Value="@EditingEntity.RegistryPassword" InputType="InputType.Password" UserAttributes="@(new Dictionary<string, object> { ["autocomplete"] = "new-password" })" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    <ValidationMessage For="@(() => EditingEntity.RegistryPassword)" class="oa-field-error"/>
+                                </div>
+
+                                <p class="text-xs text-muted md:col-span-3">@L["NodeRegistryHelp"] @L["NodeRegistryPasswordHelp"]</p>
+                            </div>
+                        }
+
                         <div>
                             <label class="mb-1.5 block text-sm font-medium">@L["NodeTags"]</label>
                             <MudTextField T="string" @bind-Value="TagsText" Variant="Variant.Outlined" Margin="Margin.Dense"/>
