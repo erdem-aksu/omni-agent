@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Humanizer;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Distributed;
@@ -15,6 +16,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using OmniAgent.Agents;
 using OmniAgent.Blazor.Hubs;
+using OmniAgent.Blazor.Services;
 using Volo.Abp.DistributedLocking;
 using Volo.Abp.Caching;
 using Volo.Abp.Domain.Repositories;
@@ -32,6 +34,7 @@ public class IntegrationController : OmniAgentControllerBase
     private readonly IDistributedCache<string> _authCache;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IAbpDistributedLock _distributedLock;
+    private readonly ApiAutomationRateLimiter _apiAutomationRateLimiter;
 
     public IntegrationController(
         IRepository<Automation, Guid> agentAutomationRepository,
@@ -39,9 +42,11 @@ public class IntegrationController : OmniAgentControllerBase
         AgentConnectionManager connectionManager,
         IDistributedCache<string> authCache,
         IHttpClientFactory httpClientFactory,
-        IAbpDistributedLock distributedLock)
+        IAbpDistributedLock distributedLock,
+        ApiAutomationRateLimiter apiAutomationRateLimiter)
     {
         _distributedLock = distributedLock;
+        _apiAutomationRateLimiter = apiAutomationRateLimiter;
         _agentAutomationRepository = agentAutomationRepository;
         _hubContext = hubContext;
         _connectionManager = connectionManager;
@@ -132,6 +137,7 @@ public class IntegrationController : OmniAgentControllerBase
 
     [Route("agent/execute/{automationId:guid}")]
     [HttpPost]
+    [RequestSizeLimit(131_072)]
     public async Task<IActionResult> TriggerApiAutomationAsync(
         [FromRoute] Guid automationId,
         [FromBody] Dictionary<string, string>? parameters = null,
@@ -171,18 +177,17 @@ public class IntegrationController : OmniAgentControllerBase
             g => g.Id == automationId && g.Type == AutomationType.Api && g.IsActive
         );
 
-        if (automation == null)
-        {
-            return NotFound(new { success = false, error = "Agent automation not found or not active" });
-        }
-
-        var apiKeyHeader = Request.Headers["X-API-Key"].ToString();
-        if (!WebhookSignatureValidator.IsValidToken(automation.ApiKey, apiKeyHeader))
+        if (!WebhookSignatureValidator.IsValidToken(automation?.ApiKey, Request.Headers["X-API-Key"].ToString()))
         {
             return Unauthorized(new { success = false, error = "Invalid or unconfigured API key" });
         }
 
-        return await InvokeApiAutomationAsync(automation, parameters, cancellationToken);
+        if (!_apiAutomationRateLimiter.TryAcquire(automationId))
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { success = false, error = "Too many requests" });
+        }
+
+        return await InvokeApiAutomationAsync(automation!, parameters, cancellationToken);
     }
 
     [Route("webhook/{automationId:guid}")]
@@ -306,10 +311,20 @@ public class IntegrationController : OmniAgentControllerBase
             return StatusCode(503, new { success = false, error = "Agent is not connected" });
         }
 
-        var result = await _hubContext.Clients.Client(connectionId)
-            .InvokeAsync<Dictionary<string, object?>>("ProcessApiAutomation", automation.Id, parameters, cancellationToken);
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(TimeSpan.FromMinutes(5));
 
-        return Ok(result);
+        try
+        {
+            var result = await _hubContext.Clients.Client(connectionId)
+                .InvokeAsync<Dictionary<string, object?>>("ProcessApiAutomation", automation.Id, parameters, timeoutSource.Token);
+
+            return Ok(result);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return StatusCode(StatusCodes.Status504GatewayTimeout, new { success = false, error = "The agent did not respond in time" });
+        }
     }
 
     private static Dictionary<string, string>? FlattenPayload(byte[] payload)

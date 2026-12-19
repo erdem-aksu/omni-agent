@@ -669,6 +669,24 @@ public class OmniAgentBlazorModule : AbpModule
         );
     }
 
+    private static void WarnAboutForwardedHeadersConfiguration(ApplicationInitializationContext context)
+    {
+        var logger = context.ServiceProvider.GetRequiredService<ILogger<OmniAgentBlazorModule>>();
+        var knownProxies = context.GetConfiguration().GetSection("KnownProxies").Get<string[]>() ?? [];
+
+        if (knownProxies.Length == 0)
+        {
+            logger.LogWarning(
+                "KnownProxies is not configured. X-Forwarded-* headers are trusted from loopback only, so behind a reverse proxy the client IP, the scheme and IP based rate limits fall back to the proxy address."
+            );
+        }
+
+        foreach (var entry in knownProxies.Where(x => x.EndsWith("/0", StringComparison.Ordinal)))
+        {
+            logger.LogWarning("KnownProxies entry {Entry} trusts every client; any caller can spoof its IP address through X-Forwarded-For.", entry);
+        }
+    }
+
     private void ConfigureRateLimiters(ServiceConfigurationContext context, IConfiguration configuration)
     {
         context.Services.AddRateLimiter(
@@ -852,6 +870,8 @@ public class OmniAgentBlazorModule : AbpModule
                 options.RequestCultureProviders.Insert(0, new LanguageHeaderRequestCultureProvider { Options = options });
             }
         );
+
+        WarnAboutForwardedHeadersConfiguration(context);
 
         app.UseForwardedHeaders();
 

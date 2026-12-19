@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Distributed;
 using NSubstitute;
+using OmniAgent.Blazor.Services;
 using OmniAgent.Agents;
 using OmniAgent.Blazor.Hubs;
 using Shouldly;
@@ -59,7 +60,8 @@ public class IntegrationControllerTests
             _connectionManager,
             _authCache,
             Substitute.For<IHttpClientFactory>(),
-            _distributedLock
+            _distributedLock,
+            new ApiAutomationRateLimiter()
         )
         {
             ControllerContext = new ControllerContext { HttpContext = _httpContext }
@@ -168,15 +170,15 @@ public class IntegrationControllerTests
     }
 
     [Fact]
-    public async Task Api_trigger_should_not_find_unknown_inactive_or_non_api_automations()
+    public async Task Api_trigger_should_not_reveal_unknown_inactive_or_non_api_automations()
     {
         var inactive = AddAutomation(isActive: false);
         var manual = AddAutomation(type: AutomationType.Manual);
         _httpContext.Request.Headers["X-API-Key"] = ApiKey;
 
-        (await _controller.TriggerApiAutomationAsync(Guid.NewGuid())).ShouldBeOfType<NotFoundObjectResult>();
-        (await _controller.TriggerApiAutomationAsync(inactive.Id)).ShouldBeOfType<NotFoundObjectResult>();
-        (await _controller.TriggerApiAutomationAsync(manual.Id)).ShouldBeOfType<NotFoundObjectResult>();
+        (await _controller.TriggerApiAutomationAsync(Guid.NewGuid())).ShouldBeOfType<UnauthorizedObjectResult>();
+        (await _controller.TriggerApiAutomationAsync(inactive.Id)).ShouldBeOfType<UnauthorizedObjectResult>();
+        (await _controller.TriggerApiAutomationAsync(manual.Id)).ShouldBeOfType<UnauthorizedObjectResult>();
     }
 
     [Theory]
