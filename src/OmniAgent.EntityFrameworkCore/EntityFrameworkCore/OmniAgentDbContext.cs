@@ -18,6 +18,7 @@ using Volo.Abp.Identity.EntityFrameworkCore;
 using Volo.Abp.OpenIddict.EntityFrameworkCore;
 using Volo.Abp.PermissionManagement.EntityFrameworkCore;
 using Volo.Abp.Reflection;
+using Volo.Abp.Security.Encryption;
 using Volo.Abp.SettingManagement;
 using Volo.Abp.SettingManagement.EntityFrameworkCore;
 using Volo.Abp.Timing;
@@ -98,6 +99,10 @@ public class OmniAgentDbContext :
         base.OnModelCreating(modelBuilder);
 
         modelBuilder.Entity<SettingDefinitionRecord>().Metadata.SetIsTableExcludedFromMigrations(true);
+
+        var secretProtector = LazyServiceProvider?.LazyGetService<IStringEncryptionService>() is { } encryptionService
+            ? new StoredSecretProtector(encryptionService)
+            : null;
 
         modelBuilder.ConfigurePermissionManagement();
         modelBuilder.ConfigureSettingManagement();
@@ -209,7 +214,7 @@ public class OmniAgentDbContext :
                 b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentMcpServers", OmniAgentConsts.DbSchema);
                 b.ConfigureByConvention();
 
-                b.Property(e => e.Headers).HasJsonConversion();
+                b.Property(e => e.Headers).HasEncryptedJsonConversion(secretProtector);
             }
         );
 
@@ -231,6 +236,7 @@ public class OmniAgentDbContext :
 
                 b.Property(e => e.Interval).HasJsonConversion();
                 b.Property(e => e.Steps).HasJsonConversion();
+                b.Property(e => e.ApiKey).HasEncryptedConversion(secretProtector);
             }
         );
 

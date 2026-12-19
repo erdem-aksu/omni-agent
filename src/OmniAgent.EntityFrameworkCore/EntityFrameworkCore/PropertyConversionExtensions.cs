@@ -21,6 +21,31 @@ public static class PropertyConversionExtensions
         );
     }
 
+    public static PropertyBuilder<string?> HasEncryptedConversion(
+        this PropertyBuilder<string?> propertyBuilder,
+        StoredSecretProtector? protector) =>
+        protector == null
+            ? propertyBuilder
+            : propertyBuilder.HasConversion(v => protector.Protect(v), v => protector.Unprotect(v));
+
+    public static PropertyBuilder<TProperty> HasEncryptedJsonConversion<TProperty>(
+        this PropertyBuilder<TProperty> propertyBuilder,
+        StoredSecretProtector? protector)
+    {
+        if (protector == null)
+        {
+            return propertyBuilder.HasJsonConversion();
+        }
+
+        return propertyBuilder.HasConversion(
+            new ValueConverter<TProperty, string>(
+                v => protector.Protect(JsonConvert.SerializeObject(v))!,
+                v => JsonConvert.DeserializeObject<TProperty>(protector.Unprotect(v)!)!
+            ),
+            GetJsonValueComparer<TProperty>()
+        );
+    }
+
     public static ValueConverter<TProperty, string> GetJsonValueConverter<TProperty>(bool isEnumerable = false)
     {
         return new ValueConverter<TProperty, string>(
