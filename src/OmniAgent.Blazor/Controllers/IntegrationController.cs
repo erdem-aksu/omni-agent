@@ -51,62 +51,11 @@ public class IntegrationController : OmniAgentControllerBase
 
     [Route("spotify/auth")]
     [HttpGet]
-    public async Task<IActionResult> SpotifyAuth(string code, string state)
-    {
-        if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(state))
-        {
-            return BadRequest("Invalid request");
-        }
-
-        var clientId = await _authCache.GetAsync($"SpotifyOAuth:{state}");
-
-        if (string.IsNullOrEmpty(clientId))
-        {
-            return BadRequest("Invalid request");
-        }
-
-        await _authCache.RemoveAsync($"SpotifyOAuth:{state}");
-
-        await _authCache.SetAsync(
-            $"SpotifyOAuth:{state}:{clientId}",
-            code,
-            new DistributedCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30)
-            }
-        );
-
-        return Ok("Authorization successful. You can close this window.");
-    }
+    public Task<IActionResult> SpotifyAuth(string code, string state) => AcceptOAuthCodeAsync("SpotifyOAuth", code, state);
 
     [Route("youtube/auth")]
     [HttpGet]
-    public async Task<IActionResult> YoutubeAuth(string code, string state)
-    {
-        if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(state))
-        {
-            return BadRequest("Invalid request");
-        }
-
-        var clientId = await _authCache.GetAsync($"YoutubeOAuth:{state}");
-        if (string.IsNullOrEmpty(clientId))
-        {
-            return BadRequest("Invalid request");
-        }
-
-        await _authCache.RemoveAsync($"YoutubeOAuth:{state}");
-
-        await _authCache.SetAsync(
-            $"YoutubeOAuth:{state}:{clientId}",
-            code,
-            new DistributedCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30)
-            }
-        );
-
-        return Ok("Authorization successful. You can close this window.");
-    }
+    public Task<IActionResult> YoutubeAuth(string code, string state) => AcceptOAuthCodeAsync("YoutubeOAuth", code, state);
 
     [Route("mcp/auth")]
     [HttpGet]
@@ -315,6 +264,35 @@ public class IntegrationController : OmniAgentControllerBase
                 await _authCache.RemoveAsync(replayKey, token: CancellationToken.None);
             }
         }
+    }
+
+    private async Task<IActionResult> AcceptOAuthCodeAsync(string keyPrefix, string code, string state)
+    {
+        // Only generated states are accepted, so a callback can never address the "state:clientId" code entries.
+        if (string.IsNullOrEmpty(code) || !Guid.TryParse(state, out _))
+        {
+            return BadRequest("Invalid request");
+        }
+
+        var clientId = await _authCache.GetAsync($"{keyPrefix}:{state}");
+
+        if (string.IsNullOrEmpty(clientId))
+        {
+            return BadRequest("Invalid request");
+        }
+
+        await _authCache.RemoveAsync($"{keyPrefix}:{state}");
+
+        await _authCache.SetAsync(
+            $"{keyPrefix}:{state}:{clientId}",
+            code,
+            new DistributedCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30)
+            }
+        );
+
+        return Ok("Authorization successful. You can close this window.");
     }
 
     private async Task<IActionResult> InvokeApiAutomationAsync(
