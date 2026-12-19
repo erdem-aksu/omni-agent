@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219101827_NodeDockerSettings";
+    public override string LastMigrationId => "20261219183334_AutomationRunsAndPolicies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -75,6 +75,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("ExtraProperties");
 
+                b.Property<int>("FailedAttempts")
+                    .HasColumnType("integer");
+
                 b.Property<bool>("IsDeleted")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("boolean")
@@ -106,6 +109,10 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Status")
                     .HasColumnType("integer");
+
+                b.Property<string>("ToolPolicies")
+                    .IsRequired()
+                    .HasColumnType("text");
 
                 b.Property<Guid>("UserId")
                     .HasColumnType("uuid");
@@ -1218,7 +1225,19 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("LastModifierId");
 
+                b.Property<int?>("MaxConsecutiveFailures")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("MaxModelRequestsPerStep")
+                    .HasColumnType("integer");
+
                 b.Property<int>("MaxRetries")
+                    .HasColumnType("integer");
+
+                b.Property<long?>("MaxTokens")
+                    .HasColumnType("bigint");
+
+                b.Property<int?>("MaxToolCalls")
                     .HasColumnType("integer");
 
                 b.Property<string>("Name")
@@ -1229,9 +1248,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp without time zone");
 
                 b.Property<int>("Priority")
-                    .HasColumnType("integer");
-
-                b.Property<int>("RetryCount")
                     .HasColumnType("integer");
 
                 b.Property<DateTime?>("StartDate")
@@ -1256,6 +1272,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Type")
                     .HasColumnType("integer");
 
+                b.Property<int>("WatchChangeTypes")
+                    .HasColumnType("integer");
+
                 b.Property<string>("WatchFilter")
                     .HasColumnType("text");
 
@@ -1267,6 +1286,174 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("AgentId");
 
                 b.ToTable("Automations");
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.AutomationRun", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("AgentId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("AutomationId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("AutomationName")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<TimeSpan?>("Duration")
+                    .HasColumnType("interval");
+
+                b.Property<DateTime?>("EndTime")
+                    .HasColumnType("timestamp without time zone");
+
+                b.Property<string>("ErrorMessage")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)");
+
+                b.Property<bool>("IsDryRun")
+                    .HasColumnType("boolean");
+
+                b.Property<int>("ModelRequestCount")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("StartTime")
+                    .HasColumnType("timestamp without time zone");
+
+                b.Property<int>("Status")
+                    .HasColumnType("integer");
+
+                b.Property<long?>("TokensUsed")
+                    .HasColumnType("bigint");
+
+                b.Property<int>("ToolCallCount")
+                    .HasColumnType("integer");
+
+                b.Property<string>("TriggerEventData")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("TriggerEventName")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("TriggerParameters")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("TriggerType")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("StartTime");
+
+                b.HasIndex("AgentId", "Status");
+
+                b.HasIndex("AutomationId", "StartTime");
+
+                b.ToTable("AutomationRuns");
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.AutomationStepRun", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("AutomationRunId")
+                    .HasColumnType("uuid");
+
+                b.Property<TimeSpan?>("Duration")
+                    .HasColumnType("interval");
+
+                b.Property<DateTime?>("EndTime")
+                    .HasColumnType("timestamp without time zone");
+
+                b.Property<string>("ErrorMessage")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<int>("Order")
+                    .HasColumnType("integer");
+
+                b.Property<string>("OutputSummary")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)");
+
+                b.Property<int>("RetryCount")
+                    .HasColumnType("integer");
+
+                b.Property<bool>("SideEffectCompleted")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTime?>("StartTime")
+                    .HasColumnType("timestamp without time zone");
+
+                b.Property<int>("Status")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AutomationRunId", "Order");
+
+                b.ToTable("AutomationStepRuns");
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.AutomationToolCall", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("ArgumentsSummary")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<Guid>("AutomationStepRunId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Decision")
+                    .HasColumnType("integer");
+
+                b.Property<TimeSpan>("Duration")
+                    .HasColumnType("interval");
+
+                b.Property<string>("ErrorMessage")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)");
+
+                b.Property<string>("FunctionName")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("PluginName")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("ResultSummary")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<DateTime>("StartTime")
+                    .HasColumnType("timestamp without time zone");
+
+                b.Property<bool>("Success")
+                    .HasColumnType("boolean");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AutomationStepRunId");
+
+                b.ToTable("AutomationToolCalls");
             });
 
         modelBuilder.Entity("OmniAgent.Agents.LibraryAutomation", b =>
@@ -3832,6 +4019,39 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Agent");
             });
 
+        modelBuilder.Entity("OmniAgent.Agents.AutomationRun", b =>
+            {
+                b.HasOne("OmniAgent.Agents.Agent", null)
+                    .WithMany()
+                    .HasForeignKey("AgentId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("OmniAgent.Agents.Automation", null)
+                    .WithMany()
+                    .HasForeignKey("AutomationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.AutomationStepRun", b =>
+            {
+                b.HasOne("OmniAgent.Agents.AutomationRun", null)
+                    .WithMany("Steps")
+                    .HasForeignKey("AutomationRunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.AutomationToolCall", b =>
+            {
+                b.HasOne("OmniAgent.Agents.AutomationStepRun", null)
+                    .WithMany("ToolCalls")
+                    .HasForeignKey("AutomationStepRunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("OmniAgent.Agents.LibraryAutomation", b =>
             {
                 b.HasOne("OmniAgent.Agents.Agent", "Agent")
@@ -3882,6 +4102,8 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
                         b1.Property<int>("Type");
 
+                        b1.Property<int>("WatchChangeTypes");
+
                         b1.Property<string>("WatchFilter");
 
                         b1.Property<string>("WatchPath");
@@ -3904,6 +4126,8 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
                         b1.Property<int>("__synthesizedOrdinal")
                             .ValueGeneratedOnAdd();
+
+                        b1.Property<int>("ApprovalMode");
 
                         b1.Property<string>("Endpoint")
                             .IsRequired();
@@ -4335,6 +4559,16 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("OmniAgent.Agents.AgentSkill", b =>
             {
                 b.Navigation("Files");
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.AutomationRun", b =>
+            {
+                b.Navigation("Steps");
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.AutomationStepRun", b =>
+            {
+                b.Navigation("ToolCalls");
             });
 
         modelBuilder.Entity("OmniAgent.Chats.ChatSession", b =>
