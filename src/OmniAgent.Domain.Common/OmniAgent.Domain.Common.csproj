@@ -21,6 +21,7 @@
     <PackageReference Include="Telegram.Bot" />
     <PackageReference Include="Google.Apis.YouTube.v3" />
     <PackageReference Include="Google.GenAI" />
+    <PackageReference Include="MailKit" />
     <PackageReference Include="RestSharp" />
     <PackageReference Include="RestSharp.Serializers.NewtonsoftJson" />
     <PackageReference Include="MessagePack" />

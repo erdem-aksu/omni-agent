@@ -20,6 +20,11 @@ public class AgentPluginToolCatalogTests : OmniAgentApplicationTestBase<OmniAgen
     [InlineData("FileSystem", "ReadTextFile", false)]
     [InlineData("Process", "RunProcess", true)]
     [InlineData("ExternalAgent", "RunExternalAgent", true)]
+    [InlineData("Email", "SendEmail", true)]
+    [InlineData("Email", "ReplyToEmail", true)]
+    [InlineData("Email", "ReadEmail", false)]
+    [InlineData("Email", "ListEmails", false)]
+    [InlineData("Rss", "ReadFeed", false)]
     public async Task Tools_Should_Carry_Their_Default_Approval(string pluginName, string toolName, bool expected)
     {
         var tools = await Catalog.GetToolsAsync(pluginName);
