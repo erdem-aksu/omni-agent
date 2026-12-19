@@ -149,6 +149,30 @@
                     <div class="sm:col-span-1">
                         <MudCheckBox T="bool" @bind-Value="@EditingEntity.ContinueOnStepFailure" Color="Color.Primary" Label="@L["ContinueOnStepFailure"]"/>
                     </div>
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["MaxTokens"]</label>
+                        <MudNumericField T="long?" @bind-Value="@EditingEntity.MaxTokens" Min="1" Step="1000" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <ValidationMessage For="@(() => EditingEntity.MaxTokens)" class="oa-field-error"/>
+                        <p class="mt-1 block text-xs text-muted">@L["BudgetEmptyHelp"]</p>
+                    </div>
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["MaxToolCalls"]</label>
+                        <MudNumericField T="int?" @bind-Value="@EditingEntity.MaxToolCalls" Min="1" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <ValidationMessage For="@(() => EditingEntity.MaxToolCalls)" class="oa-field-error"/>
+                        <p class="mt-1 block text-xs text-muted">@L["BudgetEmptyHelp"]</p>
+                    </div>
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["MaxModelRequestsPerStep"]</label>
+                        <MudNumericField T="int?" @bind-Value="@EditingEntity.MaxModelRequestsPerStep" Min="1" Max="@AutomationRunLimits.MaxModelRequestsPerStepLimit" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <ValidationMessage For="@(() => EditingEntity.MaxModelRequestsPerStep)" class="oa-field-error"/>
+                        <p class="mt-1 block text-xs text-muted">@L["DefaultFromSettingsHelp"]</p>
+                    </div>
+                    <div>
+                        <label class="mb-1.5 block text-sm font-medium">@L["MaxConsecutiveFailures"]</label>
+                        <MudNumericField T="int?" @bind-Value="@EditingEntity.MaxConsecutiveFailures" Min="0" Max="@AutomationRunLimits.MaxConsecutiveFailuresLimit" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <ValidationMessage For="@(() => EditingEntity.MaxConsecutiveFailures)" class="oa-field-error"/>
+                        <p class="mt-1 block text-xs text-muted">@L["MaxConsecutiveFailuresHelp"]</p>
+                    </div>
                 </div>
             </div>
         </section>
@@ -466,6 +490,8 @@
                                     </div>
                                     </div>
 
+                                    @if (step.ExecutionType != AutomationStepExecutionType.Escalation)
+                                    {
                                     <div class="flex min-w-0 flex-col gap-3">
                                     <div>
                                         <label class="mb-1 block text-sm font-medium">@L["StepAction"]</label>
@@ -624,6 +650,7 @@
                                             }
                                         </section>
                                     </div>
+                                    }
                                     </div>
                                 </div>
                             </div>
@@ -644,6 +671,11 @@
                     }
                     </div>
                 </section>
+
+        @if (!IsNew)
+        {
+            <AutomationRunHistory AutomationId="@Id!.Value" AgentId="@ExistingAgentId" CanRerun="@(EditingEntity.IsActive)"/>
+        }
     </div>
 
     <FluentValidator @ref="ValidatorRef" Validator="@Validator"/>

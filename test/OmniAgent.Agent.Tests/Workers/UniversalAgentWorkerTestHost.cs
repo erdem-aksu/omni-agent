@@ -7,6 +7,7 @@ using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Planning;
+using OmniAgent.Agents.Plugins;
 using OmniAgent.Nodes;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.IdentityModel;
@@ -82,6 +83,8 @@ public class UniversalAgentWorkerTestHost
                 null!,
                 Substitute.For<IAgentLogAppService>(),
                 Substitute.For<IAutomationAppService>(),
+                Substitute.For<IAutomationRunAppService>(),
+                new AutomationEscalationService(Substitute.For<IAgentApprovalGate>()),
                 Substitute.For<IAutomationExecutionEngine>(),
                 Substitute.For<IAutomationPlanningService>(),
                 null!,

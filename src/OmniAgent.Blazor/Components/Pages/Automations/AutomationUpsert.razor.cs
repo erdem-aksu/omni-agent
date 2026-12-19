@@ -588,7 +588,7 @@ public partial class AutomationUpsert
     private static bool HasStepValidationIssue(AutomationStepUpsertDto step) =>
         string.IsNullOrWhiteSpace(step.Name)
         || (step.ExecutionType == AutomationStepExecutionType.Direct && string.IsNullOrWhiteSpace(step.Action))
-        || (step.ExecutionType == AutomationStepExecutionType.AIAssisted && string.IsNullOrWhiteSpace(step.Description));
+        || (step.ExecutionType is AutomationStepExecutionType.AIAssisted or AutomationStepExecutionType.Escalation && string.IsNullOrWhiteSpace(step.Description));
 
     private string GetSummary()
     {
@@ -1078,6 +1078,11 @@ public partial class AutomationUpsert
         }
 
         step.ExecutionType = type;
+
+        if (type == AutomationStepExecutionType.Escalation)
+        {
+            UpdateStepParameters(step, null);
+        }
     }
 
     private void ParamIsTemplateChanged(AutomationStepParameterDto param, bool isTemplate)

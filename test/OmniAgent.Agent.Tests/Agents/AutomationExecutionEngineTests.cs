@@ -29,7 +29,8 @@ public class AutomationExecutionEngineTests
                 new ServiceCollection().BuildServiceProvider(),
                 Substitute.For<IStringEncryptionService>()
             )
-        )
+        ),
+        new AutomationEscalationService(Substitute.For<IAgentApprovalGate>())
     );
 
     [Fact]
@@ -319,6 +320,77 @@ public class AutomationExecutionEngineTests
         result.Message.ShouldNotBeNull().ShouldContain("Unknown step execution mode");
     }
 
+    [Fact]
+    public async Task Completed_run_should_report_its_status_and_the_recorded_tool_calls()
+    {
+        var kernel = CreateKernel(Recorder("A"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "A"));
+        var context = CreateContext(kernel, automation);
+
+        var result = await _engine.ExecuteAutomationAsync(context);
+
+        result.Status.ShouldBe(AutomationRunStatus.Completed);
+        result.ErrorMessage.ShouldBeNull();
+        var run = AutomationRunReport.CreateFinished(context, result);
+        var step = run.Steps.ShouldHaveSingleItem();
+        step.Status.ShouldBe(AutomationStepStatus.Completed);
+        step.ToolCalls.ShouldHaveSingleItem().FunctionName.ShouldBe("A");
+        run.ToolCallCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Failed_run_should_report_the_failed_step_error()
+    {
+        var kernel = CreateKernel(Tool("Boom", string () => throw new InvalidOperationException("boom")));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Boom"));
+        var context = CreateContext(kernel, automation);
+
+        var result = await _engine.ExecuteAutomationAsync(context);
+
+        result.Status.ShouldBe(AutomationRunStatus.Failed);
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain("boom");
+        AutomationRunReport.CreateFinished(context, result).Steps.ShouldHaveSingleItem().ToolCalls.ShouldHaveSingleItem().Success.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Timed_out_run_should_report_the_timed_out_status()
+    {
+        var kernel = CreateKernel(Tool("Hang", async (CancellationToken token) => await Task.Delay(Timeout.Infinite, token)));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Hang"));
+        automation.Timeout = TimeSpan.FromSeconds(1);
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Status.ShouldBe(AutomationRunStatus.TimedOut);
+    }
+
+    [Fact]
+    public async Task Cancelled_run_should_report_the_cancelled_status()
+    {
+        var kernel = CreateKernel(Tool("Hang", async (CancellationToken token) => await Task.Delay(Timeout.Infinite, token)));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Hang"));
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation), cancellation.Token);
+
+        result.Status.ShouldBe(AutomationRunStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task Tool_call_limit_should_stop_the_run_with_the_budget_exceeded_status()
+    {
+        var kernel = CreateKernel(Recorder("A"), Recorder("B"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "A"), Step(2, "B"));
+        automation.MaxToolCalls = 1;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        result.Status.ShouldBe(AutomationRunStatus.BudgetExceeded);
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain("tool call limit");
+        _calls.ShouldBe(["A"]);
+    }
+
     private string Record(string name)
     {
         lock (_calls)
@@ -349,6 +421,7 @@ public class AutomationExecutionEngineTests
     {
         var kernel = new Kernel();
         kernel.ImportPluginFromFunctions("Local", functions);
+        kernel.FunctionInvocationFilters.Add(new AutomationRunRecorderFilter());
         kernel.FunctionInvocationFilters.Add(new SideEffectTrackingFilter());
 
         return kernel;
