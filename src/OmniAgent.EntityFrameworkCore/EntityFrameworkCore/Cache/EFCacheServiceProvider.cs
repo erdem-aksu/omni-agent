@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using EFCoreSecondLevelCacheInterceptor;
 using Microsoft.Extensions.Caching.Distributed;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using OmniAgent.Extensions;
 using Volo.Abp;
@@ -11,73 +12,55 @@ using Volo.Abp.Uow;
 
 namespace OmniAgent.EntityFrameworkCore.Cache;
 
+/// <summary>
+/// Every table has a version that changes whenever the table is written. A cached result is stored under the versions
+/// of its tables, so a write makes the old results unreachable without any shared list that concurrent readers could overwrite.
+/// </summary>
 public class EFCacheServiceProvider : IEFCacheServiceProvider
 {
+    private static readonly TimeSpan VersionLifetime = TimeSpan.FromHours(2);
+    private static readonly TimeSpan SnapshotLifetime = TimeSpan.FromMinutes(1);
+
+    private static readonly MemoryCache Snapshots = new(new MemoryCacheOptions());
+
     private readonly EFCoreSecondLevelCacheSettings _cacheSettings;
-    private readonly IEFDebugLogger _debugLogger;
     private readonly IDistributedCache _distributedCache;
     private readonly IDistributedCache<EFCachedData> _cache;
-    private readonly IDistributedCache<HashSet<string>> _dependenciesCache;
+    private readonly IDistributedCache<string> _versionCache;
     private readonly IDistributedCacheKeyNormalizer _cacheKeyNormalizer;
-    private readonly ILogger<IEFCacheServiceProvider> _logger;
+    private readonly IUnitOfWorkManager _unitOfWorkManager;
 
     public EFCacheServiceProvider(
         IOptions<EFCoreSecondLevelCacheSettings> cacheSettings,
-        IEFDebugLogger debugLogger,
         IDistributedCache distributedCache,
         IDistributedCache<EFCachedData> cache,
-        IDistributedCache<HashSet<string>> dependenciesCache,
+        IDistributedCache<string> versionCache,
         IDistributedCacheKeyNormalizer cacheKeyNormalizer,
-        ILogger<IEFCacheServiceProvider> logger)
+        IUnitOfWorkManager unitOfWorkManager)
     {
         Check.NotNull(cacheSettings, nameof(cacheSettings));
 
         _cacheSettings = cacheSettings.Value;
-        _debugLogger = debugLogger;
         _distributedCache = distributedCache;
         _cache = cache;
-        _dependenciesCache = dependenciesCache;
+        _versionCache = versionCache;
         _cacheKeyNormalizer = cacheKeyNormalizer;
-        _logger = logger;
+        _unitOfWorkManager = unitOfWorkManager;
     }
 
-    [UnitOfWork]
     public void InsertValue(EFCacheKey cacheKey, EFCachedData? value, EFCachePolicy cachePolicy)
     {
         ArgumentNullException.ThrowIfNull(cacheKey);
         ArgumentNullException.ThrowIfNull(cachePolicy);
 
-        if (value == null)
+        if (TakeSnapshot(cacheKey.KeyHash) is not { } versions)
         {
-            value = new EFCachedData { IsNull = true };
-        }
-
-        var keyHash = cacheKey.KeyHash;
-
-        foreach (var rootCacheKey in cacheKey.CacheDependencies)
-        {
-            if (string.IsNullOrWhiteSpace(rootCacheKey))
-            {
-                continue;
-            }
-
-            var items = _dependenciesCache.Get(rootCacheKey) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            items.Add(keyHash);
-
-            _dependenciesCache.Set(
-                rootCacheKey,
-                items,
-                new DistributedCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = cachePolicy.CacheTimeout
-                }
-            );
+            return;
         }
 
         _cache.Set(
-            keyHash,
-            value,
+            GetKey(cacheKey, versions),
+            value ?? new EFCachedData { IsNull = true },
             new DistributedCacheEntryOptions
             {
                 AbsoluteExpirationRelativeToNow = cachePolicy.CacheTimeout
@@ -85,8 +68,7 @@ public class EFCacheServiceProvider : IEFCacheServiceProvider
         );
     }
 
-    public void ClearAllCachedEntries()
-    {
+    public void ClearAllCachedEntries() =>
         _distributedCache.RemoveByPrefix(
             _cacheKeyNormalizer.NormalizeKey(
                 new DistributedCacheKeyNormalizeArgs(
@@ -97,69 +79,80 @@ public class EFCacheServiceProvider : IEFCacheServiceProvider
             )
         );
 
-        _distributedCache.RemoveByPrefix(
-            _cacheKeyNormalizer.NormalizeKey(
-                new DistributedCacheKeyNormalizeArgs(
-                    _cacheSettings.CacheKeyPrefix,
-                    CacheNameAttribute.GetCacheName<HashSet<string>>(),
-                    true
-                )
-            )
-        );
-    }
-
     public EFCachedData? GetValue(EFCacheKey cacheKey, EFCachePolicy cachePolicy)
     {
         Check.NotNull(cacheKey, nameof(cacheKey));
 
-        return _cache.Get(cacheKey.KeyHash);
+        var versions = ReadVersions(cacheKey);
+        var cached = _cache.Get(GetKey(cacheKey, versions));
+
+        if (cached == null)
+        {
+            SaveSnapshot(cacheKey.KeyHash, versions);
+        }
+
+        return cached;
     }
 
     public void InvalidateCacheDependencies(EFCacheKey cacheKey)
     {
         Check.NotNull(cacheKey, nameof(cacheKey));
 
-        foreach (var rootCacheKey in cacheKey.CacheDependencies)
+        var tables = GetTables(cacheKey);
+
+        ChangeVersions(tables);
+
+        if (_unitOfWorkManager.Current is { } unitOfWork)
         {
-            if (string.IsNullOrWhiteSpace(rootCacheKey))
-            {
-                continue;
-            }
-
-            var cachedValue = _cache.Get(cacheKey.KeyHash);
-            var dependencyKeys = _dependenciesCache.Get(rootCacheKey);
-            if (AreRootCacheKeysExpired(cachedValue, dependencyKeys))
-            {
-                if (_debugLogger.IsLoggerEnabled)
-                {
-                    _logger.LogDebug(
-                        CacheableEventId.QueryResultInvalidated,
-                        "Invalidated all of the cache entries due to early expiration of a root cache key[{RootCacheKey}].",
-                        rootCacheKey
-                    );
-                }
-
-                ClearAllCachedEntries();
-                return;
-            }
-
-            ClearDependencyValues(dependencyKeys);
-            _dependenciesCache.Remove(rootCacheKey);
+            unitOfWork.Disposed += (_, _) => ChangeVersions(tables);
         }
     }
 
-    private void ClearDependencyValues(HashSet<string>? dependencyKeys)
+    private static string GetKey(EFCacheKey cacheKey, string versions) => $"{cacheKey.KeyHash}:{versions}";
+
+    private static void SaveSnapshot(string keyHash, string versions)
     {
-        if (dependencyKeys.IsNullOrEmpty())
+        lock (Snapshots)
         {
-            return;
-        }
+            var snapshot = Snapshots.TryGetValue(keyHash, out string? existing) && existing != versions ? null : versions;
 
-        _cache.RemoveMany(dependencyKeys!);
+            Snapshots.Set(keyHash, snapshot, SnapshotLifetime);
+        }
     }
 
-    private static bool AreRootCacheKeysExpired(
-        EFCachedData? cachedValue,
-        HashSet<string>? dependencyKeys)
-        => cachedValue != null && dependencyKeys.IsNullOrEmpty();
+    private static string? TakeSnapshot(string keyHash)
+    {
+        lock (Snapshots)
+        {
+            Snapshots.TryGetValue(keyHash, out string? versions);
+            Snapshots.Remove(keyHash);
+
+            return versions;
+        }
+    }
+
+    private static List<string> GetTables(EFCacheKey cacheKey) =>
+        cacheKey.CacheDependencies
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+    private string ReadVersions(EFCacheKey cacheKey)
+    {
+        var tables = GetTables(cacheKey);
+
+        return tables.Count == 0
+            ? string.Empty
+            : string.Join('-', _versionCache.GetMany(tables).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value ?? "0"));
+    }
+
+    private void ChangeVersions(IEnumerable<string> tables)
+    {
+        var options = new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = VersionLifetime };
+
+        foreach (var table in tables)
+        {
+            _versionCache.Set(table, Guid.NewGuid().ToString("N"), options);
+        }
+    }
 }
