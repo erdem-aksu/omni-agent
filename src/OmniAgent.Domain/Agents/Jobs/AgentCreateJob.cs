@@ -5,6 +5,7 @@ using System.Net;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
+using Microsoft.Extensions.Configuration;
 using OmniAgent.Data;
 using OmniAgent.Extensions;
 using OmniAgent.Nodes;
@@ -28,6 +29,7 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
     private readonly IUnitOfWorkManager _unitOfWorkManager;
     private readonly IDataFilter _dataFilter;
     private readonly LocalAgentLauncher _localAgentLauncher;
+    private readonly IConfiguration _configuration;
 
     public AgentCreateJob(
         IRepository<Agent, Guid> agentRepository,
@@ -35,7 +37,8 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
         IStringEncryptionService stringEncryptionService,
         IUnitOfWorkManager unitOfWorkManager,
         IDataFilter dataFilter,
-        LocalAgentLauncher localAgentLauncher)
+        LocalAgentLauncher localAgentLauncher,
+        IConfiguration configuration)
     {
         _agentRepository = agentRepository;
         _settingProvider = settingProvider;
@@ -43,6 +46,7 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
         _unitOfWorkManager = unitOfWorkManager;
         _dataFilter = dataFilter;
         _localAgentLauncher = localAgentLauncher;
+        _configuration = configuration;
     }
 
     [UnitOfWork]
@@ -161,6 +165,15 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
                 $"RemoteServices__Default__BaseUrl={apiEndpoint}",
                 $"IdentityClients__Default__Authority={apiEndpoint}"
             };
+
+            var clientSecret = _configuration[
+                $"OpenIddict:Applications:{AgentClientConsts.ClientId}:ClientSecret"];
+
+            if (!string.IsNullOrEmpty(clientSecret))
+            {
+                containerEnv.Add($"IdentityClients__Default__ClientSecret={clientSecret}");
+                containerEnv.Add($"IdentityClients__Web__ClientSecret={clientSecret}");
+            }
 
             if (!string.IsNullOrEmpty(agent.Node.Token))
             {

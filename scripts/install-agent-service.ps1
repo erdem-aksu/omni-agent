@@ -62,6 +62,7 @@ if ($LASTEXITCODE -ne 0) {
 if (-not (Test-Path $exePath)) {
     throw "Published executable not found at $exePath. Check the publish output above."
 }
+Copy-Item -Force $agentSecretsPath $publishDir
 
 $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 if ($existing) {
