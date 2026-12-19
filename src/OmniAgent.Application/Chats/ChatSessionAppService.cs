@@ -24,6 +24,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<AgentPlugin, Guid> _agentPluginRepository;
     private readonly AgentShareAccessChecker _agentShareAccessChecker;
+    private readonly ChatSessionAgentAccessChecker _chatSessionAgentAccessChecker;
 
     public ChatSessionAppService(
         IRepository<ChatSession, Guid> chatSessionRepository,
@@ -31,9 +32,11 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         IRepository<ChatSessionParticipant, Guid> chatSessionParticipantRepository,
         IRepository<Agent, Guid> agentRepository,
         IRepository<AgentPlugin, Guid> agentPluginRepository,
-        AgentShareAccessChecker agentShareAccessChecker)
+        AgentShareAccessChecker agentShareAccessChecker,
+        ChatSessionAgentAccessChecker chatSessionAgentAccessChecker)
     {
         _agentShareAccessChecker = agentShareAccessChecker;
+        _chatSessionAgentAccessChecker = chatSessionAgentAccessChecker;
         _chatSessionRepository = chatSessionRepository;
         _chatSessionMessageRepository = chatSessionMessageRepository;
         _chatSessionParticipantRepository = chatSessionParticipantRepository;
@@ -233,7 +236,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
 
     [Authorize]
     public async Task<ChatSessionMessageDto> AppendMessageAsync(AppendChatSessionMessageDto input) =>
-        await AppendInternalAsync(input, CurrentUser.GetId());
+        await AppendInternalAsync(input, CurrentUser.GetId(), ChatMessageRole.User);
 
     public async Task<ChatSessionMessageDto> AppendMessageForUserAsync(Guid userId, AppendChatSessionMessageDto input)
     {
@@ -244,10 +247,13 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
             throw new AbpAuthorizationException();
         }
 
-        return await AppendInternalAsync(input, userId);
+        return await AppendInternalAsync(input, userId, input.Role);
     }
 
-    private async Task<ChatSessionMessageDto> AppendInternalAsync(AppendChatSessionMessageDto input, Guid actingUserId)
+    private async Task<ChatSessionMessageDto> AppendInternalAsync(
+        AppendChatSessionMessageDto input,
+        Guid actingUserId,
+        ChatMessageRole role)
     {
         var canViewAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
 
@@ -267,7 +273,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
             }
         }
 
-        if (input.Role == ChatMessageRole.User && !canViewAll)
+        if (role == ChatMessageRole.User && !canViewAll)
         {
             await CheckSessionAgentsUsableAsync(session, actingUserId);
         }
@@ -276,18 +282,18 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         {
             ChatSessionId = session.Id,
             AgentId = input.AgentId,
-            Role = input.Role,
+            Role = role,
             ContentType = input.ContentType,
             Content = input.Content,
             FileName = input.FileName,
-            DeliveredAt = input.Role == ChatMessageRole.Assistant ? DateTime.UtcNow : null
+            DeliveredAt = role == ChatMessageRole.Assistant ? DateTime.UtcNow : null
         };
 
         await _chatSessionMessageRepository.InsertAsync(entity);
 
         session.LastMessageAt = DateTime.UtcNow;
 
-        if (input.Role == ChatMessageRole.User
+        if (role == ChatMessageRole.User
             && input.ContentType == ChatMessageContentType.Text
             && string.IsNullOrWhiteSpace(session.Title))
         {
@@ -323,7 +329,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         if (!canViewAll)
         {
             var participants = await GetParticipantsAsync(sessionIds);
-            var blockedAgentIds = await GetBlockedAgentIdsAsync(
+            var blockedAgentIds = await _chatSessionAgentAccessChecker.GetBlockedAgentIdsAsync(
                 sessions.Select(x => x.AgentId).Concat(participants.Values.SelectMany(x => x)),
                 userId
             );
@@ -373,7 +379,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
     private async Task CheckSessionAgentsUsableAsync(ChatSession session, Guid userId)
     {
         var participants = await _chatSessionParticipantRepository.GetListAsync(x => x.ChatSessionId == session.Id);
-        var blockedAgentIds = await GetBlockedAgentIdsAsync(
+        var blockedAgentIds = await _chatSessionAgentAccessChecker.GetBlockedAgentIdsAsync(
             participants.Select(x => x.AgentId).Append(session.AgentId),
             userId
         );
@@ -382,21 +388,6 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         {
             throw new UserFriendlyException(L["ChatAgentAccessRevoked"]);
         }
-    }
-
-    private async Task<HashSet<Guid>> GetBlockedAgentIdsAsync(IEnumerable<Guid> agentIds, Guid userId)
-    {
-        var ids = agentIds.Distinct().ToList();
-        var foreignAgents = await _agentRepository.GetListAsync(x => ids.Contains(x.Id) && x.UserId != userId);
-
-        if (foreignAgents.Count == 0)
-        {
-            return [];
-        }
-
-        var sharedAgentIds = await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId);
-
-        return foreignAgents.Select(x => x.Id).Except(sharedAgentIds).ToHashSet();
     }
 
     private async Task<ChatSession> GetOwnedSessionAsync(Guid id)

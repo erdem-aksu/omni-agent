@@ -151,6 +151,11 @@ public class ChatService : ISingletonDependency, IDisposable
             return false;
         }
 
+        if (!await IsAgentUsableInSessionAsync(connection.SessionId, connection.AgentId))
+        {
+            return false;
+        }
+
         await SendToAgentAsync(connectionId, connection.SessionId, message, history, attachment);
 
         return true;
@@ -328,6 +333,14 @@ public class ChatService : ISingletonDependency, IDisposable
     }
 
     private static string GetKey(Guid sessionId, Guid agentId) => $"{sessionId:N}:{agentId:N}";
+
+    private async Task<bool> IsAgentUsableInSessionAsync(Guid sessionId, Guid agentId)
+    {
+        using var scope = _serviceScopeFactory.CreateScope();
+
+        return await scope.ServiceProvider.GetRequiredService<ChatSessionAgentAccessChecker>()
+            .IsAgentUsableInSessionAsync(sessionId, agentId);
+    }
 
     private async Task<bool> PersistUnseenAsync(string agentId, string sessionId, ChatMessageContentType contentType, string content)
     {

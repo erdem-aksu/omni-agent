@@ -263,7 +263,8 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
         var userId = CurrentUser.GetId();
-        var sharedAgentIds = hasPermission ? [] : await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId);
+        var canTriggerShared = !hasPermission && await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.TriggerShared);
+        var sharedAgentIds = canTriggerShared ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId) : [];
 
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 

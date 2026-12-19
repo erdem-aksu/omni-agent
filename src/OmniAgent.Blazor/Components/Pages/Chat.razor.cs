@@ -1543,6 +1543,9 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         }
     }
 
+    private Task<ChatSessionMessageDto> AppendTrustedMessageAsync(AppendChatSessionMessageDto dto) =>
+        ChatSessionAppService.AppendMessageForUserAsync(_circuitUserId ?? CurrentUser.GetId(), dto);
+
     private async Task<ChatSessionMessageDto?> PersistAssistantMessageAsync(
         Guid sessionId,
         Guid agentId,
@@ -1560,9 +1563,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                 Content = content
             };
 
-            return _circuitUserId.HasValue
-                ? await ChatSessionAppService.AppendMessageForUserAsync(_circuitUserId.Value, dto)
-                : await ChatSessionAppService.AppendMessageAsync(dto);
+            return await AppendTrustedMessageAsync(dto);
         }
         catch (Exception ex)
         {
@@ -2320,7 +2321,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
     {
         try
         {
-            var saved = await ChatSessionAppService.AppendMessageAsync(new AppendChatSessionMessageDto
+            var saved = await AppendTrustedMessageAsync(new AppendChatSessionMessageDto
             {
                 ChatSessionId = sessionId,
                 Role = ChatMessageRole.System,

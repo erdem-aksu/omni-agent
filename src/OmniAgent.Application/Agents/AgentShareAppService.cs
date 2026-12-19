@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -18,14 +19,17 @@ public class AgentShareAppService : OmniAgentAppService, IAgentShareAppService
     private readonly IRepository<IdentityRole, Guid> _roleRepository;
     private readonly IRepository<AgentPlugin, Guid> _agentPluginRepository;
     private readonly AgentPluginManager _agentPluginManager;
+    private readonly AgentShareAccessChecker _agentShareAccessChecker;
 
     public AgentShareAppService(
         IRepository<AgentShare, Guid> agentShareRepository,
         IRepository<Agent, Guid> agentRepository,
         IRepository<IdentityRole, Guid> roleRepository,
         IRepository<AgentPlugin, Guid> agentPluginRepository,
-        AgentPluginManager agentPluginManager)
+        AgentPluginManager agentPluginManager,
+        AgentShareAccessChecker agentShareAccessChecker)
     {
+        _agentShareAccessChecker = agentShareAccessChecker;
         _agentPluginRepository = agentPluginRepository;
         _agentPluginManager = agentPluginManager;
         _agentShareRepository = agentShareRepository;
@@ -41,9 +45,9 @@ public class AgentShareAppService : OmniAgentAppService, IAgentShareAppService
 
         var sharedRoleIds = (await _agentShareRepository.GetListAsync(x => x.AgentId == agentId))
             .Select(x => x.RoleId)
-            .ToHashSet();
+            .ToList();
 
-        var roles = await _roleRepository.GetListAsync();
+        var roles = await GetVisibleRolesAsync(sharedRoleIds);
         var plugins = await _agentPluginRepository.GetListAsync(x => x.AgentId == agentId && x.IsEnabled);
 
         return new AgentSharingDto
@@ -75,20 +79,16 @@ public class AgentShareAppService : OmniAgentAppService, IAgentShareAppService
         await CheckCanShareAsync(input.AgentId);
 
         var roleIds = input.RoleIds.Distinct().ToList();
-        var existingRoleIds = (await _roleRepository.GetListAsync(x => roleIds.Contains(x.Id)))
-            .Select(x => x.Id)
-            .ToHashSet();
+        var shares = await _agentShareRepository.GetListAsync(x => x.AgentId == input.AgentId);
+        var sharedRoleIds = shares.Select(x => x.RoleId).ToHashSet();
+        var visibleRoleIds = (await GetVisibleRolesAsync(sharedRoleIds.ToList())).Select(x => x.Id).ToHashSet();
 
-        if (existingRoleIds.Count != roleIds.Count)
+        if (!roleIds.All(visibleRoleIds.Contains))
         {
             throw new EntityNotFoundException(typeof(IdentityRole));
         }
 
-        var shares = await _agentShareRepository.GetListAsync(x => x.AgentId == input.AgentId);
-
-        await _agentShareRepository.DeleteManyAsync(shares.Where(x => !existingRoleIds.Contains(x.RoleId)).ToList());
-
-        var sharedRoleIds = shares.Select(x => x.RoleId).ToHashSet();
+        await _agentShareRepository.DeleteManyAsync(shares.Where(x => !roleIds.Contains(x.RoleId)).ToList());
 
         await _agentShareRepository.InsertManyAsync(
             roleIds
@@ -98,6 +98,18 @@ public class AgentShareAppService : OmniAgentAppService, IAgentShareAppService
         );
 
         await CurrentUnitOfWork!.SaveChangesAsync();
+    }
+
+    private async Task<List<IdentityRole>> GetVisibleRolesAsync(List<Guid> sharedRoleIds)
+    {
+        if (await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Identity.Roles.Default))
+        {
+            return await _roleRepository.GetListAsync();
+        }
+
+        var ownRoleIds = await _agentShareAccessChecker.GetRoleIdsAsync(CurrentUser.GetId());
+
+        return await _roleRepository.GetListAsync(x => ownRoleIds.Contains(x.Id) || sharedRoleIds.Contains(x.Id));
     }
 
     private async Task CheckCanShareAsync(Guid agentId)

@@ -46,10 +46,7 @@ public class AgentShareAccessChecker : ITransientDependency
     /// </summary>
     public async Task<List<Guid>> GetSharedAgentIdsAsync(Guid userId)
     {
-        var roleIds = (await _userRepository.GetQueryableAsync())
-            .Where(x => x.Id == userId)
-            .SelectMany(x => x.Roles)
-            .Select(x => x.RoleId);
+        var roleIds = await GetRoleIdsQueryAsync(userId);
 
         var agentIds = await _agentShareRepository.AsyncExecuter.ToListAsync(
             (await _agentShareRepository.GetQueryableAsync())
@@ -93,4 +90,13 @@ public class AgentShareAccessChecker : ITransientDependency
 
     public bool ReachesOtherAgents(string pluginName) =>
         _agentPluginManager.GetPluginDefinition(pluginName)?.ReachesOtherAgents == true;
+
+    public async Task<List<Guid>> GetRoleIdsAsync(Guid userId) =>
+        await _userRepository.AsyncExecuter.ToListAsync(await GetRoleIdsQueryAsync(userId));
+
+    private async Task<IQueryable<Guid>> GetRoleIdsQueryAsync(Guid userId) =>
+        (await _userRepository.GetQueryableAsync())
+        .Where(x => x.Id == userId)
+        .SelectMany(x => x.Roles)
+        .Select(x => x.RoleId);
 }
