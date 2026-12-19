@@ -56,6 +56,7 @@ using OmniAgent.Helpers;
 using OmniAgent.Localization;
 using OmniAgent.Permissions;
 using OmniAgent.OpenIddict;
+using OmniAgent.Security;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using OpenIddict.Validation.AspNetCore;
@@ -125,6 +126,8 @@ public class OmniAgentBlazorModule : AbpModule
     {
         var configuration = context.Services.GetConfiguration();
         var hostingEnvironment = context.Services.GetHostingEnvironment();
+
+        StringEncryptionPassphraseValidator.Validate(configuration);
 
         context.Services.PreConfigure<AbpMvcDataAnnotationsLocalizationOptions>(
             options =>

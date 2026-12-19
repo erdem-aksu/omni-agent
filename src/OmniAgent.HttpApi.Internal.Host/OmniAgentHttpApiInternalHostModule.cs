@@ -39,6 +39,7 @@ using OmniAgent.Localization;
 using OmniAgent.Services;
 using OmniAgent.Swagger;
 using OmniAgent.OpenIddict;
+using OmniAgent.Security;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using OpenIddict.Validation.AspNetCore;
@@ -90,6 +91,8 @@ public class OmniAgentHttpApiInternalHostModule : AbpModule
     {
         var configuration = context.Services.GetConfiguration();
         var hostingEnvironment = context.Services.GetHostingEnvironment();
+
+        StringEncryptionPassphraseValidator.Validate(configuration);
 
         context.Services.PreConfigure<AbpMvcDataAnnotationsLocalizationOptions>(
             options =>
