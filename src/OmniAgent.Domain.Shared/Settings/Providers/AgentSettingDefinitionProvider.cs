@@ -75,6 +75,18 @@ public class AgentSettingDefinitionProvider : SettingDefinitionProviderBase
                 )
                 .SetGroup(group),
             new SettingDefinition(
+                    OmniAgentSettings.Agent.AuditLogRetentionDays,
+                    "365",
+                    L("Setting:Agent.AuditLogRetentionDays")
+                ).SetValueType<int>()
+                .SetPermission(OmniAgentPermissions.Settings.Default)
+                .SetValidation<int>(r => r.GreaterThanOrEqualTo(1), StringLocalizerFactory)
+                .WithProviders(
+                    DefaultValueSettingValueProvider.ProviderName,
+                    GlobalSettingValueProvider.ProviderName
+                )
+                .SetGroup(group),
+            new SettingDefinition(
                     OmniAgentSettings.Agent.Chat.RateLimitRequestsPerMinute,
                     "0",
                     L("Setting:Agent.ChatRateLimitRequestsPerMinute")

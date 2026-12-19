@@ -43,7 +43,7 @@ public class ChatToolActivityFilterTests
 
         var gate = new NotifyingGate(() => statuses.Count);
         var chatFilter = new ChatToolActivityFilter();
-        var approvalFilter = new ToolApprovalFilter(gate);
+        kernel.FunctionInvocationFilters.Add(new ToolApprovalFilter(gate));
 
         using (ChatExecutionContext.BeginSession(SessionId))
         {
@@ -60,7 +60,7 @@ public class ChatToolActivityFilterTests
 
             await chatFilter.OnAutoFunctionInvocationAsync(
                 context,
-                c => approvalFilter.OnAutoFunctionInvocationAsync(c, _ => Task.CompletedTask)
+                async c => await c.Function.InvokeAsync(c.Kernel, c.Arguments)
             );
         }
 

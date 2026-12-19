@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
-using Microsoft.SemanticKernel.ChatCompletion;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.SemanticKernel;
@@ -63,6 +63,78 @@ public class ToolApprovalFilterTests
         calls.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task Listed_Tool_Should_Ask_When_Invoked_Directly_Through_The_Kernel()
+    {
+        var gate = new FakeApprovalGate(approve: false);
+        var (kernel, function, calls) = CreateKernel(listed: true);
+        kernel.FunctionInvocationFilters.Add(new ToolApprovalFilter(gate));
+
+        await Should.ThrowAsync<ArgumentException>(
+            () => kernel.InvokeAsync(function.PluginName!, function.Name, new KernelArguments { ["id"] = "item-7" })
+        );
+
+        gate.Actions.ShouldHaveSingleItem();
+        calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Long_Value_Should_Not_Hide_The_Other_Arguments()
+    {
+        var gate = new FakeApprovalGate(approve: true);
+        var kernel = new Kernel();
+        var function = KernelFunctionFactory.CreateFromMethod(
+            (string prompt, string? mode) => prompt + mode,
+            "Run"
+        );
+        var plugin = kernel.ImportPluginFromFunctions("Server", [function]);
+        ToolApprovalFilter.GetRequiredFunctions(kernel).Add(ToolApprovalFilter.GetKey(plugin["Run"]));
+        kernel.FunctionInvocationFilters.Add(new ToolApprovalFilter(gate));
+
+        await plugin["Run"].InvokeAsync(
+            kernel,
+            new KernelArguments { ["prompt"] = new string('x', 50000), ["mode"] = "danger-mode" }
+        );
+
+        var action = gate.Actions.ShouldHaveSingleItem();
+        action.ShouldContain("\"mode\":\"danger-mode\"");
+        action.ShouldContain("\"prompt\"");
+        action.Length.ShouldBeLessThan(4000);
+    }
+
+    [Fact]
+    public async Task Command_Line_Arguments_Should_Be_Listed_Separately()
+    {
+        var gate = new FakeApprovalGate(approve: true);
+        var kernel = new Kernel();
+        var function = KernelFunctionFactory.CreateFromMethod(
+            (string prompt, string? extra) => prompt + extra,
+            new KernelFunctionFromMethodOptions
+            {
+                FunctionName = "Run",
+                AdditionalMetadata = new ReadOnlyDictionary<string, object?>(
+                    new Dictionary<string, object?>
+                    {
+                        [AgentPluginToolApproval.CommandLineArgumentsMetadataKey] = new[] { "extra" }
+                    }
+                )
+            }
+        );
+        var plugin = kernel.ImportPluginFromFunctions("Server", [function]);
+        ToolApprovalFilter.GetRequiredFunctions(kernel).Add(ToolApprovalFilter.GetKey(plugin["Run"]));
+        kernel.FunctionInvocationFilters.Add(new ToolApprovalFilter(gate));
+
+        await plugin["Run"]
+            .InvokeAsync(
+                kernel,
+                new KernelArguments { ["prompt"] = new string('x', 50000), ["extra"] = "--dangerous-flag" }
+            );
+
+        var action = gate.Actions.ShouldHaveSingleItem();
+        action.ShouldContain("\nCommand-line arguments: {\"extra\":\"--dangerous-flag\"}");
+        action[..action.IndexOf('\n')].ShouldNotContain("extra");
+    }
+
     private static (Kernel Kernel, KernelFunction Function, List<string> Calls) CreateKernel(bool listed)
     {
         var calls = new List<string>();
@@ -81,19 +153,9 @@ public class ToolApprovalFilterTests
 
     private static Task InvokeAsync(ToolApprovalFilter filter, Kernel kernel, KernelFunction function)
     {
-        var arguments = new KernelArguments { ["id"] = "item-7" };
-        var context = new AutoFunctionInvocationContext(
-            kernel,
-            function,
-            new FunctionResult(function),
-            new ChatHistory(),
-            new ChatMessageContent(AuthorRole.Assistant, string.Empty)
-        )
-        {
-            Arguments = arguments
-        };
+        kernel.FunctionInvocationFilters.Add(filter);
 
-        return filter.OnAutoFunctionInvocationAsync(context, async ctx => await ctx.Function.InvokeAsync(ctx.Kernel, arguments));
+        return function.InvokeAsync(kernel, new KernelArguments { ["id"] = "item-7" });
     }
 
     private sealed class FakeApprovalGate(bool approve) : IAgentApprovalGate

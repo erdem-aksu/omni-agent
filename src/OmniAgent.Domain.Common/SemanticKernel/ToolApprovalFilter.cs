@@ -11,12 +11,13 @@ namespace OmniAgent.SemanticKernel;
 /// <summary>
 /// Holds back the tool calls listed in the kernel data until an approver decides.
 /// </summary>
-public class ToolApprovalFilter : IAutoFunctionInvocationFilter
+public class ToolApprovalFilter : IFunctionInvocationFilter
 {
     public const string RequiredFunctionsKey = "ApprovalRequiredFunctions";
 
     private const int TimeoutSeconds = 300;
-    private const int MaxArgumentsLength = 1000;
+    private const int MaxArgumentsLength = 3000;
+    private const int MaxCommandLineLength = 2000;
 
     private readonly IAgentApprovalGate _approvalGate;
 
@@ -54,13 +55,13 @@ public class ToolApprovalFilter : IAutoFunctionInvocationFilter
         && value is ISet<string> functions
         && functions.Contains(GetKey(function));
 
-    public async Task OnAutoFunctionInvocationAsync(
-        AutoFunctionInvocationContext context,
-        Func<AutoFunctionInvocationContext, Task> next)
+    public async Task OnFunctionInvocationAsync(
+        FunctionInvocationContext context,
+        Func<FunctionInvocationContext, Task> next)
     {
         if (IsApprovalRequired(context.Kernel, context.Function))
         {
-            var action = $"Call tool '{GetKey(context.Function)}' with {Describe(context.Arguments)}";
+            var action = $"Call tool '{GetKey(context.Function)}' with {Describe(context.Function, context.Arguments)}";
             var plugin = FindPlugin(context.Kernel, context.Function);
 
             if (plugin != null)
@@ -81,10 +82,26 @@ public class ToolApprovalFilter : IAutoFunctionInvocationFilter
             ? plugins.OfType<BaseAgentPlugin>().FirstOrDefault(x => x.Definition.Name == function.PluginName)
             : null;
 
-    private static string Describe(KernelArguments? arguments)
+    private static string Describe(KernelFunction function, KernelArguments? arguments)
     {
-        var summary = ChatActivityReporter.SummarizeArguments(arguments, MaxArgumentsLength);
+        var commandLineNames = function.GetCommandLineArguments();
+        var commandLine = new KernelArguments();
+        var others = new KernelArguments();
 
-        return summary.Length == 0 ? "no arguments" : summary;
+        foreach (var (name, value) in arguments ?? [])
+        {
+            (commandLineNames.Contains(name) ? commandLine : others)[name] = value;
+        }
+
+        var otherSummary = ChatActivityReporter.SummarizeArguments(others, MaxArgumentsLength);
+        var commandLineSummary = ChatActivityReporter.SummarizeArguments(commandLine, MaxCommandLineLength);
+
+        var description = otherSummary.Length > 0
+            ? otherSummary
+            : commandLineSummary.Length > 0 ? "no other arguments" : "no arguments";
+
+        return commandLineSummary.Length > 0
+            ? $"{description}\nCommand-line arguments: {commandLineSummary}"
+            : description;
     }
 }

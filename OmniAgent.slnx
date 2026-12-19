@@ -14,6 +14,7 @@
     <Project Path="src/OmniAgent.TranslationExtractor/OmniAgent.TranslationExtractor.csproj" />
   </Folder>
   <Folder Name="/test/">
+    <Project Path="test/OmniAgent.Agent.Tests/OmniAgent.Agent.Tests.csproj" />
     <Project Path="test/OmniAgent.Application.Tests/OmniAgent.Application.Tests.csproj" />
     <Project Path="test/OmniAgent.Domain.Tests/OmniAgent.Domain.Tests.csproj" />
     <Project Path="test/OmniAgent.EntityFrameworkCore.Tests/OmniAgent.EntityFrameworkCore.Tests.csproj" />

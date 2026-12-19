@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading.Tasks;
 using OmniAgent.Data;
 using OmniAgent.Settings;
@@ -33,15 +34,26 @@ public class AgentLogCleanUpJob : IAgentLogCleanUpJob, ITransientDependency
     public async Task ExecuteAsync()
     {
         var retentionDays = await _settingProvider.GetAsync<int>(OmniAgentSettings.Agent.LogRetentionDays);
+        var auditRetentionDays = await _settingProvider.GetAsync<int>(OmniAgentSettings.Agent.AuditLogRetentionDays);
 
-        if (retentionDays <= 0)
+        if (retentionDays > 0)
         {
-            return;
+            var cutoffDate = _clock.Now.AddDays(-retentionDays);
+
+            await DeleteAsync(x => x.CreationTime < cutoffDate && !x.Message.StartsWith(AgentLogAuditPrefix.Value));
         }
 
-        const int batchSize = 50000;
+        if (auditRetentionDays > 0)
+        {
+            var auditCutoffDate = _clock.Now.AddDays(-auditRetentionDays);
 
-        var cutoffDate = _clock.Now.AddDays(-retentionDays);
+            await DeleteAsync(x => x.CreationTime < auditCutoffDate && x.Message.StartsWith(AgentLogAuditPrefix.Value));
+        }
+    }
+
+    private async Task DeleteAsync(Expression<Func<AgentLog, bool>> predicate)
+    {
+        const int batchSize = 50000;
 
         while (true)
         {
@@ -50,7 +62,7 @@ public class AgentLogCleanUpJob : IAgentLogCleanUpJob, ITransientDependency
             try
             {
                 var batchDeleted = await (await _agentLogRepository.GetQueryableAsync())
-                    .Where(o => o.CreationTime < cutoffDate)
+                    .Where(predicate)
                     .Take(batchSize)
                     .ExecuteDeleteAsync();
 

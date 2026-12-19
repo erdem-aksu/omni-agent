@@ -110,7 +110,7 @@ public class AgentKernelBuilder : ITransientDependency
 
             kernel.Data["AgentId"] = agent.Id;
             kernel.AutoFunctionInvocationFilters.Add(new ChatToolActivityFilter());
-            kernel.AutoFunctionInvocationFilters.Add(
+            kernel.FunctionInvocationFilters.Add(
                 new ToolApprovalFilter(LazyServiceProvider.LazyGetService<IAgentApprovalGate>() ?? FileAgentApprovalGate.Instance)
             );
             kernel.AutoFunctionInvocationFilters.Add(new ToolResultLimitFilter());

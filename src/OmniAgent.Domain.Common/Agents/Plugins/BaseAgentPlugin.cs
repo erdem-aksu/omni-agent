@@ -64,7 +64,11 @@ public abstract class BaseAgentPlugin : IAgentKernelPlugin, ITransientDependency
                 new Dictionary<string, object?>
                 {
                     [AgentPluginToolApproval.DefaultMetadataKey] =
-                        method.GetCustomAttribute<RequiresApprovalByDefaultAttribute>() != null
+                        method.GetCustomAttribute<RequiresApprovalByDefaultAttribute>() != null,
+                    [AgentPluginToolApproval.CommandLineArgumentsMetadataKey] = method.GetParameters()
+                        .Where(x => x.GetCustomAttribute<CommandLineArgumentAttribute>() != null)
+                        .Select(x => x.Name!)
+                        .ToArray()
                 }
             )
         };

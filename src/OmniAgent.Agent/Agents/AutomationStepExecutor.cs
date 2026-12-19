@@ -48,6 +48,7 @@ public class AutomationStepExecutor : ITransientDependency
         CancellationToken cancellationToken)
     {
         using var executionScope = BeginChatExecutionScope(context);
+        using var automationScope = AutomationRunContext.Begin(context.Automation.Id);
         if (string.IsNullOrWhiteSpace(step.Action))
         {
             return StepExecutionResult.CreateFailure("Action is required for direct tool execution");
@@ -65,11 +66,11 @@ public class AutomationStepExecutor : ITransientDependency
 
         try
         {
-            var functionNameSplit = step.Action.Split("-", 2);
-            var functionName = functionNameSplit.Length > 1 ? functionNameSplit[1] : step.Action;
-            var pluginName = functionNameSplit.Length > 1 ? functionNameSplit[0] : null;
+            if (!context.Kernel.TryGetAction(step.Action, out var function))
+            {
+                return StepExecutionResult.CreateFailure($"Action '{step.Action}' is not one of the agent's tools");
+            }
 
-            var function = context.Kernel.Plugins.GetFunction(pluginName, functionName);
             var arguments = _promptBuilder.PrepareFunctionArguments(step, context, function);
 
             directReportToolActivity = function.PluginName is not ("WebChat" or "ExternalAgent" or "Process");
@@ -126,6 +127,7 @@ public class AutomationStepExecutor : ITransientDependency
         CancellationToken cancellationToken = default)
     {
         using var executionScope = BeginChatExecutionScope(context);
+        using var automationScope = AutomationRunContext.Begin(context.Automation.Id);
         if (context.IsDryRun)
         {
             return StepExecutionResult.CreateSuccess($"DRY RUN: AI-assisted {(!string.IsNullOrEmpty(step.Action) ? step.Action : "execution")} executed successfully");

@@ -63,4 +63,10 @@ public static class KernelFunctionApprovalExtensions
     public static bool RequiresApprovalByDefault(this KernelFunction function) =>
         function.Metadata.AdditionalProperties.TryGetValue(AgentPluginToolApproval.DefaultMetadataKey, out var value)
         && value is true;
+
+    public static IReadOnlyCollection<string> GetCommandLineArguments(this KernelFunction function) =>
+        function.Metadata.AdditionalProperties.TryGetValue(AgentPluginToolApproval.CommandLineArgumentsMetadataKey, out var value)
+        && value is IReadOnlyCollection<string> names
+            ? names
+            : [];
 }

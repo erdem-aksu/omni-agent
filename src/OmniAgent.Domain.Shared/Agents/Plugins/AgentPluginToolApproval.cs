@@ -9,6 +9,8 @@ public static class AgentPluginToolApproval
 
     public const string DefaultMetadataKey = "RequiresApprovalByDefault";
 
+    public const string CommandLineArgumentsMetadataKey = "CommandLineArguments";
+
     public static AgentPluginFieldDefinition CreateFieldDefinition() =>
         new()
         {

@@ -18,6 +18,8 @@ public static class ChatActivityReporter
 
     public const string StatusAwaitingApproval = "awaiting_approval";
 
+    private const int MinValueLength = 40;
+
     public static IAgentWebChatPlugin? FindWebChatPlugin(Kernel? kernel)
     {
         if (kernel == null
@@ -122,10 +124,38 @@ public static class ChatActivityReporter
             return string.Empty;
         }
 
-        var json = JsonSerializer.Serialize(arguments.ToDictionary(x => x.Key, x => x.Value?.ToString()));
+        var values = arguments.ToDictionary(x => x.Key, x => x.Value?.ToString());
+        var valueLimit = GetValueLimit(values, maxLength);
 
-        return json.Length <= maxLength ? json : $"{json[..maxLength]}...";
+        return JsonSerializer.Serialize(values.ToDictionary(x => x.Key, x => Shorten(x.Value, valueLimit)));
     }
+
+    // Short values stay whole and the long ones share what is left, so no field drops out of the summary.
+    private static int GetValueLimit(Dictionary<string, string?> values, int maxLength)
+    {
+        var budget = Math.Max(maxLength - values.Keys.Sum(x => x.Length + 6), 0);
+        var remaining = values.Count;
+
+        foreach (var length in values.Values.Select(x => x?.Length ?? 0).Order())
+        {
+            var share = budget / remaining;
+
+            if (length > share)
+            {
+                return Math.Max(share, MinValueLength);
+            }
+
+            budget -= length;
+            remaining--;
+        }
+
+        return int.MaxValue;
+    }
+
+    private static string? Shorten(string? value, int maxLength) =>
+        value == null || value.Length <= maxLength
+            ? value
+            : $"{value[..maxLength]}... (+{value.Length - maxLength} chars)";
 
     public static string Truncate(string? value, int maxLength)
     {
