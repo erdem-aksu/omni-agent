@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
 using OmniAgent.Agents;
 using OmniAgent.Data;
+using OmniAgent.Permissions;
 
 namespace OmniAgent.Blazor.Components.Pages.Agents;
 
@@ -21,9 +22,16 @@ public partial class ModelProviders
 
     private List<AgentModelProviderDefinitionDto> _builtInProviders = [];
 
+    private bool _canManage;
+
     private PagedListRequestDto Filter { get; } = new() { PageSize = PageSizeOptions[0] };
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        _canManage = await IsGrantedAsync(OmniAgentPermissions.ModelProviders.Manage);
+
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {

@@ -4,8 +4,11 @@ using Microsoft.Extensions.DependencyInjection;
 using OmniAgent.Agents.Providers;
 using OmniAgent.Data;
 using OmniAgent.EntityFrameworkCore;
+using OmniAgent.Nodes;
 using Shouldly;
 using Volo.Abp;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Identity;
 using Xunit;
 
 namespace OmniAgent.Agents;
@@ -60,6 +63,56 @@ public class AgentModelProviderAppServiceTests : OmniAgentEntityFrameworkCoreTes
             await Should.ThrowAsync<UserFriendlyException>(async () =>
                 await validator.ValidateAsync(slug, null, null, null, null)
             );
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delete_Should_Be_Blocked_While_An_Agent_Uses_The_Provider(bool usedAsImageProvider)
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var slug = $"in-use-{Guid.NewGuid():N}"[..20];
+            var created = await AgentModelProviderAppService.UpsertAsync(CreateZenLikeDto(slug));
+            var modelConfig = new AgentModelConfig { Type = AgentModelProviderIds.OpenAI, Model = "gpt-test" };
+
+            if (usedAsImageProvider)
+            {
+                modelConfig.ImageType = slug;
+            }
+            else
+            {
+                modelConfig.Type = slug;
+            }
+
+            var userId = Guid.NewGuid();
+            await ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>()
+                .InsertAsync(new IdentityUser(userId, $"user-{userId:N}", $"{userId:N}@test.local"), autoSave: true);
+
+            var node = await ServiceProvider.GetRequiredService<IRepository<Node, Guid>>()
+                .InsertAsync(new Node { Name = $"node-{Guid.NewGuid():N}", Host = "localhost", Config = "{}", MaxAgents = 10 }, autoSave: true);
+
+            var agent = await ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>().InsertAsync(
+                new Agent
+                {
+                    Name = $"agent-{Guid.NewGuid():N}",
+                    Version = "latest",
+                    UserId = userId,
+                    NodeId = node.Id,
+                    ModelConfig = modelConfig
+                },
+                autoSave: true
+            );
+
+            await Should.ThrowAsync<UserFriendlyException>(
+                async () => await AgentModelProviderAppService.DeleteAsync(created.EntityId!.Value)
+            );
+
+            await ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>().DeleteAsync(agent, autoSave: true);
+            await AgentModelProviderAppService.DeleteAsync(created.EntityId!.Value);
+
+            (await AgentModelProviderAppService.GetPagedListAsync(new PagedListRequestDto { Search = slug })).TotalCount.ShouldBe(0);
         });
     }
 

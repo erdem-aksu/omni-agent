@@ -3,13 +3,16 @@
 @using OmniAgent.Blazor.Components.Layout
 @using OmniAgent.Agents
 @using OmniAgent.Permissions
-@attribute [Authorize(OmniAgentPermissions.Agents.Default)]
+@attribute [Authorize(OmniAgentPermissions.ModelProviders.Default)]
 @inherits OmniAgentComponentBase
 
 <PageTitle>@L["ModelProviders"]</PageTitle>
 
 <PageHeader Icon="api" Title="@L["ModelProviders"]" Subtitle="@L["ModelProvidersPageSubtitle"]">
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewModelProviderClick">@L["NewModelProvider"]</MudButton>
+    @if (_canManage)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewModelProviderClick">@L["NewModelProvider"]</MudButton>
+    }
 </PageHeader>
 
 <Loading IsLoading="@(_providers == null)"/>
@@ -38,7 +41,10 @@
     {
         <EmptyState Icon="api" Title="@L["ModelProvidersEmptyTitle"]" Description="@L["ModelProvidersEmptyText"]">
             <Actions>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewModelProviderClick">@L["NewModelProvider"]</MudButton>
+                @if (_canManage)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@NewModelProviderClick">@L["NewModelProvider"]</MudButton>
+                }
             </Actions>
         </EmptyState>
     }
@@ -61,12 +67,12 @@
 
 @code {
     private RenderFragment ProviderCard(AgentModelProviderDefinitionDto provider) =>
-        @<ItemCard @key="provider.Id" Icon="api" Title="@provider.DisplayName" Highlighted="@provider.IsEnabled" OnClick="@(provider.IsDbDefined ? EventCallback.Factory.Create(this, () => OpenUpsertModalAsync(provider)) : default)">
+        @<ItemCard @key="provider.Id" Icon="api" Title="@provider.DisplayName" Highlighted="@provider.IsEnabled" OnClick="@(provider.IsDbDefined && _canManage ? EventCallback.Factory.Create(this, () => OpenUpsertModalAsync(provider)) : default)">
             <Badges>
                 <span class="@($"oa-badge {(provider.IsEnabled ? "oa-badge-success" : "oa-badge-dark")}")">@(provider.IsEnabled ? L["Enabled"] : L["Disabled"])</span>
             </Badges>
             <Actions>
-                @if (provider.IsDbDefined)
+                @if (provider.IsDbDefined && _canManage)
                 {
                     <ItemActionsMenu OnEdit="@(() => OpenUpsertModalAsync(provider))" OnDelete="@(() => DeleteEntityAsync(provider))"/>
                 }

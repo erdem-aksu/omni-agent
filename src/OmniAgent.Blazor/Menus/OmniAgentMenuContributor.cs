@@ -122,7 +122,7 @@ public class OmniAgentMenuContributor : IMenuContributor
                 "/model-providers",
                 icon: "api",
                 order: 8,
-                requiredPermissionName: OmniAgentPermissions.Agents.Default
+                requiredPermissionName: OmniAgentPermissions.ModelProviders.Default
             )
         );
 

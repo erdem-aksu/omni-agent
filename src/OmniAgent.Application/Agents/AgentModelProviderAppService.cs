@@ -20,13 +20,16 @@ namespace OmniAgent.Agents;
 public class AgentModelProviderAppService : OmniAgentAppService, IAgentModelProviderAppService
 {
     private readonly IRepository<AgentModelProvider, Guid> _agentModelProviderRepository;
+    private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly AgentModelProviderManager _agentModelProviderManager;
 
     public AgentModelProviderAppService(
         IRepository<AgentModelProvider, Guid> agentModelProviderRepository,
+        IRepository<Agent, Guid> agentRepository,
         AgentModelProviderManager agentModelProviderManager)
     {
         _agentModelProviderRepository = agentModelProviderRepository;
+        _agentRepository = agentRepository;
         _agentModelProviderManager = agentModelProviderManager;
     }
 
@@ -75,11 +78,11 @@ public class AgentModelProviderAppService : OmniAgentAppService, IAgentModelProv
         );
     }
 
-    [Authorize(OmniAgentPermissions.Agents.Default)]
+    [Authorize(OmniAgentPermissions.ModelProviders.Default)]
     public async Task<AgentModelProviderDefinitionDto> GetAsync(Guid id) =>
         MapToDto(await _agentModelProviderRepository.GetAsync(id));
 
-    [Authorize(OmniAgentPermissions.Agents.Default)]
+    [Authorize(OmniAgentPermissions.ModelProviders.Manage)]
     public async Task<AgentModelProviderDefinitionDto> UpsertAsync(AgentModelProviderUpsertDto input)
     {
         var slug = AgentModelProviderValidator.NormalizeSlug(input.Slug);
@@ -163,10 +166,25 @@ public class AgentModelProviderAppService : OmniAgentAppService, IAgentModelProv
         return MapToDto(entity);
     }
 
-    [Authorize(OmniAgentPermissions.Agents.Default)]
+    [Authorize(OmniAgentPermissions.ModelProviders.Manage)]
     public async Task DeleteAsync(Guid id)
     {
-        await _agentModelProviderRepository.DeleteAsync(id);
+        var provider = await _agentModelProviderRepository.GetAsync(id);
+
+        var usageCount = await _agentRepository.CountAsync(
+            x => x.ModelConfig.Type == provider.Slug
+                 || x.ModelConfig.ImageType == provider.Slug
+                 || x.ModelConfig.VideoType == provider.Slug
+                 || x.ModelConfig.AudioType == provider.Slug
+                 || x.ModelConfig.EmbeddingType == provider.Slug
+        );
+
+        if (usageCount > 0)
+        {
+            throw new UserFriendlyException(L["ModelProviderInUse", usageCount]);
+        }
+
+        await _agentModelProviderRepository.DeleteAsync(provider);
         await CurrentUnitOfWork!.SaveChangesAsync();
     }
 
