@@ -81,7 +81,7 @@ public class AutomationStepPromptBuilder : ITransientDependency
                 """ + AgentSkillKernelPlugin.BuildPromptSection(context.Agent.Skills);
     }
 
-    public string CreateTaskPrompt(AutomationStepDto step, AutomationExecutionContext context)
+    public string CreateTaskPrompt(AutomationStepDto step, AutomationExecutionContext context, AutomationStepIteration? iteration = null)
     {
         var previousResults = new StringBuilder();
         foreach (var result in context.StepResults.Where(r => step.Dependencies.Contains(r.Key)).OrderBy(r => r.Key))
@@ -93,6 +93,7 @@ public class AutomationStepPromptBuilder : ITransientDependency
         }
 
         var eventContext = CreateEventContext(context);
+        var iterationContext = CreateIterationContext(iteration);
 
         var userContext = new StringBuilder();
         if (context.UserContext.Count > 0)
@@ -110,9 +111,9 @@ public class AutomationStepPromptBuilder : ITransientDependency
                 <description>
                 {step.Description}
                 </description>
-
+                {iterationContext}
                 **Parameters:**
-                {string.Join("\n", GetFilteredParameters(step.Parameters).Select(p => $"- {p.Name}: {p.Value?.Trim()}"))}
+                {string.Join("\n", RenderParameters(step, context, iteration).Select(p => $"- {p.Name}: {p.Value?.Trim()}"))}
 
                 **Dependent Step Results:**
                 {previousResults}
@@ -126,6 +127,101 @@ public class AutomationStepPromptBuilder : ITransientDependency
                 Execute this task now:
                 """;
     }
+
+    private string CreateIterationContext(AutomationStepIteration? iteration) =>
+        iteration == null
+            ? string.Empty
+            : $"""
+              **Iteration:**
+              - Item {iteration.Number} of {iteration.Count}
+              - Item: {HttpUtility.HtmlEncode(ModelContextBudget.TruncateForPrompt(iteration.ItemText))}
+
+              """;
+
+    private IEnumerable<AutomationStepParameterDto> RenderParameters(
+        AutomationStepDto step,
+        AutomationExecutionContext context,
+        AutomationStepIteration? iteration)
+    {
+        var parameters = GetFilteredParameters(step.Parameters);
+
+        if (iteration == null)
+        {
+            return parameters;
+        }
+
+        var templateData = BuildTemplateData(context, iteration);
+
+        return parameters.Select(
+            p => new AutomationStepParameterDto
+            {
+                Name = p.Name,
+                Value = p.Value != null && p.Value.Contains("{{") ? RenderTemplate(p.Value, templateData) : p.Value
+            }
+        );
+    }
+
+    public IReadOnlyList<AutomationStepIteration>? ResolveForEachItems(AutomationStepDto step, AutomationExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(step.ForEachItems))
+        {
+            return null;
+        }
+
+        var rendered = RenderTemplate(step.ForEachItems, BuildTemplateData(context));
+
+        if (string.IsNullOrWhiteSpace(rendered))
+        {
+            return [];
+        }
+
+        if (rendered.StartsWith('['))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(rendered);
+
+                if (document.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    var elements = document.RootElement.EnumerateArray().ToList();
+
+                    return elements
+                        .Select(
+                            (element, index) => new AutomationStepIteration(
+                                index,
+                                elements.Count,
+                                ConvertJsonValue(element),
+                                element.ValueKind == JsonValueKind.String ? element.GetString()! : element.GetRawText()
+                            )
+                        )
+                        .ToList();
+                }
+            }
+            catch (JsonException)
+            {
+                // Not a JSON array, so the value is read as one item per line.
+            }
+        }
+
+        var lines = rendered.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        return lines
+            .Select((line, index) => new AutomationStepIteration(index, lines.Length, line, line))
+            .ToList();
+    }
+
+    private static object? ConvertJsonValue(JsonElement element) =>
+        element.ValueKind switch
+        {
+            JsonValueKind.String => element.GetString(),
+            JsonValueKind.Number => element.TryGetInt64(out var number) ? number : element.GetDouble(),
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Null => null,
+            JsonValueKind.Object => element.EnumerateObject().ToDictionary(p => p.Name, p => ConvertJsonValue(p.Value)),
+            JsonValueKind.Array => element.EnumerateArray().Select(ConvertJsonValue).ToList(),
+            _ => element.GetRawText()
+        };
 
     public string CreateEventContext(AutomationExecutionContext context)
     {
@@ -156,38 +252,62 @@ public class AutomationStepPromptBuilder : ITransientDependency
         return parameters.Where(p => (p.Value?.Length ?? 0) <= maxLength);
     }
 
+    public string RenderText(string text, AutomationExecutionContext context, AutomationStepIteration? iteration = null) =>
+        RenderTemplate(text, BuildTemplateData(context, iteration));
+
     private string RenderTemplate(string template, Dictionary<string, object?> data)
     {
         var compiled = Handlebars.Compile(template)(data).Trim();
         return HtmlUtils.HtmlDecode(compiled);
     }
 
-    private Dictionary<string, object?> BuildTemplateData(AutomationExecutionContext context)
+    private Dictionary<string, object?> BuildTemplateData(AutomationExecutionContext context, AutomationStepIteration? iteration = null)
     {
+        var stepResults = context.StepResults.ToDictionary(
+            r => $"Step{r.Key}",
+            r => (object?)new Dictionary<string, object?>
+            {
+                ["Success"] = r.Value.Success,
+                ["Result"] = r.Value.Result,
+                ["ErrorMessage"] = r.Value.ErrorMessage,
+                ["Duration"] = r.Value.Duration.TotalMilliseconds
+            }
+        );
+
         var data = new Dictionary<string, object?>
         {
-            ["EventData"] = context.GlobalContext.GetValueOrDefaultAs("EventData", new Dictionary<string, string?>()).ToDictionary(k => k.Key, v => v.Value).AsReadOnly(),
-            ["StepResults"] = context.StepResults.ToDictionary(
-                    r => $"Step{r.Key}",
-                    r => new
-                    {
-                        r.Value.Success,
-                        r.Value.Result,
-                        r.Value.ErrorMessage,
-                        Duration = r.Value.Duration.TotalMilliseconds
-                    }
-                )
-                .AsReadOnly(),
-            ["UserContext"] = context.UserContext.ToDictionary(k => k.Key, v => v.Value).AsReadOnly(),
+            ["EventData"] = context.GlobalContext.GetValueOrDefaultAs("EventData", new Dictionary<string, string?>())
+                .ToDictionary(k => k.Key, v => (object?)v.Value),
+            ["StepResults"] = stepResults,
+            ["UserContext"] = context.UserContext.ToDictionary(k => k.Key, v => v.Value),
             ["EventName"] = context.GlobalContext.GetValueOrDefaultAs<string?>("EventName"),
             ["Automation"] = new { context.Automation.Name, context.Automation.Description },
             ["Agent"] = new { context.Agent.Name, context.Agent.Description }
         };
 
+        // Step results are also available as {{Step1.Result}}, matching the condition syntax.
+        foreach (var (key, value) in stepResults)
+        {
+            data.TryAdd(key, value);
+        }
+
+        if (iteration != null)
+        {
+            data["Item"] = iteration.Item;
+            data["ItemText"] = iteration.ItemText;
+            data["ItemIndex"] = iteration.Index;
+            data["ItemNumber"] = iteration.Number;
+            data["ItemCount"] = iteration.Count;
+        }
+
         return data;
     }
 
-    public KernelArguments PrepareFunctionArguments(AutomationStepDto step, AutomationExecutionContext context, KernelFunction function)
+    public KernelArguments PrepareFunctionArguments(
+        AutomationStepDto step,
+        AutomationExecutionContext context,
+        KernelFunction function,
+        AutomationStepIteration? iteration = null)
     {
         var arguments = new KernelArguments();
 
@@ -202,9 +322,9 @@ public class AutomationStepPromptBuilder : ITransientDependency
                 continue;
             }
 
-            if (param.IsTemplate && paramValue.Contains("{{"))
+            if (paramValue.Contains("{{") && (param.IsTemplate || iteration != null))
             {
-                templateData ??= BuildTemplateData(context);
+                templateData ??= BuildTemplateData(context, iteration);
 
                 paramValue = RenderTemplate(paramValue, templateData);
             }

@@ -171,5 +171,12 @@ public class ToolApprovalFilterTests
 
             return approve ? Task.CompletedTask : throw new ArgumentException($"Action was rejected by the approver: {action}");
         }
+
+        public Task<string?> EnsureAnsweredAsync(string action, string? pluginName, int timeoutSeconds)
+        {
+            Actions.Add(action);
+
+            return approve ? Task.FromResult<string?>("answer") : throw new ArgumentException($"Action was rejected by the approver: {action}");
+        }
     }
 }

@@ -70,9 +70,15 @@
             <DateTimeColumn Property="@(x => x.ExpiresAtUtc)" Title="@L["ExpiresAt"]"/>
             <TemplateColumn Title="@L["Actions"]" Sortable="false" Filterable="false" HeaderClass="text-right" CellClass="text-right">
                 <CellTemplate Context="ctx">
-                    <div class="flex flex-row items-center justify-end gap-2">
-                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Check" Disabled="@IsDeciding(ctx.Item)" OnClick="@(() => DecideClick(ctx.Item, true))">@L["Approve"]</MudButton>
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Close" Disabled="@IsDeciding(ctx.Item)" OnClick="@(() => DecideClick(ctx.Item, false))">@L["Reject"]</MudButton>
+                    <div class="flex flex-col items-end gap-2">
+                        @if (ctx.Item.AnswerRequired)
+                        {
+                            <MudTextField T="string" Value="@GetAnswer(ctx.Item.Id)" ValueChanged="@(answer => SetAnswer(ctx.Item.Id, answer))" Placeholder="@L["ApprovalAnswerPlaceholder"]" HelperText="@L["ApprovalAnswerRequiredHint"]" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="1" Class="w-full"/>
+                        }
+                        <div class="flex flex-row items-center justify-end gap-2">
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Check" Disabled="@(IsDeciding(ctx.Item) || (ctx.Item.AnswerRequired && string.IsNullOrWhiteSpace(GetAnswer(ctx.Item.Id))))" OnClick="@(() => DecideClick(ctx.Item, true))">@L["Approve"]</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Close" Disabled="@IsDeciding(ctx.Item)" OnClick="@(() => DecideClick(ctx.Item, false))">@L["Reject"]</MudButton>
+                        </div>
                     </div>
                 </CellTemplate>
             </TemplateColumn>

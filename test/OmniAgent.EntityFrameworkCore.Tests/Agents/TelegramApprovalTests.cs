@@ -9,9 +9,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 using OmniAgent.Agents.Approvals;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.EntityFrameworkCore;
+using OmniAgent.Localization;
 using OmniAgent.Nodes;
 using Shouldly;
 using Volo.Abp;
@@ -148,6 +150,27 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task An_Answer_Required_Request_Should_Only_Accept_A_Reject_From_Telegram()
+    {
+        var request = await ArrangeAsync(answerRequired: true);
+        await RunAsync();
+        var sent = _telegram.Sent.ShouldHaveSingleItem();
+
+        _telegram.Press(sent.ApproveData, ApproverId, ApproverId, sent.MessageId);
+        await RunAsync();
+
+        await ShouldBeUntouchedAsync(request.Id);
+
+        var localizer = ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
+        _telegram.Answers.ShouldBe([localizer["ApprovalMessageAnswerFromWeb"].Value]);
+
+        _telegram.Press(sent.RejectData, ApproverId, ApproverId, sent.MessageId);
+        await RunAsync();
+
+        (await GetRequestAsync(request.Id)).Status.ShouldBe(ApprovalRequestStatus.Rejected);
+    }
+
+    [Fact]
     public async Task Concurrent_Decisions_Should_Have_Exactly_One_Winner()
     {
         var request = await ArrangeAsync();
@@ -272,7 +295,7 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
 
     private async Task RunAsync() => (await ProcessAsync()).ShouldBeTrue();
 
-    private async Task<ApprovalRequest> ArrangeAsync(long approverId = ApproverId, bool configureBot = true)
+    private async Task<ApprovalRequest> ArrangeAsync(long approverId = ApproverId, bool configureBot = true, bool answerRequired = false)
     {
         var request = new ApprovalRequest();
 
@@ -315,6 +338,7 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
                         NodeId = node.Id,
                         PluginName = "FileSystem",
                         Action = "Delete 'secret-argument'",
+                        AnswerRequired = answerRequired,
                         Status = ApprovalRequestStatus.Pending,
                         RequestedAtUtc = Now,
                         ExpiresAtUtc = Now.AddMinutes(5)
@@ -366,6 +390,8 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
 
         public List<SentMessage> Sent { get; } = [];
 
+        public List<string> Answers { get; } = [];
+
         public int Calls { get; private set; }
 
         public void Press(string data, long userId, long chatId, int messageId) =>
@@ -414,6 +440,12 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
                     result = _updates.ToArray();
                     _updates.Clear();
                     break;
+                case "answerCallbackQuery":
+                {
+                    using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                    Answers.Add(body.RootElement.GetProperty("text").GetString()!);
+                    break;
+                }
                 case "editMessageText":
                     result = Message(1, 1);
                     break;

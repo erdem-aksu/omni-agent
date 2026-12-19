@@ -404,8 +404,12 @@ else
                             }
                             <span>@L["ExpiresAt"]: @FormatDateTime(approval.ExpiresAtUtc)</span>
                         </div>
+                        @if (approval.AnswerRequired)
+                        {
+                            <MudTextField T="string" Value="@GetApprovalAnswer(approval.Id)" ValueChanged="@(answer => SetApprovalAnswer(approval.Id, answer))" Placeholder="@L["ApprovalAnswerPlaceholder"]" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="1"/>
+                        }
                         <div class="flex flex-row items-center gap-2">
-                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Check" Disabled="@_decidingApprovals.Contains(approval.Id)" OnClick="@(() => DecideApprovalAsync(approval, true))">@L["Approve"]</MudButton>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Check" Disabled="@(_decidingApprovals.Contains(approval.Id) || (approval.AnswerRequired && string.IsNullOrWhiteSpace(GetApprovalAnswer(approval.Id))))" OnClick="@(() => DecideApprovalAsync(approval, true))">@L["Approve"]</MudButton>
                             <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Close" Disabled="@_decidingApprovals.Contains(approval.Id)" OnClick="@(() => DecideApprovalAsync(approval, false))">@L["Reject"]</MudButton>
                         </div>
                     </div>

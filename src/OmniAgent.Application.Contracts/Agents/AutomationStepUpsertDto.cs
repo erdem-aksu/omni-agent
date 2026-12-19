@@ -18,6 +18,8 @@ public class AutomationStepUpsertDto
 
     public AutomationStepExecutionType ExecutionType { get; set; }
 
+    public string? ForEachItems { get; set; }
+
     public string? Condition { get; set; }
 
     public bool IsConditionAIAssisted { get; set; }

@@ -123,6 +123,8 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
     private readonly HashSet<Guid> _decidingApprovals = [];
 
+    private readonly Dictionary<Guid, string?> _approvalAnswers = [];
+
     private List<ApprovalRequestDto> _pendingApprovals = [];
 
 
@@ -2217,6 +2219,10 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         }
     }
 
+    private string? GetApprovalAnswer(Guid id) => _approvalAnswers.GetValueOrDefault(id);
+
+    private void SetApprovalAnswer(Guid id, string? answer) => _approvalAnswers[id] = answer;
+
     private async Task DecideApprovalAsync(ApprovalRequestDto approval, bool approved)
     {
         if (_decidingApprovals.Contains(approval.Id))
@@ -2233,7 +2239,14 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
         try
         {
-            await ApprovalAppService.DecideAsync(new ApprovalDecideDto { Id = approval.Id, Approved = approved });
+            await ApprovalAppService.DecideAsync(
+                new ApprovalDecideDto
+                {
+                    Id = approval.Id,
+                    Approved = approved,
+                    Answer = approved ? GetApprovalAnswer(approval.Id) : null
+                }
+            );
 
             await Message.Success(approved ? L["ApprovalApproved"] : L["ApprovalRejected"]);
         }

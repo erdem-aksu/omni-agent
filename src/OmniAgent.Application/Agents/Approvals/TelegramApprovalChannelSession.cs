@@ -83,19 +83,21 @@ public class TelegramApprovalChannelSession : IApprovalChannelSession
             .ToList();
     }
 
-    public async Task AnswerAsync(ApprovalChannelResponse response, bool? decision, CancellationToken cancellationToken)
+    public async Task AnswerAsync(ApprovalChannelResponse response, ApprovalChannelOutcome outcome, CancellationToken cancellationToken)
     {
-        // Every refusal gets the same answer, so a stranger learns nothing about the request.
-        var text = decision switch
+        var text = outcome switch
         {
-            true => _localizer["ApprovalMessageApproved"],
-            false => _localizer["ApprovalMessageRejected"],
-            null => _localizer["ApprovalMessageDenied"]
+            ApprovalChannelOutcome.Approved => _localizer["ApprovalMessageApproved"],
+            ApprovalChannelOutcome.Rejected => _localizer["ApprovalMessageRejected"],
+            ApprovalChannelOutcome.AnswerRequired => _localizer["ApprovalMessageAnswerFromWeb"],
+            ApprovalChannelOutcome.Refused => _localizer["ApprovalMessageDenied"]
         };
 
         await _client.AnswerCallbackQuery(response.ReplyToken, text, cancellationToken: cancellationToken);
 
-        if (decision != null && response.RecipientId != null && response.ExternalMessageId != null)
+        if (outcome is ApprovalChannelOutcome.Approved or ApprovalChannelOutcome.Rejected
+            && response.RecipientId != null
+            && response.ExternalMessageId != null)
         {
             await _client.EditMessageText(
                 long.Parse(response.RecipientId, CultureInfo.InvariantCulture),

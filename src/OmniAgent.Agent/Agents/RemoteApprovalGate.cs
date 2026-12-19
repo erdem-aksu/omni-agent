@@ -39,6 +39,52 @@ public class RemoteApprovalGate : IAgentApprovalGate
 
         timeoutSeconds = Math.Clamp(timeoutSeconds, 1, 1800);
 
+        var decision = await RequestDecisionAsync(token, action, pluginName, timeoutSeconds, answerRequired: false);
+
+        if (decision.Status == ApprovalRequestStatus.Rejected)
+        {
+            throw new ArgumentException($"Action was rejected by the approver: {action}");
+        }
+
+        if (decision.Status != ApprovalRequestStatus.Approved)
+        {
+            throw new ArgumentException($"Approval timed out after {timeoutSeconds}s: {action}");
+        }
+    }
+
+    public async Task<string?> EnsureAnsweredAsync(string action, string? pluginName, int timeoutSeconds)
+    {
+        var token = _configuration["Agent:NodeToken"];
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return await FileAgentApprovalGate.Instance.EnsureAnsweredAsync(action, pluginName, timeoutSeconds);
+        }
+
+        timeoutSeconds = Math.Clamp(timeoutSeconds, 1, 1800);
+
+        var decision = await RequestDecisionAsync(token, action, pluginName, timeoutSeconds, answerRequired: true);
+
+        if (decision.Status == ApprovalRequestStatus.Rejected)
+        {
+            throw new ArgumentException($"The request was rejected by the approver: {action}");
+        }
+
+        if (decision.Status != ApprovalRequestStatus.Approved)
+        {
+            throw new ArgumentException($"Approval timed out after {timeoutSeconds}s: {action}");
+        }
+
+        return decision.Answer;
+    }
+
+    private async Task<ApprovalClientDecisionDto> RequestDecisionAsync(
+        string token,
+        string action,
+        string? pluginName,
+        int timeoutSeconds,
+        bool answerRequired)
+    {
         var agentId = Guid.TryParse(_configuration["Agent:Id"], out var parsedAgentId)
             ? parsedAgentId
             : Guid.Empty;
@@ -54,41 +100,34 @@ public class RemoteApprovalGate : IAgentApprovalGate
                 ChatSessionId = Guid.TryParse(ChatExecutionContext.Current?.SessionId, out var sessionId) ? sessionId : null,
                 PluginName = pluginName,
                 Action = action,
+                AnswerRequired = answerRequired,
                 ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds)
             }
         );
 
         await ChatApprovalNotifier.NotifyRequestedAsync();
 
-        var status = ApprovalRequestStatus.Pending;
+        var decision = new ApprovalClientDecisionDto { Status = ApprovalRequestStatus.Pending };
 
         try
         {
-            status = await WaitForDecisionAsync(token, externalId, timeoutSeconds);
+            decision = await WaitForDecisionAsync(token, externalId, timeoutSeconds);
         }
         finally
         {
-            await ChatApprovalNotifier.NotifyDecidedAsync(status == ApprovalRequestStatus.Approved);
+            await ChatApprovalNotifier.NotifyDecidedAsync(decision.Status == ApprovalRequestStatus.Approved);
         }
 
-        if (status == ApprovalRequestStatus.Rejected)
-        {
-            throw new ArgumentException($"Action was rejected by the approver: {action}");
-        }
-
-        if (status != ApprovalRequestStatus.Approved)
-        {
-            throw new ArgumentException($"Approval timed out after {timeoutSeconds}s: {action}");
-        }
+        return decision;
     }
 
-    private async Task<ApprovalRequestStatus> WaitForDecisionAsync(string token, string externalId, int timeoutSeconds)
+    private async Task<ApprovalClientDecisionDto> WaitForDecisionAsync(string token, string externalId, int timeoutSeconds)
     {
         var deadline = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds);
 
         while (DateTimeOffset.UtcNow < deadline)
         {
-            var status = await _approvalAppService.GetDecisionForClientAsync(
+            var decision = await _approvalAppService.GetDecisionForClientAsync(
                 new ApprovalDecisionDto
                 {
                     Token = token,
@@ -96,14 +135,14 @@ public class RemoteApprovalGate : IAgentApprovalGate
                 }
             );
 
-            if (status != ApprovalRequestStatus.Pending)
+            if (decision.Status != ApprovalRequestStatus.Pending)
             {
-                return status;
+                return decision;
             }
 
             await Task.Delay(2000);
         }
 
-        return ApprovalRequestStatus.Expired;
+        return new ApprovalClientDecisionDto { Status = ApprovalRequestStatus.Expired };
     }
 }

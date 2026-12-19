@@ -47,7 +47,8 @@ public class AutomationStepExecutor : ITransientDependency
     public async Task<StepExecutionResult> ExecuteDirectToolAsync(
         AutomationStepDto step,
         AutomationExecutionContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AutomationStepIteration? iteration = null)
     {
         using var executionScope = BeginChatExecutionScope(context);
         using var automationScope = AutomationRunContext.Begin(context.Automation.Id);
@@ -73,7 +74,7 @@ public class AutomationStepExecutor : ITransientDependency
                 return StepExecutionResult.CreateFailure($"Action '{step.Action}' is not one of the agent's tools");
             }
 
-            var arguments = _promptBuilder.PrepareFunctionArguments(step, context, function);
+            var arguments = _promptBuilder.PrepareFunctionArguments(step, context, function, iteration);
 
             directReportToolActivity = function.PluginName is not ("WebChat" or "ExternalAgent" or "Process");
             directToolCallId = Guid.NewGuid().ToString("N");
@@ -126,7 +127,8 @@ public class AutomationStepExecutor : ITransientDependency
     public async Task<StepExecutionResult> ExecuteAIAssistedStepAsync(
         AutomationStepDto step,
         AutomationExecutionContext context,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        AutomationStepIteration? iteration = null)
     {
         using var executionScope = BeginChatExecutionScope(context);
         using var automationScope = AutomationRunContext.Begin(context.Automation.Id);
@@ -148,7 +150,7 @@ public class AutomationStepExecutor : ITransientDependency
             chatHistory = [];
             var isChat = TryGetWebChatTarget(step, context, out var historySessionId, out var historyPlugin);
             var systemPrompt = _promptBuilder.CreateSystemPrompt(context);
-            var taskPrompt = _promptBuilder.CreateTaskPrompt(step, context);
+            var taskPrompt = _promptBuilder.CreateTaskPrompt(step, context, iteration);
 
             if (isChat)
             {

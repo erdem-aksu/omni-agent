@@ -18,6 +18,8 @@ public class ApprovalDecisionManager : DomainService
 {
     public const int MaxLifetimeSeconds = 1800;
 
+    public const int MaxAnswerLength = 4000;
+
     private readonly IRepository<ApprovalRequest, Guid> _approvalRequestRepository;
     private readonly IRepository<AgentLog, Guid> _agentLogRepository;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
@@ -64,7 +66,7 @@ public class ApprovalDecisionManager : DomainService
     /// <summary>
     /// Returns true only for the caller whose decision was saved. An expired request is closed and returns false.
     /// </summary>
-    public async Task<bool> TryDecideAsync(ApprovalRequest request, bool approved, Guid? userId, string? decidedBy)
+    public async Task<bool> TryDecideAsync(ApprovalRequest request, bool approved, Guid? userId, string? decidedBy, string? answer = null)
     {
         if (request.Status != ApprovalRequestStatus.Pending)
         {
@@ -83,6 +85,11 @@ public class ApprovalDecisionManager : DomainService
             request.Status = approved ? ApprovalRequestStatus.Approved : ApprovalRequestStatus.Rejected;
             request.DecidedAtUtc = now;
             request.DecidedById = userId;
+
+            if (approved && !string.IsNullOrWhiteSpace(answer))
+            {
+                request.Answer = answer.Trim().Truncate(MaxAnswerLength);
+            }
         }
 
         try

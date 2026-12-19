@@ -20,5 +20,5 @@ public interface IApprovalAppService : IApplicationService
 
     Task<Guid> CreateForClientAsync(ApprovalCreateDto input);
 
-    Task<ApprovalRequestStatus> GetDecisionForClientAsync(ApprovalDecisionDto input);
+    Task<ApprovalClientDecisionDto> GetDecisionForClientAsync(ApprovalDecisionDto input);
 }

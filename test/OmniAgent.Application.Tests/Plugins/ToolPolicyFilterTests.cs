@@ -199,6 +199,13 @@ public class ToolPolicyFilterTests
 
             return Task.CompletedTask;
         }
+
+        public Task<string?> EnsureAnsweredAsync(string action, string? pluginName, int timeoutSeconds)
+        {
+            Actions.Add(action);
+
+            return Task.FromResult<string?>("answer");
+        }
     }
 
     private sealed class FakeAuditor : IToolPolicyAuditor

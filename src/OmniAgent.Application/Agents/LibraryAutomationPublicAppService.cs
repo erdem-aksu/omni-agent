@@ -501,6 +501,7 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
             Parameters = step.Parameters,
             Dependencies = step.Dependencies,
             ExecutionType = step.ExecutionType,
+            ForEachItems = step.ForEachItems,
             Condition = step.Condition,
             IsConditionAIAssisted = step.IsConditionAIAssisted
         };

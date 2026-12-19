@@ -17,6 +17,10 @@ public class ApprovalRequest : FullAuditedAggregateRoot<Guid>
 
     public string Action { get; set; } = null!;
 
+    public bool AnswerRequired { get; set; }
+
+    public string? Answer { get; set; }
+
     public ApprovalRequestStatus Status { get; set; }
 
     public DateTime RequestedAtUtc { get; set; }

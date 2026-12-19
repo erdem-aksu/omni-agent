@@ -14,16 +14,19 @@ public class AutomationEscalationService : ITransientDependency
     private const int TimeoutSeconds = 300;
 
     private readonly IAgentApprovalGate _approvalGate;
+    private readonly AutomationStepPromptBuilder _promptBuilder;
 
-    public AutomationEscalationService(IAgentApprovalGate approvalGate)
+    public AutomationEscalationService(IAgentApprovalGate approvalGate, AutomationStepPromptBuilder promptBuilder)
     {
         _approvalGate = approvalGate;
+        _promptBuilder = promptBuilder;
     }
 
     public async Task<StepExecutionResult> ExecuteStepAsync(
         AutomationStepDto step,
         AutomationExecutionContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AutomationStepIteration? iteration = null)
     {
         if (context.IsDryRun)
         {
@@ -32,7 +35,8 @@ public class AutomationEscalationService : ITransientDependency
 
         try
         {
-            await RequestAsync(context.Automation, step.Description ?? step.Name).WaitAsync(cancellationToken);
+            await RequestAsync(context.Automation, _promptBuilder.RenderText(step.Description ?? step.Name, context, iteration))
+                .WaitAsync(cancellationToken);
 
             return StepExecutionResult.CreateSuccess("The owner acknowledged the escalation.");
         }

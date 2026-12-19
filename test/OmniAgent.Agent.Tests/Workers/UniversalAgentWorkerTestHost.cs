@@ -84,7 +84,7 @@ public class UniversalAgentWorkerTestHost
                 Substitute.For<IAgentLogAppService>(),
                 Substitute.For<IAutomationAppService>(),
                 Substitute.For<IAutomationRunAppService>(),
-                new AutomationEscalationService(Substitute.For<IAgentApprovalGate>()),
+                new AutomationEscalationService(Substitute.For<IAgentApprovalGate>(), new AutomationStepPromptBuilder()),
                 Substitute.For<IAutomationExecutionEngine>(),
                 Substitute.For<IAutomationPlanningService>(),
                 null!,

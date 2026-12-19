@@ -15,8 +15,8 @@ The main risk is that an agent, steered by text it reads from a model, a web pag
 | Files, commands, repositories and browser sessions on the worker's machine | Tools can read, change or run them |
 | Model provider keys, plugin tokens (Telegram, Discord, Slack, X and others), MCP credentials | Stored encrypted in the database, used by workers |
 | Node, worker and webhook tokens | Authenticate workers and callers |
-| Chat history, knowledge bases, agent prompts and logs | May contain private data |
-| The audit log and approval decisions | Evidence of what agents did |
+| Chat history, knowledge bases, agent memories, agent prompts and logs | May contain private data |
+| The audit log, approval decisions and answers | Evidence of what agents did |
 | The database, Redis and server configuration | Hold everything above |
 | Model budget (tokens) | Cost |
 

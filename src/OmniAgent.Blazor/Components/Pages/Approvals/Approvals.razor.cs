@@ -26,6 +26,8 @@ public partial class Approvals : IDisposable
 
     private readonly HashSet<Guid> _decidingIds = [];
 
+    private readonly Dictionary<Guid, string?> _answers = [];
+
     private readonly HashSet<string> _decidingFileIds = [];
 
     private readonly CancellationTokenSource _pollingCancellation = new();
@@ -55,6 +57,10 @@ public partial class Approvals : IDisposable
     private bool IsDeciding(ApprovalRequestDto request) => _decidingIds.Contains(request.Id);
 
     private bool IsDeciding(FileApprovalRequestDto request) => _decidingFileIds.Contains(request.Id);
+
+    private string? GetAnswer(Guid id) => _answers.GetValueOrDefault(id);
+
+    private void SetAnswer(Guid id, string? answer) => _answers[id] = answer;
 
     private async Task ReloadAsync()
     {
@@ -86,7 +92,14 @@ public partial class Approvals : IDisposable
 
         try
         {
-            await ApprovalAppService.DecideAsync(new ApprovalDecideDto { Id = request.Id, Approved = approved });
+            await ApprovalAppService.DecideAsync(
+                new ApprovalDecideDto
+                {
+                    Id = request.Id,
+                    Approved = approved,
+                    Answer = approved ? GetAnswer(request.Id) : null
+                }
+            );
 
             await Message.Success(approved ? L["ApprovalApproved"] : L["ApprovalRejected"]);
         }

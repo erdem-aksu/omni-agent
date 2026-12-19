@@ -114,6 +114,68 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         );
     }
 
+    [Fact]
+    public async Task Decide_Should_Require_An_Answer_When_The_Request_Asks_For_One()
+    {
+        var requestId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var now = ServiceProvider.GetRequiredService<IClock>().Now;
+                var (agent, node) = await CreateAgentAsync();
+                requestId = (await InsertRequestAsync(agent.Id, node.Id, ApprovalRequestStatus.Pending, now, now.AddMinutes(5), answerRequired: true)).Id;
+            }
+        );
+
+        await WithUnitOfWorkAsync(
+            () => Should.ThrowAsync<UserFriendlyException>(
+                () => ApprovalService.DecideAsync(new ApprovalDecideDto { Id = requestId, Approved = true })
+            )
+        );
+
+        await WithUnitOfWorkAsync(
+            () => ApprovalService.DecideAsync(new ApprovalDecideDto { Id = requestId, Approved = true, Answer = "the answer" })
+        );
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var request = await ServiceProvider.GetRequiredService<IRepository<ApprovalRequest, Guid>>().GetAsync(requestId);
+                request.Status.ShouldBe(ApprovalRequestStatus.Approved);
+                request.Answer.ShouldBe("the answer");
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Rejecting_Should_Not_Require_An_Answer()
+    {
+        var requestId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var now = ServiceProvider.GetRequiredService<IClock>().Now;
+                var (agent, node) = await CreateAgentAsync();
+                requestId = (await InsertRequestAsync(agent.Id, node.Id, ApprovalRequestStatus.Pending, now, now.AddMinutes(5), answerRequired: true)).Id;
+            }
+        );
+
+        await WithUnitOfWorkAsync(
+            () => ApprovalService.DecideAsync(new ApprovalDecideDto { Id = requestId, Approved = false })
+        );
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var request = await ServiceProvider.GetRequiredService<IRepository<ApprovalRequest, Guid>>().GetAsync(requestId);
+                request.Status.ShouldBe(ApprovalRequestStatus.Rejected);
+                request.Answer.ShouldBeNull();
+            }
+        );
+    }
+
     private async Task<(Agent Agent, Node Node)> CreateAgentAsync()
     {
         var userRepository = ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>();
@@ -145,7 +207,8 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         ApprovalRequestStatus status,
         DateTime requestedAtUtc,
         DateTime expiresAtUtc,
-        Guid? chatSessionId = null) =>
+        Guid? chatSessionId = null,
+        bool answerRequired = false) =>
         ServiceProvider.GetRequiredService<IRepository<ApprovalRequest, Guid>>().InsertAsync(
             new ApprovalRequest
             {
@@ -155,6 +218,7 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
                 ChatSessionId = chatSessionId,
                 PluginName = "FileSystem",
                 Action = "Delete 'file'",
+                AnswerRequired = answerRequired,
                 Status = status,
                 RequestedAtUtc = requestedAtUtc,
                 ExpiresAtUtc = expiresAtUtc

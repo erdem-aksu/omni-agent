@@ -14,6 +14,8 @@ public static class AutomationRunLimits
 
     public const int MaxSteps = 100;
 
+    public const int MaxStepIterations = 100;
+
     public const int MaxToolCallsPerRun = 500;
 
     public const int MaxTriggerEntries = 50;

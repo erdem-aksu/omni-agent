@@ -14,7 +14,7 @@ public interface IApprovalChannelSession
     Task<IReadOnlyList<ApprovalChannelResponse>> ReceiveAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// A null decision means the response was refused.
+    /// Shows the outcome to the responder. Refused covers every refusal that is not about a missing answer, so a stranger learns nothing about the request.
     /// </summary>
-    Task AnswerAsync(ApprovalChannelResponse response, bool? decision, CancellationToken cancellationToken);
+    Task AnswerAsync(ApprovalChannelResponse response, ApprovalChannelOutcome outcome, CancellationToken cancellationToken);
 }

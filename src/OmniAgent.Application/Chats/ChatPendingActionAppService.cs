@@ -541,6 +541,7 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         }).ToList(),
         Dependencies = step.Dependencies,
         ExecutionType = step.ExecutionType,
+        ForEachItems = step.ForEachItems,
         Condition = step.Condition,
         IsConditionAIAssisted = step.IsConditionAIAssisted
     };

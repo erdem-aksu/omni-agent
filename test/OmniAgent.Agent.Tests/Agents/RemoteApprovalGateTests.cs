@@ -64,7 +64,7 @@ public class RemoteApprovalGateTests : IDisposable
         var gate = CreateGate(Token, agentId);
         ApprovalCreateDto? created = null;
         _approvalAppService.CreateForClientAsync(Arg.Do<ApprovalCreateDto>(x => created = x)).Returns(Guid.NewGuid());
-        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Approved);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(Decision(ApprovalRequestStatus.Approved));
         var before = DateTimeOffset.UtcNow;
 
         await gate.EnsureApprovedAsync("Delete file", "FileSystem", 60);
@@ -87,7 +87,7 @@ public class RemoteApprovalGateTests : IDisposable
         var gate = CreateGate(Token);
         ApprovalCreateDto? created = null;
         _approvalAppService.CreateForClientAsync(Arg.Do<ApprovalCreateDto>(x => created = x)).Returns(Guid.NewGuid());
-        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Approved);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(Decision(ApprovalRequestStatus.Approved));
 
         await gate.EnsureApprovedAsync(new AgentPluginConfigurationDictionary(), "Delete file", "FileSystem");
 
@@ -100,7 +100,7 @@ public class RemoteApprovalGateTests : IDisposable
         var gate = CreateGate(Token);
         ApprovalCreateDto? created = null;
         _approvalAppService.CreateForClientAsync(Arg.Do<ApprovalCreateDto>(x => created = x)).Returns(Guid.NewGuid());
-        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Approved);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(Decision(ApprovalRequestStatus.Approved));
 
         await gate.EnsureApprovedAsync(
             new AgentPluginConfigurationDictionary { ["ApprovalTimeoutSeconds"] = 90 },
@@ -115,7 +115,7 @@ public class RemoteApprovalGateTests : IDisposable
     public async Task Rejected_request_should_stop_the_action()
     {
         var gate = CreateGate(Token);
-        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Rejected);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(Decision(ApprovalRequestStatus.Rejected));
 
         var exception = await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 60));
 
@@ -127,7 +127,7 @@ public class RemoteApprovalGateTests : IDisposable
     {
         var gate = CreateGate(Token);
         _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>())
-            .Returns(ApprovalRequestStatus.Pending, ApprovalRequestStatus.Approved);
+            .Returns(Decision(ApprovalRequestStatus.Pending), Decision(ApprovalRequestStatus.Approved));
 
         await gate.EnsureApprovedAsync("Delete file", "FileSystem", 60);
 
@@ -138,7 +138,7 @@ public class RemoteApprovalGateTests : IDisposable
     public async Task Unanswered_request_should_time_out_with_a_clear_message()
     {
         var gate = CreateGate(Token);
-        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Pending);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(Decision(ApprovalRequestStatus.Pending));
 
         var exception = await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 0));
 
@@ -149,7 +149,7 @@ public class RemoteApprovalGateTests : IDisposable
     public async Task Expired_request_should_be_reported_as_timed_out()
     {
         var gate = CreateGate(Token);
-        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Expired);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(Decision(ApprovalRequestStatus.Expired));
 
         var exception = await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 60));
 
@@ -161,7 +161,7 @@ public class RemoteApprovalGateTests : IDisposable
     {
         var gate = CreateGate(Token);
         var notifications = new List<bool?>();
-        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(ApprovalRequestStatus.Rejected);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(Decision(ApprovalRequestStatus.Rejected));
 
         using (ChatApprovalNotifier.Begin(
                    approved =>
@@ -177,6 +177,24 @@ public class RemoteApprovalGateTests : IDisposable
 
         notifications.ShouldBe([null, false]);
     }
+
+    [Fact]
+    public async Task Answered_request_should_return_the_answer_of_the_approver()
+    {
+        var gate = CreateGate(Token);
+        ApprovalCreateDto? created = null;
+        _approvalAppService.CreateForClientAsync(Arg.Do<ApprovalCreateDto>(x => created = x)).Returns(Guid.NewGuid());
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>())
+            .Returns(Decision(ApprovalRequestStatus.Approved, "the answer"));
+
+        var answer = await gate.EnsureAnsweredAsync("What is the name?", "Automation", 60);
+
+        answer.ShouldBe("the answer");
+        created.ShouldNotBeNull().AnswerRequired.ShouldBeTrue();
+    }
+
+    private static ApprovalClientDecisionDto Decision(ApprovalRequestStatus status, string? answer = null) =>
+        new() { Status = status, Answer = answer };
 
     private RemoteApprovalGate CreateGate(string? token, Guid? agentId = null) =>
         new(

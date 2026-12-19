@@ -98,9 +98,17 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
     {
         var entity = await _approvalDecisionManager.FindAsync(x => x.Id == input.Id);
 
-        if (entity == null
-            || !await CanDecideForAgentAsync(entity.AgentId)
-            || !await _approvalDecisionManager.TryDecideAsync(entity, input.Approved, CurrentUser.Id, CurrentUser.UserName))
+        if (entity == null || !await CanDecideForAgentAsync(entity.AgentId))
+        {
+            throw new UserFriendlyException(L["ApprovalRequestNotFound"]);
+        }
+
+        if (input.Approved && entity.AnswerRequired && string.IsNullOrWhiteSpace(input.Answer))
+        {
+            throw new UserFriendlyException(L["ApprovalAnswerRequired"]);
+        }
+
+        if (!await _approvalDecisionManager.TryDecideAsync(entity, input.Approved, CurrentUser.Id, CurrentUser.UserName, input.Answer))
         {
             throw new UserFriendlyException(L["ApprovalRequestNotFound"]);
         }
@@ -183,6 +191,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
                 ChatSessionId = chatSessionId,
                 PluginName = input.PluginName,
                 Action = input.Action,
+                AnswerRequired = input.AnswerRequired,
                 Status = ApprovalRequestStatus.Pending,
                 RequestedAtUtc = requestedAtUtc,
                 ExpiresAtUtc = expiresAtUtc > latestExpiry ? latestExpiry : expiresAtUtc
@@ -196,7 +205,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
     [Authorize(OmniAgentPermissions.AgentApp.Default)]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemoteClientServiceName)]
     [DisableAuditing]
-    public async Task<ApprovalRequestStatus> GetDecisionForClientAsync(ApprovalDecisionDto input)
+    public async Task<ApprovalClientDecisionDto> GetDecisionForClientAsync(ApprovalDecisionDto input)
     {
         var node = await GetNodeByTokenAsync(input.Token);
 
@@ -204,10 +213,16 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
 
         if (entity == null || entity.NodeId != node.Id || entity.AgentId != GetCallerAgentId())
         {
-            return ApprovalRequestStatus.Expired;
+            return new ApprovalClientDecisionDto { Status = ApprovalRequestStatus.Expired };
         }
 
-        return await GetStatusAsync(entity);
+        var status = await GetStatusAsync(entity);
+
+        return new ApprovalClientDecisionDto
+        {
+            Status = status,
+            Answer = status == ApprovalRequestStatus.Approved ? entity.Answer : null
+        };
     }
 
     private async Task<IQueryable<ApprovalRequestDto>> GetPendingQueryAsync(Guid? chatSessionId)
@@ -230,6 +245,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
             {
                 Id = request.Id,
                 Action = request.Action,
+                AnswerRequired = request.AnswerRequired,
                 RequestedAtUtc = request.RequestedAtUtc,
                 ExpiresAtUtc = request.ExpiresAtUtc,
                 AgentName = agent.Name,

@@ -854,6 +854,7 @@ public class UniversalAgentWorker : BackgroundWorkerBase
                 Parameters = s.Parameters,
                 Dependencies = s.Dependencies,
                 ExecutionType = s.ExecutionType,
+                ForEachItems = s.ForEachItems,
                 Condition = s.Condition,
                 IsConditionAIAssisted = s.IsConditionAIAssisted
             }

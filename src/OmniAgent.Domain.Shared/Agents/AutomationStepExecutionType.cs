@@ -11,5 +11,8 @@ public enum AutomationStepExecutionType
     AIAssisted = 1,
 
     [Display(Description = $"Enum:{nameof(AutomationStepExecutionType)}.{nameof(Escalation)}")]
-    Escalation = 2
+    Escalation = 2,
+
+    [Display(Description = $"Enum:{nameof(AutomationStepExecutionType)}.{nameof(HumanInput)}")]
+    HumanInput = 3
 }

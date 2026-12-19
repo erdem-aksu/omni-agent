@@ -481,16 +481,25 @@
                                         <MudTextField T="string" @bind-Value="step.Condition" Variant="Variant.Outlined" Margin="Margin.Dense" Class="@($"w-full condition-ai-field{(step.IsConditionAIAssisted ? " condition-ai-on" : "")}")" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Psychology" AdornmentTooltip="@L["UseAIForConditionEvaluation"]" AdornmentAriaLabel="@L["UseAIForConditionEvaluation"]" OnAdornmentClick="@(() => step.IsConditionAIAssisted = !step.IsConditionAIAssisted)"/>
                                         <p class="mt-1 block text-xs text-muted">@(step.IsConditionAIAssisted ? L["ConditionAiHelp"] : L["ConditionDirectHelp"])</p>
                                         </div>
+                                        <div class="col-span-12">
+                                            <label class="mb-1 block text-sm font-medium">@L["StepForEachItems"]</label>
+                                            <MudTextField T="string" @bind-Value="step.ForEachItems" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@L["StepForEachItemsPlaceholder"]"/>
+                                            <p class="mt-1 block text-xs text-muted">@L["StepForEachItemsHelp"]</p>
+                                        </div>
                                     </div>
 
                                     <div>
                                         <label class="mb-1 block text-sm font-medium">@L["StepDescription"]</label>
                                         <MudTextField T="string" @bind-Value="step.Description" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2" Class="max-h-36 min-h-10 w-full"/>
                                         <ValidationMessage For="@(() => step.Description)" class="oa-field-error"/>
+                                        @if (step.ExecutionType == AutomationStepExecutionType.HumanInput)
+                                        {
+                                            <p class="mt-1 block text-xs text-muted">@L["HumanInputDescriptionHelp"]</p>
+                                        }
                                     </div>
                                     </div>
 
-                                    @if (step.ExecutionType != AutomationStepExecutionType.Escalation)
+                                    @if (step.ExecutionType is not (AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput))
                                     {
                                     <div class="flex min-w-0 flex-col gap-3">
                                     <div>

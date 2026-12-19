@@ -18,6 +18,8 @@ public class LibraryAutomationEntryStepDto
 
     public AutomationStepExecutionType ExecutionType { get; set; } = AutomationStepExecutionType.Direct;
 
+    public string? ForEachItems { get; set; }
+
     public string? Condition { get; set; }
 
     public bool IsConditionAIAssisted { get; set; }

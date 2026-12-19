@@ -39,6 +39,8 @@ Typical uses:
 - Each **agent** has its own system prompt, models, plugins, skills, MCP servers and knowledge base.
 - An **automation** is a trigger plus ordered or parallel **steps** with dependencies, conditions, retries, timeouts and dry-run. An AI planner can draft the steps from a plain-language objective for you to review.
 - **Escalation step:** a step can stop the run and ask a human for a decision before the automation continues.
+- **Human input step:** a step can ask a person for a free-text answer, which becomes the step result.
+- **Per-item steps:** a step can run once for every item of a list, with `{{Item}}`, `{{ItemIndex}}` and `{{ItemCount}}` available to its parameters. Earlier step results are available as `{{Step1.Result}}`.
 - **Triggers:** manual, schedule (cron or interval), signed webhook or API key, folder changes and plugin events such as a Telegram message.
 - **Live chat** with agents, with streaming responses.
 
@@ -57,7 +59,7 @@ Typical uses:
 | --- | --- |
 | Local machine | File system, Process (allowlisted commands, no shell), Git (read-only), External agent (any CLI), Browser (Playwright) |
 | Chat and social | Telegram, Discord, Slack, Microsoft Teams, X, YouTube, Spotify, Web chat |
-| Web and data | Web search, Web extract, HTTP client, Knowledge base, Chat history |
+| Web and data | Web search, Web extract, HTTP client, Knowledge base, Chat history, Agent memory |
 | Generation | Text, Image, Video, Audio, Text template |
 | Orchestration | Event publisher, Agent messaging, Agent manager, Log |
 
@@ -274,9 +276,6 @@ Traefik reads Docker through a read-only socket proxy. Set your email for Let's 
 Ideas, not commitments:
 
 - Fallback models per agent, used when the first one fails or hits a limit
-- A *for each* step that repeats steps for every item of a list
-- A step that waits for a free-text answer from a person, beyond the yes-or-no decision of the escalation step
-- Agent memory: remember, recall and forget facts across runs
 - Calling one automation from another
 - More starter automations and skills
 

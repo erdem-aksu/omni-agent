@@ -10,4 +10,6 @@ public interface IAgentApprovalGate
     /// For actions without approval settings of their own, such as MCP tool calls.
     /// </summary>
     Task EnsureApprovedAsync(string action, string? pluginName, int timeoutSeconds);
+
+    Task<string?> EnsureAnsweredAsync(string action, string? pluginName, int timeoutSeconds);
 }

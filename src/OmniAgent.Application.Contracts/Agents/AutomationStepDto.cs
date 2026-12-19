@@ -22,6 +22,8 @@ public class AutomationStepDto
 
     public AutomationStepExecutionType ExecutionType { get; set; }
 
+    public string? ForEachItems { get; set; }
+
     public string? Condition { get; set; }
 
     public bool IsConditionAIAssisted { get; set; }
@@ -55,6 +57,7 @@ public class AutomationStepDto
             Dependencies = [.. Dependencies],
             Status = Status,
             ExecutionType = ExecutionType,
+            ForEachItems = ForEachItems,
             Condition = Condition,
             IsConditionAIAssisted = IsConditionAIAssisted,
             Result = Result,

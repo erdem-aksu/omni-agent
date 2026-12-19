@@ -17,15 +17,21 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     private readonly AutomationStepConditionEvaluator _conditionEvaluator;
     private readonly AutomationStepExecutor _stepExecutor;
     private readonly AutomationEscalationService _escalationService;
+    private readonly AutomationHumanInputService _humanInputService;
+    private readonly AutomationStepPromptBuilder _promptBuilder;
 
     public AutomationExecutionEngine(
         AutomationStepConditionEvaluator conditionEvaluator,
         AutomationStepExecutor stepExecutor,
-        AutomationEscalationService escalationService)
+        AutomationEscalationService escalationService,
+        AutomationHumanInputService humanInputService,
+        AutomationStepPromptBuilder promptBuilder)
     {
         _conditionEvaluator = conditionEvaluator;
         _stepExecutor = stepExecutor;
         _escalationService = escalationService;
+        _humanInputService = humanInputService;
+        _promptBuilder = promptBuilder;
     }
 
     public async Task<AutomationExecutionResult> ExecuteAutomationAsync(
@@ -286,19 +292,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             step.Status = AutomationStepStatus.InProgress;
             step.StartTime = DateTime.UtcNow;
 
-            var execution = step.ExecutionType switch
-            {
-                AutomationStepExecutionType.AIAssisted => _stepExecutor.ExecuteAIAssistedStepAsync(step, context, cancellationToken),
-                AutomationStepExecutionType.Escalation => _escalationService.ExecuteStepAsync(step, context, cancellationToken),
-                _ => _stepExecutor.ExecuteDirectToolAsync(step, context, cancellationToken)
-            };
-
-            var result = await execution.WaitAsync(cancellationToken);
-
-            if (!result.Success && context.TimedOut)
-            {
-                result = StepExecutionResult.CreateFailure(CreateTimeoutMessage(context));
-            }
+            var result = await ExecuteStepIterationsAsync(context, step, cancellationToken);
 
             stopwatch.Stop();
             result.Duration = stopwatch.Elapsed;
@@ -336,6 +330,93 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
             return failureResult;
         }
+    }
+
+    private async Task<StepExecutionResult> ExecuteStepIterationsAsync(
+        AutomationExecutionContext context,
+        AutomationStepDto step,
+        CancellationToken cancellationToken)
+    {
+        var items = _promptBuilder.ResolveForEachItems(step, context);
+
+        if (items == null)
+        {
+            return await ExecuteStepBodyAsync(context, step, null, cancellationToken);
+        }
+
+        if (items.Count > AutomationRunLimits.MaxStepIterations)
+        {
+            return StepExecutionResult.CreateFailure(
+                $"The for-each step resolved to {items.Count} items, more than the limit of {AutomationRunLimits.MaxStepIterations}."
+            );
+        }
+
+        var results = new List<StepExecutionResult>(items.Count);
+
+        foreach (var iteration in items)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var result = await ExecuteStepBodyAsync(context, step, iteration, cancellationToken);
+            results.Add(result);
+
+            if (!result.Success && !result.Skipped)
+            {
+                break;
+            }
+        }
+
+        return AggregateForEachResults(items.Count, results);
+    }
+
+    private async Task<StepExecutionResult> ExecuteStepBodyAsync(
+        AutomationExecutionContext context,
+        AutomationStepDto step,
+        AutomationStepIteration? iteration,
+        CancellationToken cancellationToken)
+    {
+        var execution = step.ExecutionType switch
+        {
+            AutomationStepExecutionType.AIAssisted => _stepExecutor.ExecuteAIAssistedStepAsync(step, context, cancellationToken, iteration),
+            AutomationStepExecutionType.Escalation => _escalationService.ExecuteStepAsync(step, context, cancellationToken, iteration),
+            AutomationStepExecutionType.HumanInput => _humanInputService.ExecuteStepAsync(step, context, cancellationToken, iteration),
+            _ => _stepExecutor.ExecuteDirectToolAsync(step, context, cancellationToken, iteration)
+        };
+
+        var result = await execution.WaitAsync(cancellationToken);
+
+        return !result.Success && context.TimedOut
+            ? StepExecutionResult.CreateFailure(CreateTimeoutMessage(context))
+            : result;
+    }
+
+    private static string DescribeIteration(StepExecutionResult result, int index) =>
+        $"Item {index + 1}: " + (result.Success
+            ? result.Result.Truncate(AutomationRunLimits.MaxOutputSummaryLength)
+            : result.Skipped
+                ? $"Skipped ({result.ErrorMessage})"
+                : $"Failed: {result.ErrorMessage}");
+
+    private static StepExecutionResult AggregateForEachResults(int itemCount, List<StepExecutionResult> results)
+    {
+        if (results.Count == 0)
+        {
+            return StepExecutionResult.CreateSuccess("The for-each step had no items to process.");
+        }
+
+        var output = string.Join("\n---\n", results.Select(DescribeIteration));
+
+        var failureIndex = results.FindIndex(r => !r.Success && !r.Skipped);
+
+        var aggregate = failureIndex < 0
+            ? StepExecutionResult.CreateSuccess(output)
+            : StepExecutionResult.CreateFailure($"Item {failureIndex + 1} of {itemCount} failed: {results[failureIndex].ErrorMessage}\n{output}");
+
+        aggregate.ToolsUsed = results.SelectMany(r => r.ToolsUsed).Distinct().ToList();
+        aggregate.RetryCount = results.Max(r => r.RetryCount);
+        aggregate.SideEffectCompleted = results.Any(r => r.SideEffectCompleted);
+
+        return aggregate;
     }
 
     private static string CreateTimeoutMessage(AutomationExecutionContext context) =>

@@ -77,6 +77,13 @@ public class ChatToolActivityFilterTests
 
         public Task EnsureApprovedAsync(string action, string? pluginName, int timeoutSeconds) => WaitAsync();
 
+        public async Task<string?> EnsureAnsweredAsync(string action, string? pluginName, int timeoutSeconds)
+        {
+            await WaitAsync();
+
+            return null;
+        }
+
         private async Task WaitAsync()
         {
             await ChatApprovalNotifier.NotifyRequestedAsync();

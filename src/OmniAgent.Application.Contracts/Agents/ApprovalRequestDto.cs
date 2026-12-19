@@ -8,6 +8,8 @@ public class ApprovalRequestDto
 
     public string Action { get; set; } = null!;
 
+    public bool AnswerRequired { get; set; }
+
     public DateTime RequestedAtUtc { get; set; }
 
     public DateTime ExpiresAtUtc { get; set; }

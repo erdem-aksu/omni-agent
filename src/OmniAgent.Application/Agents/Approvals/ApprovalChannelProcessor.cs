@@ -103,11 +103,11 @@ public class ApprovalChannelProcessor : ITransientDependency
 
         foreach (var response in await session.ReceiveAsync(cancellationToken))
         {
-            var decision = await TryDecideAsync(channel, response);
+            var outcome = await TryDecideAsync(channel, response);
 
             try
             {
-                await session.AnswerAsync(response, decision, cancellationToken);
+                await session.AnswerAsync(response, outcome, cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -211,12 +211,12 @@ public class ApprovalChannelProcessor : ITransientDependency
         };
     }
 
-    // Returns the saved decision, or null when the response was refused.
-    private async Task<bool?> TryDecideAsync(IApprovalChannel channel, ApprovalChannelResponse response)
+    // Returns the saved decision. Refused covers every refusal, and AnswerRequired marks an approval that needs an answer in the web UI.
+    private async Task<ApprovalChannelOutcome> TryDecideAsync(IApprovalChannel channel, ApprovalChannelResponse response)
     {
         if (response.Nonce == null || response.UserId == null || response.RecipientId == null)
         {
-            return null;
+            return ApprovalChannelOutcome.Refused;
         }
 
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
@@ -228,7 +228,7 @@ public class ApprovalChannelProcessor : ITransientDependency
             || notification.RecipientId != response.RecipientId
             || notification.ExternalMessageId != response.ExternalMessageId)
         {
-            return null;
+            return ApprovalChannelOutcome.Refused;
         }
 
         var request = await _decisionManager.FindAsync(x => x.Id == notification.ApprovalRequestId);
@@ -243,7 +243,12 @@ public class ApprovalChannelProcessor : ITransientDependency
             ))
         {
             _logger.LogWarning("Refused an approval on {Channel} from user {UserId}", channel.Name, response.UserId);
-            return null;
+            return ApprovalChannelOutcome.Refused;
+        }
+
+        if (response.Approved && request.AnswerRequired)
+        {
+            return ApprovalChannelOutcome.AnswerRequired;
         }
 
         var decided = await _decisionManager.TryDecideAsync(
@@ -255,7 +260,9 @@ public class ApprovalChannelProcessor : ITransientDependency
 
         await unitOfWork.CompleteAsync();
 
-        return decided ? response.Approved : null;
+        return decided
+            ? response.Approved ? ApprovalChannelOutcome.Approved : ApprovalChannelOutcome.Rejected
+            : ApprovalChannelOutcome.Refused;
     }
 
     private async Task SaveAsync(Func<Task> change)

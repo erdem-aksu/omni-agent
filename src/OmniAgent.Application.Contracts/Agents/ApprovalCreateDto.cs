@@ -18,5 +18,7 @@ public class ApprovalCreateDto
 
     public string Action { get; set; } = null!;
 
+    public bool AnswerRequired { get; set; }
+
     public DateTimeOffset ExpiresAtUtc { get; set; }
 }

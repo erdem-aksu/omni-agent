@@ -68,6 +68,22 @@ public class AutomationStepPromptBuilderTests
         arguments["text"].ShouldBe("Got A <b> & \"c\" on Changed");
     }
 
+    [Fact]
+    public void For_each_items_should_resolve_step_results()
+    {
+        var context = CreateContext([]);
+        context.StepResults[1] = StepExecutionResult.CreateSuccess("[\"a\", {\"name\": \"b\"}]");
+
+        var items = _builder.ResolveForEachItems(
+            new AutomationStepDto { ForEachItems = "{{Step1.Result}}" },
+            context
+        );
+
+        items.ShouldNotBeNull().Count.ShouldBe(2);
+        items[0].ItemText.ShouldBe("a");
+        items[1].Item.ShouldBeOfType<Dictionary<string, object?>>()["name"].ShouldBe("b");
+    }
+
     private static AutomationExecutionContext CreateContext(Dictionary<string, string?> eventData) =>
         new()
         {

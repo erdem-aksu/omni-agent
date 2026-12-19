@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,19 +20,28 @@ namespace OmniAgent.Agents;
 public class AutomationExecutionEngineTests
 {
     private readonly List<string> _calls = [];
-    private readonly AutomationExecutionEngine _engine = new(
-        new AutomationStepConditionEvaluator(new AutomationStepPromptBuilder()),
-        new AutomationStepExecutor(
-            new AutomationStepPromptBuilder(),
-            [],
-            new AgentPluginManager(
-                Options.Create(new AgentPluginOptions()),
-                new ServiceCollection().BuildServiceProvider(),
-                Substitute.For<IStringEncryptionService>()
-            )
-        ),
-        new AutomationEscalationService(Substitute.For<IAgentApprovalGate>())
-    );
+    private readonly AutomationStepPromptBuilder _promptBuilder = new();
+    private readonly IAgentApprovalGate _approvalGate = Substitute.For<IAgentApprovalGate>();
+    private readonly AutomationExecutionEngine _engine;
+
+    public AutomationExecutionEngineTests()
+    {
+        _engine = new AutomationExecutionEngine(
+            new AutomationStepConditionEvaluator(_promptBuilder),
+            new AutomationStepExecutor(
+                _promptBuilder,
+                [],
+                new AgentPluginManager(
+                    Options.Create(new AgentPluginOptions()),
+                    new ServiceCollection().BuildServiceProvider(),
+                    Substitute.For<IStringEncryptionService>()
+                )
+            ),
+            new AutomationEscalationService(_approvalGate, _promptBuilder),
+            new AutomationHumanInputService(_approvalGate, _promptBuilder),
+            _promptBuilder
+        );
+    }
 
     [Fact]
     public async Task Timeout_should_stop_the_run_and_report_it()
@@ -389,6 +399,184 @@ public class AutomationExecutionEngineTests
         result.Status.ShouldBe(AutomationRunStatus.BudgetExceeded);
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("tool call limit");
         _calls.ShouldBe(["A"]);
+    }
+
+    [Fact]
+    public async Task For_each_should_run_the_step_once_per_item_with_the_item_data()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Echo",
+                Action = "Local-Echo",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                ForEachItems = "[\"a\", \"b\"]",
+                Parameters = [new AutomationStepParameterDto { Name = "text", Value = "{{Item}}-{{ItemIndex}}", IsTemplate = true }]
+            }
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["a-0", "b-1"]);
+        var stepResult = result.StepResults.Single();
+        stepResult.Result.ShouldNotBeNull().ShouldContain("Item 1");
+        stepResult.Result.ShouldContain("Item 2");
+    }
+
+    [Fact]
+    public async Task For_each_should_resolve_the_items_from_a_dependency_result()
+    {
+        var kernel = CreateKernel(
+            Tool("List", () => Record("[\"x\",\"y\"]")),
+            Tool("Echo", (string text) => Record(text))
+        );
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            Step(1, "List"),
+            new AutomationStepDto
+            {
+                Order = 2,
+                Name = "Echo",
+                Action = "Local-Echo",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                Dependencies = [1],
+                ForEachItems = "{{Step1.Result}}",
+                Parameters = [new AutomationStepParameterDto { Name = "text", Value = "{{Item}}", IsTemplate = true }]
+            }
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["[\"x\",\"y\"]", "x", "y"]);
+    }
+
+    [Fact]
+    public async Task For_each_should_expose_the_fields_of_json_object_items()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Echo",
+                Action = "Local-Echo",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                ForEachItems = "[{\"name\": \"a\"}, {\"name\": \"b\"}]",
+                Parameters = [new AutomationStepParameterDto { Name = "text", Value = "{{Item.name}}", IsTemplate = true }]
+            }
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["a", "b"]);
+    }
+
+    [Fact]
+    public async Task For_each_should_stop_at_the_first_failed_item()
+    {
+        var kernel = CreateKernel(
+            Tool(
+                "Flaky",
+                (string text) => text == "b" ? throw new InvalidOperationException("boom") : Record(text)
+            )
+        );
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Flaky",
+                Action = "Local-Flaky",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                ForEachItems = "[\"a\", \"b\", \"c\"]",
+                Parameters = [new AutomationStepParameterDto { Name = "text", Value = "{{Item}}", IsTemplate = true }]
+            }
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        _calls.ShouldBe(["a"]);
+        result.StepResults.Single().ErrorMessage.ShouldNotBeNull().ShouldContain("Item 2 of 3");
+    }
+
+    [Fact]
+    public async Task Human_input_should_return_the_answer_as_the_step_result()
+    {
+        _approvalGate.EnsureAnsweredAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>()).Returns("42");
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Ask",
+                Description = "Which number?",
+                ExecutionType = AutomationStepExecutionType.HumanInput
+            }
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(CreateKernel(), automation));
+
+        result.Success.ShouldBeTrue();
+        result.StepResults.Single().Result.ShouldBe("42");
+    }
+
+    [Fact]
+    public async Task Human_input_should_fail_when_the_approver_gives_no_answer()
+    {
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Ask",
+                Description = "Which number?",
+                ExecutionType = AutomationStepExecutionType.HumanInput
+            }
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(CreateKernel(), automation));
+
+        result.Success.ShouldBeFalse();
+        result.StepResults.Single().ErrorMessage.ShouldNotBeNull().ShouldContain("without an answer");
+    }
+
+    [Fact]
+    public async Task For_each_should_render_the_item_into_the_human_input_question()
+    {
+        _approvalGate.EnsureAnsweredAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>()).Returns("ok");
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Ask",
+                Description = "What about {{ItemText}}?",
+                ExecutionType = AutomationStepExecutionType.HumanInput,
+                ForEachItems = "[\"a\", \"b\"]"
+            }
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(CreateKernel(), automation));
+
+        result.Success.ShouldBeTrue();
+        await _approvalGate.Received(1).EnsureAnsweredAsync(
+            Arg.Is<string>(x => x.Contains("What about a?")),
+            Arg.Any<string?>(),
+            Arg.Any<int>()
+        );
+        await _approvalGate.Received(1).EnsureAnsweredAsync(
+            Arg.Is<string>(x => x.Contains("What about b?")),
+            Arg.Any<string?>(),
+            Arg.Any<int>()
+        );
     }
 
     private string Record(string name)
