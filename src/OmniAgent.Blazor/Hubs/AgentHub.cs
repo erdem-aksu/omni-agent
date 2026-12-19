@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
+using OmniAgent.Agents.Plugins;
 using OmniAgent.Blazor.Services;
 using OmniAgent.Chats;
 using OmniAgent.Permissions;
@@ -20,6 +21,8 @@ namespace OmniAgent.Blazor.Hubs;
 [Authorize(OmniAgentPermissions.AgentApp.Default)]
 public class AgentHub : AbpHub
 {
+    private const int MaxEventNameLength = 100;
+
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private readonly ChatService _chatService;
@@ -146,7 +149,7 @@ public class AgentHub : AbpHub
     public async Task PublishAgentEvent(string eventName, Dictionary<string, string?> eventData)
     {
         var info = _connectionManager.GetUserAndAgentId(Context.ConnectionId);
-        if (info?.UserId == null)
+        if (info?.UserId == null || !IsPublishableEventName(eventName))
         {
             return;
         }
@@ -157,7 +160,7 @@ public class AgentHub : AbpHub
     public async Task<List<Dictionary<string, object?>>> PublishAgentEventWithResponse(string eventName, Dictionary<string, string?> eventData)
     {
         var info = _connectionManager.GetUserAndAgentId(Context.ConnectionId);
-        if (info?.UserId == null)
+        if (info?.UserId == null || !IsPublishableEventName(eventName))
         {
             return [];
         }
@@ -203,6 +206,21 @@ public class AgentHub : AbpHub
         {
             await _chatService.SendToolActivityToUser(agentId, sessionId, payloadJson);
         }
+    }
+
+    // Plugin events (such as AgentTaskReceived) are raised only by the server or the plugin that owns them.
+    private bool IsPublishableEventName(string eventName)
+    {
+        if (!string.IsNullOrWhiteSpace(eventName)
+            && eventName.Length <= MaxEventNameLength
+            && !LazyServiceProvider.LazyGetRequiredService<AgentPluginManager>().IsPluginEventName(eventName))
+        {
+            return true;
+        }
+
+        Logger.LogWarning("Agent event {EventName} was rejected by the hub", eventName);
+
+        return false;
     }
 
     private bool IsCallerAgent(string agentId) =>

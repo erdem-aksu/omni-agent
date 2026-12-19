@@ -57,6 +57,11 @@ public class AgentPluginManager : ISingletonDependency
         return [.. _pluginDefinitions.Value.Values];
     }
 
+    public bool IsPluginEventName(string eventName) =>
+        _pluginDefinitions.Value.Values.Any(
+            x => x.EventDefinitions.Any(e => string.Equals(e.Name, eventName, StringComparison.OrdinalIgnoreCase))
+        );
+
     public AgentPluginConfigurationDictionary MapConfiguration(
         AgentPluginConfigurationDictionary sourceConfiguration,
         AgentPluginConfigurationDictionary targetConfiguration,
