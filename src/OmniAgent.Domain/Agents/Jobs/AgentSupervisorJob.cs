@@ -22,6 +22,7 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
     private const int MaxRestartAttempts = 3;
     private const int HangHeartbeatThresholdSeconds = 180;
     private const int StuckRestartSeconds = 120;
+    private const int StuckCreateSeconds = 600;
 
     private static readonly ConcurrentDictionary<Guid, int> _failedAttempts = new();
 
@@ -122,16 +123,31 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
             }
         }
 
-        var stuckBefore = DateTime.UtcNow.AddSeconds(-StuckRestartSeconds);
+        var restartingBefore = DateTime.UtcNow.AddSeconds(-StuckRestartSeconds);
+        var creatingBefore = DateTime.UtcNow.AddSeconds(-StuckCreateSeconds);
         var stuckAgents = await _agentRepository.GetListAsync(
-            x => x.Status == AgentStatus.Restarting && x.LastModificationTime < stuckBefore
+            x => (x.Status == AgentStatus.Restarting
+                  && (x.LastModificationTime ?? x.CreationTime) < restartingBefore)
+                 || (x.Status == AgentStatus.Creating
+                     && x.Node.Kind == NodeKind.Docker
+                     && (x.LastModificationTime ?? x.CreationTime) < creatingBefore)
         );
 
         foreach (var agent in stuckAgents.Where(x => !moved.Contains(x.Id)))
         {
-            await _hangfireJobManager.EnqueueAsync<IAgentUpdateJob>(
-                new AgentUpdateJobArgs(agent.Id) { NewStatus = AgentStatus.Running }
-            );
+            if (agent.Status == AgentStatus.Creating)
+            {
+                await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(agent.Id));
+            }
+            else
+            {
+                await _hangfireJobManager.EnqueueAsync<IAgentUpdateJob>(
+                    new AgentUpdateJobArgs(agent.Id) { NewStatus = AgentStatus.Running }
+                );
+            }
+
+            agent.LastModificationTime = DateTime.UtcNow;
+            dirty = true;
         }
 
         if (dirty)

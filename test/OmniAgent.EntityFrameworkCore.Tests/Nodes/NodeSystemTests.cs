@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using OmniAgent.Agents;
+using OmniAgent.Agents.Jobs;
 using OmniAgent.BackgroundJobs;
 using OmniAgent.Emailing;
 using OmniAgent.EntityFrameworkCore;
@@ -266,6 +267,23 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Supervisor_Should_Requeue_An_Agent_Stuck_Creating_Only_Once_Per_Window()
+    {
+        var node = await CreateNodeAsync(x => x.Kind = NodeKind.Docker);
+        var stuck = await CreateAgentAsync(node.Id, status: AgentStatus.Creating, lastModified: DateTime.UtcNow.AddHours(-1));
+        var fresh = await CreateAgentAsync(node.Id, status: AgentStatus.Creating, lastModified: DateTime.UtcNow);
+        var jobs = (FakeJobManager)ServiceProvider.GetRequiredService<IHangfireJobManager>();
+        var supervisor = ServiceProvider.GetRequiredService<IAgentSupervisorJob>();
+
+        await supervisor.ExecuteAsync();
+        await supervisor.ExecuteAsync();
+
+        jobs.Jobs.Count(x => x == typeof(IAgentCreateJob)).ShouldBe(1);
+        (await AgentRepository.GetAsync(stuck.Id)).LastModificationTime!.Value.ShouldBeGreaterThan(DateTime.UtcNow.AddMinutes(-1));
+        (await AgentRepository.GetAsync(fresh.Id)).Status.ShouldBe(AgentStatus.Creating);
+    }
+
+    [Fact]
     public async Task Docker_Node_Should_Not_Be_Saved_Without_An_Api_Address()
     {
         await Should.ThrowAsync<AbpValidationException>(
@@ -509,13 +527,18 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
         return id;
     }
 
-    private async Task<Agent> CreateAgentAsync(Guid nodeId, string? requiredTag = null) =>
+    private async Task<Agent> CreateAgentAsync(
+        Guid nodeId,
+        string? requiredTag = null,
+        AgentStatus status = AgentStatus.Running,
+        DateTime? lastModified = null) =>
         await AgentRepository.InsertAsync(
             new Agent(Guid.NewGuid())
             {
                 Name = $"agent-{Guid.NewGuid():N}",
                 Version = "latest",
-                Status = AgentStatus.Running,
+                Status = status,
+                LastModificationTime = lastModified,
                 UserId = await CreateUserAsync(),
                 NodeId = nodeId,
                 ContainerId = "container",
@@ -591,9 +614,12 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
     {
         public int Enqueued { get; private set; }
 
+        public List<Type> Jobs { get; } = [];
+
         public Task<string> EnqueueAsync<TJob>(object? args = null, string queue = "default", TimeSpan? delay = null)
         {
             Enqueued++;
+            Jobs.Add(typeof(TJob));
 
             return Task.FromResult(string.Empty);
         }
