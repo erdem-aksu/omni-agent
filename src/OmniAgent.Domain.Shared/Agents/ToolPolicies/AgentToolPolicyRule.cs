@@ -18,5 +18,7 @@ public class AgentToolPolicyRule
 
     public ToolPolicyTimeWindow? TimeWindow { get; set; }
 
+    public ToolPolicyRunUsageCondition? RunUsage { get; set; }
+
     public ToolPolicyEffect Effect { get; set; }
 }

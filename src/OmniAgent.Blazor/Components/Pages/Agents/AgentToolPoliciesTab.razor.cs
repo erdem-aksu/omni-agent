@@ -50,6 +50,16 @@ public partial class AgentToolPoliciesTab
     private string DescribeCondition(ToolPolicyArgumentCondition condition) =>
         $"{condition.ArgumentName} {condition.Operator.GetLocalizedName(L)} {condition.Value}";
 
+    private string DescribeRunUsage(ToolPolicyRunUsageCondition usage) =>
+        string.Join(
+            ", ",
+            new[]
+            {
+                usage.MinToolCalls is { } calls ? $"{L["ToolPolicyMinToolCalls"]} ≥ {calls}" : null,
+                usage.MinTokens is { } tokens ? $"{L["ToolPolicyMinTokens"]} ≥ {tokens}" : null
+            }.Where(x => x != null)
+        );
+
     private string DescribeWindow(ToolPolicyTimeWindow window)
     {
         var culture = CultureInfo.CurrentCulture;

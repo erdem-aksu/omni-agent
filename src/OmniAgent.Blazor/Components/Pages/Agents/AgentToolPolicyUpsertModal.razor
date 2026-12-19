@@ -127,6 +127,30 @@
                     }
                 </section>
 
+                <section class="oa-card w-full p-4">
+                    <div class="flex w-full flex-row items-center justify-between gap-3">
+                        <h4 class="m-0 text-sm font-semibold">@L["ToolPolicyRunUsage"]</h4>
+                        <MudSwitch T="bool" @bind-Value="@HasRunUsage" Color="Color.Primary" Size="Size.Small" Class="m-0"/>
+                    </div>
+                    @if (EditingEntity.RunUsage != null)
+                    {
+                        <div class="mt-3 grid gap-4 md:grid-cols-2">
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["ToolPolicyMinToolCalls"]</label>
+                                <MudNumericField T="int?" @bind-Value="@EditingEntity.RunUsage.MinToolCalls" Min="1" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                <ValidationMessage For="@(() => EditingEntity.RunUsage.MinToolCalls)" class="oa-field-error"/>
+                            </div>
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium">@L["ToolPolicyMinTokens"]</label>
+                                <MudNumericField T="long?" @bind-Value="@EditingEntity.RunUsage.MinTokens" Min="1" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                <ValidationMessage For="@(() => EditingEntity.RunUsage.MinTokens)" class="oa-field-error"/>
+                            </div>
+                        </div>
+                        <ValidationMessage For="@(() => EditingEntity.RunUsage)" class="oa-field-error"/>
+                        <p class="mt-2 block text-xs text-muted">@L["ToolPolicyRunUsageHelp"]</p>
+                    }
+                </section>
+
                 <MudCheckBox T="bool" @bind-Value="@EditingEntity.IsEnabled" Color="Color.Primary" Label="@L["Active"]"/>
             </div>
 

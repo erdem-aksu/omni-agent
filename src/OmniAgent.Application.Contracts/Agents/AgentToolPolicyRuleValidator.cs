@@ -39,6 +39,19 @@ public class AgentToolPolicyRuleValidator : FluentValidatorBase<AgentToolPolicyR
         );
 
         When(
+            t => t.RunUsage != null,
+            () =>
+            {
+                RuleFor(t => t.RunUsage!.MinToolCalls).GreaterThan(0).When(t => t.RunUsage!.MinToolCalls != null).WithName(L["ToolPolicyMinToolCalls"]);
+                RuleFor(t => t.RunUsage!.MinTokens).GreaterThan(0).When(t => t.RunUsage!.MinTokens != null).WithName(L["ToolPolicyMinTokens"]);
+                RuleFor(t => t.RunUsage!)
+                    .Must(x => x.MinToolCalls != null || x.MinTokens != null)
+                    .WithMessage(L["ToolPolicyRunUsageRequired"])
+                    .WithName(L["ToolPolicyRunUsage"]);
+            }
+        );
+
+        When(
             t => t.TimeWindow != null,
             () =>
             {

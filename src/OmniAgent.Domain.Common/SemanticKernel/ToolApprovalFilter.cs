@@ -137,7 +137,8 @@ public class ToolApprovalFilter : IFunctionInvocationFilter
                 context.Function.PluginName ?? string.Empty,
                 context.Function.Name,
                 context.Arguments,
-                _timeProvider.GetUtcNow()
+                _timeProvider.GetUtcNow(),
+                AutomationRunContext.Tracker
             )
             : null;
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using OmniAgent.Agents.Plugins;
 
 namespace OmniAgent.Agents.ToolPolicies;
 
@@ -14,7 +15,8 @@ public static class ToolPolicyEvaluator
         string pluginName,
         string functionName,
         IReadOnlyDictionary<string, object?>? arguments,
-        DateTimeOffset utcNow)
+        DateTimeOffset utcNow,
+        AutomationRunTracker? tracker = null)
     {
         for (var i = 0; i < rules.Count; i++)
         {
@@ -24,7 +26,8 @@ public static class ToolPolicyEvaluator
                 && IsWildcardMatch(rule.PluginName, pluginName)
                 && IsWildcardMatch(rule.FunctionName, functionName)
                 && (rule.Condition == null || IsConditionMet(rule.Condition, arguments))
-                && (rule.TimeWindow == null || IsInWindow(rule.TimeWindow, utcNow)))
+                && (rule.TimeWindow == null || IsInWindow(rule.TimeWindow, utcNow))
+                && (rule.RunUsage == null || IsRunUsageReached(rule.RunUsage, tracker)))
             {
                 return new ToolPolicyMatch(rule, i + 1);
             }
@@ -100,6 +103,11 @@ public static class ToolPolicyEvaluator
             _ => CompareNumbers(condition.Operator, actual, expected)
         };
     }
+
+    public static bool IsRunUsageReached(ToolPolicyRunUsageCondition usage, AutomationRunTracker? tracker) =>
+        tracker != null
+        && (usage.MinToolCalls == null || tracker.ToolCallCount >= usage.MinToolCalls)
+        && (usage.MinTokens == null || tracker.Tokens >= usage.MinTokens);
 
     public static bool IsInWindow(ToolPolicyTimeWindow window, DateTimeOffset utcNow)
     {

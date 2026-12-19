@@ -62,6 +62,12 @@ public partial class AgentToolPolicyUpsertModal
             : null;
     }
 
+    private bool HasRunUsage
+    {
+        get => EditingEntity.RunUsage != null;
+        set => EditingEntity.RunUsage = value ? new ToolPolicyRunUsageCondition { MinToolCalls = 10 } : null;
+    }
+
     private IEnumerable<AgentPluginToolInfo> BypassedApprovalTools =>
         EditingEntity.Effect == ToolPolicyEffect.Allow
             ? _tools.Where(

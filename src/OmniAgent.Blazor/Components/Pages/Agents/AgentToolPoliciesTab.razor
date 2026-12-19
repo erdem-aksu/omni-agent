@@ -66,6 +66,13 @@
                                     <dd class="truncate" title="@DescribeWindow(rule.TimeWindow)">@DescribeWindow(rule.TimeWindow)</dd>
                                 </div>
                             }
+                            @if (rule.RunUsage != null)
+                            {
+                                <div class="min-w-0 basis-full">
+                                    <dt>@L["ToolPolicyRunUsage"]</dt>
+                                    <dd class="truncate" title="@DescribeRunUsage(rule.RunUsage)">@DescribeRunUsage(rule.RunUsage)</dd>
+                                </div>
+                            }
                         </dl>
                     </ChildContent>
                 </ItemCard>

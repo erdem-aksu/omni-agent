@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using OmniAgent.Agents.Plugins;
 using OmniAgent.Agents.ToolPolicies;
 using Shouldly;
 using Xunit;
@@ -140,6 +141,35 @@ public class ToolPolicyEvaluatorTests
         ToolPolicyEvaluator.IsInWindow(window, mondayEveningUtc).ShouldBeFalse();
     }
 
+    [Fact]
+    public void Run_usage_should_match_only_once_the_run_reached_the_threshold()
+    {
+        var usage = new ToolPolicyRunUsageCondition { MinToolCalls = 2, MinTokens = 100 };
+        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
+
+        ToolPolicyEvaluator.IsRunUsageReached(usage, tracker).ShouldBeFalse();
+
+        tracker.BeginToolCall(new AutomationToolCallRecord { PluginName = "P", FunctionName = "A" });
+        tracker.BeginToolCall(new AutomationToolCallRecord { PluginName = "P", FunctionName = "B" });
+        ToolPolicyEvaluator.IsRunUsageReached(usage, tracker).ShouldBeFalse();
+
+        tracker.RecordModelRequest(150);
+        ToolPolicyEvaluator.IsRunUsageReached(usage, tracker).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Run_usage_rule_should_never_match_outside_an_automation_run()
+    {
+        var rules = new[]
+        {
+            CreateRule(ToolPolicyEffect.Deny, runUsage: new ToolPolicyRunUsageCondition { MinToolCalls = 1 })
+        };
+
+        ToolPolicyEvaluator.Evaluate(rules, "P", "A", null, DateTimeOffset.UtcNow).ShouldBeNull();
+        ToolPolicyEvaluator.Evaluate(rules, "P", "A", null, DateTimeOffset.UtcNow, new AutomationRunTracker(AutomationRunBudget.Unlimited))
+            .ShouldBeNull();
+    }
+
     private static AgentToolPolicyRule CreateRule(
         ToolPolicyEffect effect,
         bool enabled = true,
@@ -147,7 +177,8 @@ public class ToolPolicyEvaluatorTests
         string plugin = "*",
         string function = "*",
         ToolPolicyArgumentCondition? condition = null,
-        ToolPolicyTimeWindow? timeWindow = null) =>
+        ToolPolicyTimeWindow? timeWindow = null,
+        ToolPolicyRunUsageCondition? runUsage = null) =>
         new()
         {
             Id = Guid.NewGuid(),
@@ -157,7 +188,8 @@ public class ToolPolicyEvaluatorTests
             FunctionName = function,
             Effect = effect,
             Condition = condition,
-            TimeWindow = timeWindow
+            TimeWindow = timeWindow,
+            RunUsage = runUsage
         };
 
     private static ToolPolicyArgumentCondition CreateCondition(string name, ToolPolicyOperator op, string value) =>
