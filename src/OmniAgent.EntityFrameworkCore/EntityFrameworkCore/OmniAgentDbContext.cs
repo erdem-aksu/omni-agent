@@ -53,6 +53,7 @@ public class OmniAgentDbContext :
     public DbSet<AgentShare> AgentShares { get; set; } = null!;
     public DbSet<AgentModelConfig> AgentModelConfigs { get; set; } = null!;
     public DbSet<AgentKnowledge> AgentKnowledges { get; set; } = null!;
+    public DbSet<AgentMemory> AgentMemories { get; set; } = null!;
     public DbSet<AgentMcpServer> AgentMcpServers { get; set; } = null!;
     public DbSet<AgentPlugin> AgentPlugins { get; set; } = null!;
     public DbSet<Automation> Automations { get; set; } = null!;
@@ -207,6 +208,21 @@ public class OmniAgentDbContext :
             {
                 b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentKnowledges", OmniAgentConsts.DbSchema);
                 b.ConfigureByConvention();
+            }
+        );
+
+        modelBuilder.Entity<AgentMemory>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentMemories", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.Key).HasMaxLength(AgentMemoryLimits.MaxKeyLength);
+                b.Property(e => e.Value).HasMaxLength(AgentMemoryLimits.MaxValueLength);
+
+                b.HasOne(e => e.Agent).WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+
+                b.HasIndex(e => new { e.AgentId, e.Key }).IsUnique();
             }
         );
 
@@ -427,6 +443,8 @@ public class OmniAgentDbContext :
             {
                 b.ToTable(OmniAgentConsts.DbTablePrefix + "ApprovalRequests", OmniAgentConsts.DbSchema);
                 b.ConfigureByConvention();
+
+                b.Property(e => e.Answer).HasMaxLength(ApprovalDecisionManager.MaxAnswerLength);
 
                 b.HasIndex(e => e.ExternalId).IsUnique();
                 b.HasIndex(e => new { e.ChatSessionId, e.Status });
