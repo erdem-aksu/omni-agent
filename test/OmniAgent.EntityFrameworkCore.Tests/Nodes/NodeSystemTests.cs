@@ -125,6 +125,42 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Agent_Token_Should_Work_Only_For_Its_Own_Agent_And_Node()
+    {
+        var node = await CreateNodeAsync();
+        var otherNode = await CreateNodeAsync();
+        var nodeToken = await NodeAppService.RegenerateTokenAsync(node.Id);
+        await NodeAppService.RegenerateTokenAsync(otherNode.Id);
+        var agent = await CreateAgentAsync(node.Id);
+        var otherNodeAgent = await CreateAgentAsync(otherNode.Id);
+        var agentToken = NodeTokens.DeriveAgentToken(nodeToken, agent.Id);
+
+        (await NodeAppService.HeartbeatAsync(new NodeHeartbeatDto { Token = agentToken })).NodeId.ShouldBe(node.Id);
+
+        var forgedForOtherNode = NodeTokens.DeriveAgentToken(nodeToken, otherNodeAgent.Id);
+        var forgedSignature = agentToken[..^1] + (agentToken[^1] == 'A' ? 'B' : 'A');
+
+        foreach (var token in new[] { forgedForOtherNode, forgedSignature, $"{Guid.NewGuid():N}.{agentToken[33..]}" })
+        {
+            await Should.ThrowAsync<UserFriendlyException>(
+                () => NodeAppService.HeartbeatAsync(new NodeHeartbeatDto { Token = token })
+            );
+        }
+
+        await NodeAppService.RegenerateTokenAsync(node.Id);
+
+        await Should.ThrowAsync<UserFriendlyException>(
+            () => NodeAppService.HeartbeatAsync(new NodeHeartbeatDto { Token = agentToken })
+        );
+
+        await NodeAppService.SetDisabledAsync(node.Id, true);
+
+        await Should.ThrowAsync<UserFriendlyException>(
+            () => NodeAppService.HeartbeatAsync(new NodeHeartbeatDto { Token = agentToken })
+        );
+    }
+
+    [Fact]
     public async Task Register_Should_Replace_Capabilities_And_Keep_Admin_Tags()
     {
         var node = await CreateNodeAsync(x => x.Tags = ["gpu"]);

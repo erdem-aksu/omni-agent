@@ -175,9 +175,11 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
                 containerEnv.Add($"IdentityClients__Web__ClientSecret={clientSecret}");
             }
 
-            if (!string.IsNullOrEmpty(agent.Node.Token))
+            var nodeToken = _stringEncryptionService.Decrypt(agent.Node.Token);
+
+            if (!string.IsNullOrEmpty(nodeToken))
             {
-                containerEnv.Add($"Agent__NodeToken={_stringEncryptionService.Decrypt(agent.Node.Token)}");
+                containerEnv.Add($"Agent__NodeToken={NodeTokens.DeriveAgentToken(nodeToken, agent.Id)}");
             }
 
             if (!string.IsNullOrWhiteSpace(agent.Node.WebEndpoint))
