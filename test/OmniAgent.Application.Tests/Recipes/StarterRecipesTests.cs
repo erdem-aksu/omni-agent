@@ -12,7 +12,7 @@ namespace OmniAgent.Recipes;
 
 public class StarterRecipesTests
 {
-    private static string FindRecipesDirectory()
+    internal static string FindRecipesDirectory()
     {
         var outputDirectory = Path.Combine(AppContext.BaseDirectory, "Recipes");
         if (Directory.Exists(outputDirectory) && Directory.EnumerateFiles(outputDirectory, "*.recipe.json").Any())
