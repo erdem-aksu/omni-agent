@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Data;
+using OmniAgent.Nodes;
 using Shouldly;
 using Volo.Abp.ObjectMapping;
 using Xunit;
@@ -19,6 +20,7 @@ public class ObjectMapperBootTests : OmniAgentApplicationTestBase<OmniAgentAppli
         var agent = new Agent
         {
             Name = "boot-agent",
+            Node = new Node(),
             ModelConfig = new AgentModelConfig { ApiKey = "secret-key" },
             Plugins = new List<AgentPlugin>()
         };

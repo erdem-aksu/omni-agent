@@ -223,10 +223,14 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
         var target = await CreateNodeAsync(x => x.Kind = targetKind);
         var agent = await CreateAgentAsync(source.Id);
 
+        AgentDto result = null!;
+
         using (UseUser(agent.UserId))
         {
-            await WithUnitOfWorkAsync(async () => await MoveAgentAsync(agent, target.Id));
+            await WithUnitOfWorkAsync(async () => result = await MoveAgentAsync(agent, target.Id));
         }
+
+        result.NodeKind.ShouldBe(targetKind);
 
         var moved = await AgentRepository.GetAsync(agent.Id);
 
@@ -234,6 +238,9 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
         moved.ContainerId.ShouldBeNull();
         moved.ClientTokenHash.ShouldBeNull();
         moved.Status.ShouldBe(expected);
+
+        (await NodeRepository.GetAsync(source.Id)).ConcurrencyStamp.ShouldBe(source.ConcurrencyStamp);
+        (await NodeRepository.GetAsync(target.Id)).ConcurrencyStamp.ShouldBe(target.ConcurrencyStamp);
     }
 
     [Fact]
@@ -352,6 +359,98 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
         idle.OfflineSinceUtc.ShouldBeNull();
         busy.OfflineSinceUtc.ShouldNotBeNull();
         emailer.OfflineAlerts.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Status_Should_Count_Agents_By_Status_And_Skip_Container_State_On_Local_Workers()
+    {
+        var node = await CreateNodeAsync(x =>
+        {
+            x.LastHeartbeatAtUtc = ServiceProvider.GetRequiredService<IClock>().Now;
+            x.Capabilities = "[\"git\"]";
+        });
+        var other = await CreateNodeAsync();
+
+        await CreateAgentAsync(node.Id);
+        await CreateAgentAsync(node.Id);
+        await CreateAgentAsync(other.Id);
+
+        var stopped = await CreateAgentAsync(node.Id);
+
+        stopped.Status = AgentStatus.Stopped;
+        await AgentRepository.UpdateAsync(stopped, autoSave: true);
+
+        var status = await NodeAppService.GetStatusAsync(node.Id, new NodeStatusRequestDto());
+
+        status.IsOnline.ShouldBeTrue();
+        status.Capabilities.ShouldBe(new[] { "git" });
+        status.AgentCount.ShouldBe(3);
+        status.TotalCount.ShouldBe(3);
+        status.RunningCount.ShouldBe(2);
+        status.StoppedCount.ShouldBe(1);
+        status.ErrorCount.ShouldBe(0);
+        status.Agents.Count.ShouldBe(3);
+        status.Agents.ShouldAllBe(x => x.ContainerState == null);
+    }
+
+    [Fact]
+    public async Task Status_Should_Report_Unknown_Container_State_When_Docker_Is_Unreachable()
+    {
+        var node = await CreateNodeAsync(x =>
+        {
+            x.Kind = NodeKind.Docker;
+            x.Host = "http://docker.invalid:2375";
+        });
+
+        await CreateAgentAsync(node.Id);
+
+        var status = await NodeAppService.GetStatusAsync(node.Id, new NodeStatusRequestDto());
+
+        status.IsOnline.ShouldBeFalse();
+        status.Agents.Single().ContainerState.ShouldBe("unknown");
+    }
+
+    [Fact]
+    public async Task Status_Should_Page_And_Filter_Agents_While_Counts_Cover_The_Whole_Node()
+    {
+        var node = await CreateNodeAsync();
+
+        for (var i = 0; i < 5; i++)
+        {
+            await CreateAgentAsync(node.Id);
+        }
+
+        var failed = await CreateAgentAsync(node.Id);
+
+        failed.Status = AgentStatus.Error;
+        await AgentRepository.UpdateAsync(failed, autoSave: true);
+
+        var page = await NodeAppService.GetStatusAsync(
+            node.Id,
+            new NodeStatusRequestDto { PageIndex = 1, PageSize = 4 }
+        );
+
+        page.Agents.Count.ShouldBe(2);
+        page.TotalCount.ShouldBe(6);
+        page.AgentCount.ShouldBe(6);
+        page.RunningCount.ShouldBe(5);
+        page.ErrorCount.ShouldBe(1);
+
+        var errors = await NodeAppService.GetStatusAsync(
+            node.Id,
+            new NodeStatusRequestDto { Status = AgentStatus.Error }
+        );
+
+        errors.Agents.Single().Id.ShouldBe(failed.Id);
+        errors.TotalCount.ShouldBe(1);
+        errors.RunningCount.ShouldBe(5);
+
+        var searched = await NodeAppService.GetStatusAsync(
+            node.Id,
+            new NodeStatusRequestDto { Search = failed.Name.ToUpperInvariant() }
+        );
+
+        searched.Agents.Single().Id.ShouldBe(failed.Id);
     }
 
     private Task ReassignAsync(List<Node> nodes, INodeContainerRemover remover, IHangfireJobManager jobs) =>

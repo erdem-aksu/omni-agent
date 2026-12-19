@@ -2,8 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using Docker.DotNet.Models;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Logging;
+using OmniAgent.Agents;
+using OmniAgent.Agents.Jobs;
 using OmniAgent.Data;
 using OmniAgent.Permissions;
 using Volo.Abp;
@@ -23,14 +28,17 @@ public class NodeAppService : OmniAgentAppService, INodeAppService
     private readonly IClock _clock;
     private readonly IRepository<NodeRegistrationToken, Guid> _registrationTokenRepository;
     private readonly NodeTokenResolver _nodeTokenResolver;
+    private readonly IRepository<Agent, Guid> _agentRepository;
 
     public NodeAppService(
         IRepository<Node, Guid> serverRepository,
         IStringEncryptionService stringEncryptionService,
         IClock clock,
         IRepository<NodeRegistrationToken, Guid> registrationTokenRepository,
-        NodeTokenResolver nodeTokenResolver)
+        NodeTokenResolver nodeTokenResolver,
+        IRepository<Agent, Guid> agentRepository)
     {
+        _agentRepository = agentRepository;
         _nodeRepository = serverRepository;
         _stringEncryptionService = stringEncryptionService;
         _clock = clock;
@@ -99,6 +107,64 @@ public class NodeAppService : OmniAgentAppService, INodeAppService
     public async Task<NodeDto> GetAsync(Guid id)
     {
         return ObjectMapper.Map<Node, NodeDto>(await _nodeRepository.GetAsync(id));
+    }
+
+    [Authorize(OmniAgentPermissions.Nodes.Default)]
+    public async Task<NodeStatusDto> GetStatusAsync(Guid id, NodeStatusRequestDto input)
+    {
+        var node = await _nodeRepository.GetAsync(id);
+        var nodeAgents = (await _agentRepository.GetQueryableAsync()).Where(x => x.NodeId == id);
+
+        var counts = (await AsyncExecuter.ToListAsync(
+                nodeAgents.GroupBy(x => x.Status).Select(g => new { Status = g.Key, Count = g.Count() })
+            ))
+            .ToDictionary(x => x.Status, x => x.Count);
+
+        var search = input.Search?.Trim().ToLowerInvariant();
+        var filtered = nodeAgents
+            .WhereIf(!string.IsNullOrEmpty(search), x => x.Name.ToLower().Contains(search!))
+            .WhereIf(input.Status.HasValue, x => x.Status == input.Status);
+
+        var totalCount = await AsyncExecuter.CountAsync(filtered);
+        var agents = await AsyncExecuter.ToListAsync(
+            filtered
+                .OrderBy(x => x.Name)
+                .Skip(input.PageIndex * input.PageSize)
+                .Take(input.PageSize)
+                .Select(x => new NodeStatusAgentDto { Id = x.Id, Name = x.Name, Status = x.Status })
+        );
+
+        if (node.Kind == NodeKind.Docker && agents.Count > 0)
+        {
+            var containerStates = await GetContainerStatesAsync(node);
+
+            foreach (var agent in agents)
+            {
+                agent.ContainerState = containerStates == null
+                    ? "unknown"
+                    : containerStates.GetValueOrDefault($"omni-agent-{agent.Id}", "missing");
+            }
+        }
+
+        return new NodeStatusDto
+        {
+            Id = node.Id,
+            Name = node.Name,
+            Kind = node.Kind,
+            Host = node.Host,
+            IsDisabled = node.IsDisabled,
+            IsOnline = !node.IsDisabled
+                       && node.OfflineSinceUtc == null
+                       && node.LastHeartbeatAtUtc >= _clock.Now.AddSeconds(-NodeConsts.OnlineThresholdSeconds),
+            LastHeartbeatAtUtc = node.LastHeartbeatAtUtc,
+            Capabilities = ParseCapabilities(node.Capabilities),
+            AgentCount = counts.Values.Sum(),
+            RunningCount = counts.GetValueOrDefault(AgentStatus.Running),
+            StoppedCount = counts.GetValueOrDefault(AgentStatus.Stopped),
+            ErrorCount = counts.GetValueOrDefault(AgentStatus.Error),
+            TotalCount = totalCount,
+            Agents = agents
+        };
     }
 
     [Authorize(OmniAgentPermissions.Nodes.Default)]
@@ -298,6 +364,54 @@ public class NodeAppService : OmniAgentAppService, INodeAppService
         await CurrentUnitOfWork!.SaveChangesAsync();
 
         return MapToNodeInfo(entity);
+    }
+
+    private async Task<Dictionary<string, string>?> GetContainerStatesAsync(Node node)
+    {
+        try
+        {
+            using var dockerClient = NodeDockerClientFactory.CreateClient(node, _stringEncryptionService);
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+            var containers = await dockerClient.Containers.ListContainersAsync(
+                new ContainersListParameters
+                {
+                    All = true,
+                    Filters = new Dictionary<string, IDictionary<string, bool>>
+                    {
+                        ["name"] = new Dictionary<string, bool> { ["omni-agent-"] = true }
+                    }
+                },
+                cancellation.Token
+            );
+
+            return containers
+                .SelectMany(x => x.Names.Select(name => (Name: name.TrimStart('/'), x.State)))
+                .ToDictionary(x => x.Name, x => x.State);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not read the container states of node {NodeId}", node.Id);
+
+            return null;
+        }
+    }
+
+    private static List<string> ParseCapabilities(string? capabilities)
+    {
+        if (string.IsNullOrWhiteSpace(capabilities))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(capabilities) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [capabilities];
+        }
     }
 
     private string IssueToken(Node entity)

@@ -1,0 +1,97 @@
+@page "/nodes/{Id:guid}"
+@layout MainLayout
+@using OmniAgent.Blazor.Components.Layout
+@attribute [Authorize(OmniAgentPermissions.Nodes.Default)]
+@using OmniAgent.Permissions
+@using OmniAgent.Agents
+@using OmniAgent.Extensions
+@using OmniAgent.Nodes
+@inherits OmniAgentComponentBase
+@implements IDisposable
+
+<PageTitle>@(Status?.Name ?? L["Nodes"])</PageTitle>
+
+<PageHeader Icon="dns" Title="@Status?.Name" BackHref="/nodes" BackText="@L["Nodes"]">
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@(() => LoadAsync(Filter.PageIndex))">@L["Refresh"]</MudButton>
+    @if (HasUpsertPermission && Status != null)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Edit" OnClick="@OpenUpsertModalAsync">@L["Edit"]</MudButton>
+    }
+</PageHeader>
+
+<Loading IsLoading="@(Status == null)"/>
+
+@if (Status != null)
+{
+    <div class="flex flex-col gap-4">
+        <div class="flex flex-wrap items-center gap-2">
+            <span class="@($"oa-badge {GetNodeStatusBadgeClass()}")">@GetNodeStatusText()</span>
+            <span class="oa-badge oa-badge-info">@Status.Kind.GetLocalizedName(L)</span>
+            <span class="oa-badge oa-badge-success">@L["RunningAgents"]: @Status.RunningCount</span>
+            <span class="oa-badge oa-badge-dark">@L["Enum:AgentStatus.Stopped"]: @Status.StoppedCount</span>
+            <span class="oa-badge oa-badge-danger">@L["Enum:AgentStatus.Error"]: @Status.ErrorCount</span>
+        </div>
+        <dl class="oa-meta">
+            <div>
+                <dt>@L["NodeName"]</dt>
+                <dd class="truncate">@Status.Name</dd>
+            </div>
+            <div>
+                <dt>@L["NodeHost"]</dt>
+                <dd class="truncate">@(Status.Host ?? "-")</dd>
+            </div>
+            <div>
+                <dt>@L["LastHeartbeat"]</dt>
+                <dd>@FormatDateTime(Status.LastHeartbeatAtUtc)</dd>
+            </div>
+        </dl>
+        <p class="m-0 text-sm text-muted">@L["NodeCapabilities"]: @(Status.Capabilities.Count > 0 ? string.Join(", ", Status.Capabilities) : "-")</p>
+        <div class="oa-toolbar">
+            <ListSearch Value="@(Filter.Search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["AgentName"]"/>
+            <div class="oa-chips">
+                <FilterChip Text="@L["All"]" Count="@Status.AgentCount" Selected="@(Filter.Status == null)" OnClick="@(() => SetStatusFilter(null))"/>
+                <FilterChip Text="@L["Enum:AgentStatus.Running"]" Count="@Status.RunningCount" Selected="@(Filter.Status == AgentStatus.Running)" OnClick="@(() => SetStatusFilter(AgentStatus.Running))"/>
+                <FilterChip Text="@L["Enum:AgentStatus.Stopped"]" Count="@Status.StoppedCount" Selected="@(Filter.Status == AgentStatus.Stopped)" OnClick="@(() => SetStatusFilter(AgentStatus.Stopped))"/>
+                <FilterChip Text="@L["Enum:AgentStatus.Error"]" Count="@Status.ErrorCount" Selected="@(Filter.Status == AgentStatus.Error)" OnClick="@(() => SetStatusFilter(AgentStatus.Error))"/>
+            </div>
+        </div>
+        <section class="oa-table">
+            <table class="w-full text-left text-sm">
+                <thead>
+                    <tr>
+                        <th class="p-3">@L["AgentName"]</th>
+                        <th class="p-3">@L["Status"]</th>
+                        @if (Status.Kind == NodeKind.Docker)
+                        {
+                            <th class="p-3">@L["NodeContainer"]</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var agent in Status.Agents)
+                    {
+                        <tr @key="agent.Id">
+                            <td class="p-3">
+                                <a href="@($"/agents/{agent.Id}")" class="font-medium hover:text-primary">@agent.Name</a>
+                            </td>
+                            <td class="p-3">
+                                <span class="@($"oa-badge {GetAgentStatusBadgeClass(agent.Status)}")">@agent.Status.GetLocalizedName(L)</span>
+                            </td>
+                            @if (Status.Kind == NodeKind.Docker)
+                            {
+                                <td class="p-3">@GetContainerStateText(agent.ContainerState!)</td>
+                            }
+                        </tr>
+                    }
+                    @if (Status.Agents.Count == 0)
+                    {
+                        <tr>
+                            <td class="p-3 text-muted" colspan="3">@L["NoResultsFound"]</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </section>
+        <ListPager Page="@Filter.PageIndex" PageChanged="@LoadAsync" PageSize="@Filter.PageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@Status.TotalCount" PageSizeOptions="@([10, 25, 50])"/>
+    </div>
+}

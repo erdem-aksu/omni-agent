@@ -41,6 +41,7 @@ public class ObjectMappingTests
         var agent = new Agents.Agent
         {
             Name = "agent-1",
+            Node = new Nodes.Node { Kind = Nodes.NodeKind.LocalWorker },
             ModelConfig = new Agents.AgentModelConfig { ApiKey = "secret-key" },
             ResourceLimits = new Agents.AgentResourceLimits { MemoryLimit = 1024 },
             Automations =
@@ -71,6 +72,7 @@ public class ObjectMappingTests
         mapper.AfterMap(agent, dto);
 
         dto.Name.ShouldBe("agent-1");
+        dto.NodeKind.ShouldBe(Nodes.NodeKind.LocalWorker);
         dto.ModelConfig.ApiKey.ShouldBeNull();
         dto.ResourceLimits.MemoryLimit.ShouldBe(1024);
         dto.Automations.Count.ShouldBe(1);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using OmniAgent.Nodes;
 using Volo.Abp.Application.Dtos;
 using Volo.Abp.Domain.Entities;
 
@@ -14,6 +15,8 @@ public class AgentDto : AuditedEntityDto<Guid>, IHasConcurrencyStamp
     public Guid UserId { get; set; }
 
     public AgentStatus Status { get; set; }
+
+    public NodeKind NodeKind { get; set; }
 
     public string Name { get; set; } = null!;
 

@@ -13,6 +13,8 @@ public interface INodeAppService : IApplicationService
 
     Task<NodeDto> GetAsync(Guid id);
 
+    Task<NodeStatusDto> GetStatusAsync(Guid id, NodeStatusRequestDto input);
+
     Task<GridPagedResultDto<NameValueDto<Guid>>> GetSelectListAsync(GridPagedResultRequestDto input);
 
     Task<NodeDto> UpsertAsync(NodeUpsertDto input);

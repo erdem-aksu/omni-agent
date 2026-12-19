@@ -1,0 +1,25 @@
+@inherits OmniAgentComponentBase
+
+<div class="mb-5 flex items-start justify-between flex-wrap gap-3">
+    <div>
+        <h3 class="text-lg font-semibold tracking-tight">@L["AgentContainerLogs"]</h3>
+        <p class="mt-0.5 text-sm text-muted">@L["AgentContainerLogsDescription"]</p>
+    </div>
+    <div class="flex items-center gap-3">
+        <div class="w-36">
+            <MudSelect T="int" Value="@_tail" ValueChanged="@OnTailChanged" Label="@L["AgentContainerLogsTail"]" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="int" Value="100">100</MudSelectItem>
+                <MudSelectItem T="int" Value="200">200</MudSelectItem>
+                <MudSelectItem T="int" Value="500">500</MudSelectItem>
+            </MudSelect>
+        </div>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" Disabled="@_loading" OnClick="@LoadAsync">@L["Refresh"]</MudButton>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <Loading IsLoading="true" Inline="true"/>
+}
+
+<MudTextField T="string" Value="@_logs" ReadOnly="true" Lines="24" Variant="Variant.Outlined" Class="font-mono text-xs"/>

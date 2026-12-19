@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using OmniAgent.Agents.Approvals;
@@ -39,6 +40,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
     private readonly AgentModelProviderValidator _agentModelProviderValidator;
     private readonly LocalAgentLauncher _localAgentLauncher;
     private readonly INodeContainerRemover _containerRemover;
+    private readonly INodeContainerLogReader _containerLogReader;
     private readonly AgentHostAccessChecker _agentHostAccessChecker;
     private readonly AgentShareAccessChecker _agentShareAccessChecker;
     private readonly IRepository<AgentSkill, Guid> _agentSkillRepository;
@@ -64,6 +66,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         AgentModelProviderValidator agentModelProviderValidator,
         LocalAgentLauncher localAgentLauncher,
         INodeContainerRemover containerRemover,
+        INodeContainerLogReader containerLogReader,
         AgentHostAccessChecker agentHostAccessChecker,
         AgentShareAccessChecker agentShareAccessChecker,
         IRepository<AgentSkill, Guid> agentSkillRepository,
@@ -81,6 +84,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         _agentModelProviderValidator = agentModelProviderValidator;
         _localAgentLauncher = localAgentLauncher;
         _containerRemover = containerRemover;
+        _containerLogReader = containerLogReader;
         _agentHostAccessChecker = agentHostAccessChecker;
     }
 
@@ -213,15 +217,16 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         var canViewAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
         var userId = CurrentUser.GetId();
 
-        var dto = ObjectMapper.Map<Agent, AgentDto>(
-            await _agentRepository.GetAsync(
-                x => x.Id == id && (canViewAll || x.UserId == userId),
-                q => q.Include(x => x.ModelConfig)
-                    .Include(x => x.McpServers)
-                    .Include(x => x.Plugins)
-                    .Include(x => x.Automations)
-            )
+        var entity = await _agentRepository.GetAsync(
+            x => x.Id == id && (canViewAll || x.UserId == userId),
+            q => q.Include(x => x.ModelConfig)
+                .Include(x => x.McpServers)
+                .Include(x => x.Plugins)
+                .Include(x => x.Automations)
+                .Include(x => x.Node)
         );
+
+        var dto = ObjectMapper.Map<Agent, AgentDto>(entity);
 
         await _agentModelProviderValidator.EnrichSnapshotAsync(dto.ModelConfig);
 
@@ -452,8 +457,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             }
             else if (!entity.RequiredTags.ToHashSet().SetEquals(oldRequiredTags))
             {
-                var node = await _nodeRepository.GetAsync(entity.NodeId);
-                CheckTags(node, entity.RequiredTags);
+                var currentNode = await _nodeRepository.GetAsync(entity.NodeId);
+                CheckTags(currentNode, entity.RequiredTags);
             }
 
             if (entity.UserId != oldUserId)
@@ -518,16 +523,13 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
 
         await CurrentUnitOfWork!.SaveChangesAsync();
 
-        if (entity.Status == AgentStatus.Creating)
-        {
-            var node = await _nodeRepository.GetAsync(entity.NodeId);
+        entity.Node = await _nodeRepository.GetAsync(entity.NodeId);
 
-            if (node.Kind == NodeKind.LocalWorker)
-            {
-                entity.Status = AgentStatus.Running;
-                await _agentRepository.UpdateAsync(entity);
-                await CurrentUnitOfWork!.SaveChangesAsync();
-            }
+        if (entity.Status == AgentStatus.Creating && entity.Node.Kind == NodeKind.LocalWorker)
+        {
+            entity.Status = AgentStatus.Running;
+            await _agentRepository.UpdateAsync(entity);
+            await CurrentUnitOfWork!.SaveChangesAsync();
         }
 
         switch (entity.Status)
@@ -939,6 +941,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 .Include(x => x.McpServers)
                 .Include(x => x.Plugins)
                 .Include(x => x.Automations)
+                .Include(x => x.Node)
         );
 
         var dto = ObjectMapper.Map<Agent, AgentDto>(entity);
@@ -1016,6 +1019,36 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         }
 
         return dto;
+    }
+
+    [Authorize]
+    public async Task<string> GetContainerLogsAsync(Guid id, int tail = 200)
+    {
+        var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
+        var userId = CurrentUser.GetId();
+
+        var entity = await _agentRepository.GetAsync(
+            x => x.Id == id && (hasPermission || x.UserId == userId),
+            q => q.Include(x => x.Node)
+        );
+
+        if (entity.Node.Kind != NodeKind.Docker || entity.ContainerId == null)
+        {
+            throw new UserFriendlyException(L["AgentContainerLogsNotAvailable"]);
+        }
+
+        string? logs = null;
+
+        try
+        {
+            logs = await _containerLogReader.ReadAsync(entity.Node, entity.Id, Math.Clamp(tail, 1, 1000));
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not read container logs of agent {AgentId}", entity.Id);
+        }
+
+        return logs ?? throw new UserFriendlyException(L["AgentContainerLogsFailed"]);
     }
 
     [Authorize(OmniAgentPermissions.Agents.Upsert)]

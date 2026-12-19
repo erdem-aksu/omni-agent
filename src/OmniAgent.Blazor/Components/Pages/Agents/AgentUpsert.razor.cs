@@ -56,6 +56,10 @@ public partial class AgentUpsert
 
     private bool Saving { get; set; }
 
+    private NodeKind AgentNodeKind { get; set; }
+
+    private bool IsDockerAgent => AgentNodeKind == NodeKind.Docker;
+
     private string? RequiredTagsText { get; set; }
 
     private bool CanManageAgents { get; set; }
@@ -102,6 +106,7 @@ public partial class AgentUpsert
                 var entity = await AgentAppService.GetAsync(Id.Value);
 
                 EditingEntity = ObjectMapper.Map<AgentDto, AgentUpsertDto>(entity);
+                AgentNodeKind = entity.NodeKind;
                 InitialEntityName = EditingEntity.Name;
                 _editContext = new EditContext(EditingEntity);
                 await LoadAttachedSkillsAsync();
@@ -328,6 +333,7 @@ public partial class AgentUpsert
             }
 
             EditingEntity = ObjectMapper.Map<AgentDto, AgentUpsertDto>(result);
+            AgentNodeKind = result.NodeKind;
             InitialEntityName = EditingEntity.Name;
             _editContext = new EditContext(EditingEntity);
             await LoadAttachedSkillsAsync();

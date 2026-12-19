@@ -29,5 +29,7 @@ public interface IAgentAppService : IApplicationService
 
     Task<AgentDto> GetForClientAsync(Guid id);
 
+    Task<string> GetContainerLogsAsync(Guid id, int tail = 200);
+
     Task<string> RegenerateClientTokenAsync(Guid id);
 }

@@ -64,7 +64,7 @@
         <div class="oa-item-grid">
             @foreach (var node in Items.Items)
             {
-                <ItemCard @key="node.Id" Icon="dns" Title="@node.Name" Highlighted="@(!node.IsDisabled && IsNodeOnline(node))" OnClick="@(HasUpsertPermission ? EventCallback.Factory.Create(this, () => OpenUpsertModalAsync(node)) : default)">
+                <ItemCard @key="node.Id" Icon="dns" Title="@node.Name" Highlighted="@(!node.IsDisabled && IsNodeOnline(node))" OnClick="@(() => NavigationManager.NavigateTo($"/nodes/{node.Id}"))">
                     <Badges>
                         <span class="@($"oa-badge {GetNodeStatusBadgeClass(node)}")">@GetNodeStatusText(node)</span>
                         <span class="oa-badge oa-badge-info">@node.Kind.GetLocalizedName(L)</span>
@@ -74,32 +74,29 @@
                         }
                     </Badges>
                     <Actions>
-                        @if (HasUpsertPermission || HasDeletePermission)
-                        {
-                            <ItemActionsMenu>
-                                @if (HasUpsertPermission)
+                        <ItemActionsMenu>
+                            @if (HasUpsertPermission)
+                            {
+                                <MudMenuItem OnClick="@(() => OpenUpsertModalAsync(node))">@L["Edit"]</MudMenuItem>
+                                if (node.IsDisabled)
                                 {
-                                    <MudMenuItem OnClick="@(() => OpenUpsertModalAsync(node))">@L["Edit"]</MudMenuItem>
-                                    if (node.IsDisabled)
-                                    {
-                                        <MudMenuItem OnClick="@(() => SetDisabledAsync(node, false))">@L["EnableNode"]</MudMenuItem>
-                                    }
-                                    else
-                                    {
-                                        <MudMenuItem OnClick="@(() => RegenerateTokenClick(node))">@L["RegenerateNodeToken"]</MudMenuItem>
-                                        if (node.OfflineSinceUtc != null)
-                                        {
-                                            <MudMenuItem OnClick="@(() => SetDisabledAsync(node, false))">@L["ClearNodeOfflineState"]</MudMenuItem>
-                                        }
-                                        <MudMenuItem OnClick="@(() => SetDisabledAsync(node, true))">@L["DisableNode"]</MudMenuItem>
-                                    }
+                                    <MudMenuItem OnClick="@(() => SetDisabledAsync(node, false))">@L["EnableNode"]</MudMenuItem>
                                 }
-                                @if (HasDeletePermission)
+                                else
                                 {
-                                    <MudMenuItem OnClick="@(() => DeleteEntityAsync(node))">@L["Delete"]</MudMenuItem>
+                                    <MudMenuItem OnClick="@(() => RegenerateTokenClick(node))">@L["RegenerateNodeToken"]</MudMenuItem>
+                                    if (node.OfflineSinceUtc != null)
+                                    {
+                                        <MudMenuItem OnClick="@(() => SetDisabledAsync(node, false))">@L["ClearNodeOfflineState"]</MudMenuItem>
+                                    }
+                                    <MudMenuItem OnClick="@(() => SetDisabledAsync(node, true))">@L["DisableNode"]</MudMenuItem>
                                 }
-                            </ItemActionsMenu>
-                        }
+                            }
+                            @if (HasDeletePermission)
+                            {
+                                <MudMenuItem OnClick="@(() => DeleteEntityAsync(node))">@L["Delete"]</MudMenuItem>
+                            }
+                        </ItemActionsMenu>
                     </Actions>
                     <ChildContent>
                         @if (node.IsEnrolled || !string.IsNullOrWhiteSpace(node.Host))

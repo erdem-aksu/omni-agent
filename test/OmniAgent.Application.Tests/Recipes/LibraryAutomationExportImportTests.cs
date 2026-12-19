@@ -48,6 +48,8 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
 
         public Task<AgentDto> GetForClientAsync(Guid id) => throw new NotImplementedException();
 
+        public Task<string> GetContainerLogsAsync(Guid id, int tail = 200) => throw new NotImplementedException();
+
         public Task<string> RegenerateClientTokenAsync(Guid id) => throw new NotImplementedException();
     }
 

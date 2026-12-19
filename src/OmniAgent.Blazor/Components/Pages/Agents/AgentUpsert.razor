@@ -364,6 +364,14 @@
                 <MudTabPanel Text="@L["AgentLogs"]" Icon="@Icons.Material.Filled.History" PanelClass="pt-5">
                     <AgentLogsTab @ref="LogsTab" Agent="@EditingEntity" RefreshRequested="@RefreshData"/>
                 </MudTabPanel>
+
+            }
+
+            @if (EditingEntity?.Id.HasValue == true && IsDockerAgent)
+            {
+                <MudTabPanel Text="@L["AgentContainerLogs"]" Icon="@Icons.Material.Filled.Terminal" PanelClass="pt-5">
+                    <AgentContainerLogsTab Agent="@EditingEntity"/>
+                </MudTabPanel>
             }
 
         </MudTabs>

@@ -3,6 +3,7 @@ using System.Linq;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Data;
+using OmniAgent.Nodes;
 using Riok.Mapperly.Abstractions;
 using Volo.Abp;
 using Volo.Abp.Mapperly;
@@ -38,11 +39,13 @@ public partial class AgentToAgentDtoMapper : MapperBase<Agent, AgentDto>
     [MapperIgnoreTarget(nameof(AgentDto.ModelConfig))]
     [MapperIgnoreTarget(nameof(AgentDto.Plugins))]
     [MapperIgnoreTarget(nameof(AgentDto.Skills))]
+    [MapProperty(nameof(Agent.Node) + "." + nameof(Node.Kind), nameof(AgentDto.NodeKind))]
     public override partial AgentDto Map(Agent source);
 
     [MapperIgnoreTarget(nameof(AgentDto.ModelConfig))]
     [MapperIgnoreTarget(nameof(AgentDto.Plugins))]
     [MapperIgnoreTarget(nameof(AgentDto.Skills))]
+    [MapProperty(nameof(Agent.Node) + "." + nameof(Node.Kind), nameof(AgentDto.NodeKind))]
     public override partial void Map(Agent source, AgentDto destination);
 
     public override void AfterMap(Agent source, AgentDto destination)
