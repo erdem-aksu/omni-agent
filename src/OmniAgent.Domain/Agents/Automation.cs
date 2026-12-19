@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 using OmniAgent.Clock;
+using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Entities.Auditing;
 
 namespace OmniAgent.Agents;
@@ -50,6 +51,7 @@ public class Automation : FullAuditedAggregateRoot<Guid>
 
     public string? TriggerEventName { get; set; }
 
+    [DisableAuditing]
     public string? ApiKey { get; set; }
 
     public string? WatchPath { get; set; }

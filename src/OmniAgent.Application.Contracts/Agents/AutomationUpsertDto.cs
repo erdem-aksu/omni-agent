@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using OmniAgent.Clock;
 using Volo.Abp.Application.Dtos;
+using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Entities;
 
 namespace OmniAgent.Agents;
@@ -44,6 +45,7 @@ public class AutomationUpsertDto : EntityDto<Guid?>, IHasConcurrencyStamp
 
     public string? TriggerEventName { get; set; }
 
+    [DisableAuditing]
     public string? ApiKey { get; set; }
 
     public string? WatchPath { get; set; }

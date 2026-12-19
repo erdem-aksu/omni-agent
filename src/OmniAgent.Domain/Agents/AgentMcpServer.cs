@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel.DataAnnotations.Schema;
 using Volo.Abp;
 using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Entities.Auditing;
@@ -17,7 +16,6 @@ public class AgentMcpServer : FullAuditedAggregateRoot<Guid>
 
     public AgentMcpTransportType TransportType { get; set; }
 
-    [NotMapped]
     [DisableAuditing]
     public List<NameValue>? Headers { get; set; }
 

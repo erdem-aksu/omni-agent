@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using OmniAgent.Clock;
 using Volo.Abp.Application.Dtos;
+using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Entities;
 
 namespace OmniAgent.Agents;
@@ -53,6 +54,7 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
 
     public string? TriggerEventName { get; set; }
 
+    [DisableAuditing]
     public string? ApiKey { get; set; }
 
     public string? WatchPath { get; set; }
