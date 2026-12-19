@@ -100,6 +100,41 @@ public class StarterRecipesTests
         AgentPluginToolApproval.IsRequired(browser.Configuration, "BrowserNavigate", false).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("github-issue-triage.recipe.json", "UserContext.Action == \"opened\"")]
+    [InlineData("gitlab-merge-request-review.recipe.json", "UserContext.ObjectKind == \"merge_request\"")]
+    [InlineData("github-release-notes.recipe.json", "UserContext.Action == \"published\"")]
+    public void Webhook_Starter_Recipes_Should_Be_Valid_And_Require_Approval_For_Outward_Actions(string fileName, string firstCondition)
+    {
+        var options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters = { new JsonStringEnumConverter() }
+        };
+        var recipe = JsonSerializer.Deserialize<AutomationRecipeDto>(
+            File.ReadAllText(Path.Combine(FindRecipesDirectory(), fileName)),
+            options
+        )!;
+
+        recipe.Format.ShouldBe(AutomationRecipeDto.RecipeFormat);
+        recipe.Agent.Name.Length.ShouldBeLessThanOrEqualTo(100);
+        recipe.Agent.Description!.Length.ShouldBeLessThanOrEqualTo(500);
+        recipe.Agent.McpServers.ShouldAllBe(x => x.ApprovalMode == McpToolApprovalMode.Destructive);
+
+        var automation = recipe.Agent.Automations.Single();
+        automation.Type.ShouldBe(AutomationType.Api);
+        automation.Steps[0].Condition.ShouldBe(firstCondition);
+        foreach (var step in automation.Steps.Where(x => !string.IsNullOrWhiteSpace(x.Condition)))
+        {
+            step.IsConditionAIAssisted.ShouldBeFalse();
+            step.Condition!.Length.ShouldBeLessThanOrEqualTo(500);
+            AutomationConditionExpression.IsValid(step.Condition).ShouldBeTrue(step.Condition);
+        }
+
+        var telegram = recipe.Agent.Plugins.Single(x => x.PluginName == "Telegram");
+        AgentPluginToolApproval.IsRequired(telegram.Configuration, "SendMessage", false).ShouldBeTrue();
+    }
+
     [Fact]
     public void Starter_Recipes_Should_Cover_Scheduled_And_FileWatcher_Triggers()
     {
