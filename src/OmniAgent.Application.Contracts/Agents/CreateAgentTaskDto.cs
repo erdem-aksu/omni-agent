@@ -19,6 +19,4 @@ public class CreateAgentTaskDto
     public string TaskText { get; set; } = null!;
 
     public string? ContextJson { get; set; }
-
-    public int Depth { get; set; }
 }

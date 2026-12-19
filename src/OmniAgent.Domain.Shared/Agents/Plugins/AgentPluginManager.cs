@@ -62,6 +62,13 @@ public class AgentPluginManager : ISingletonDependency
             x => x.EventDefinitions.Any(e => string.Equals(e.Name, eventName, StringComparison.OrdinalIgnoreCase))
         );
 
+    public bool IsExternalChannelEvent(string? eventName) =>
+        _pluginDefinitions.Value.Values.Any(
+            x => x.EventDefinitions.Any(
+                e => e.IsExternalChannel && string.Equals(e.Name, eventName, StringComparison.OrdinalIgnoreCase)
+            )
+        );
+
     public AgentPluginConfigurationDictionary MapConfiguration(
         AgentPluginConfigurationDictionary sourceConfiguration,
         AgentPluginConfigurationDictionary targetConfiguration,

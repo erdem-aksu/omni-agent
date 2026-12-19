@@ -29,18 +29,20 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
             throw new UserFriendlyException(L["AgentTaskSelfDelegationNotAllowed"]);
         }
 
-        if (input.Depth > MaxDepth)
-        {
-            throw new UserFriendlyException(L["AgentTaskMaxDepthExceeded", MaxDepth]);
-        }
-
         if (string.IsNullOrWhiteSpace(input.TaskText))
         {
             throw new UserFriendlyException(L["Validation:Required", L["AgentTask"]]);
         }
 
         await EnsureOwnedAgentAsync(input.OwnerUserId, input.FromAgentId);
-        var toAgent = await EnsureOwnedAgentAsync(input.OwnerUserId, input.ToAgentId);
+        await EnsureOwnedAgentAsync(input.OwnerUserId, input.ToAgentId);
+
+        var depth = await ResolveDepthAsync(input);
+
+        if (depth > MaxDepth)
+        {
+            throw new UserFriendlyException(L["AgentTaskMaxDepthExceeded", MaxDepth]);
+        }
 
         var entity = new AgentTask(GuidGenerator.Create())
         {
@@ -53,7 +55,7 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
             TaskText = input.TaskText.Trim(),
             ContextJson = input.ContextJson,
             Status = AgentTaskStatus.Pending,
-            Depth = input.Depth
+            Depth = depth
         };
 
         await _agentTaskRepository.InsertAsync(entity, autoSave: true);
@@ -158,6 +160,22 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
         }
 
         return await MapToDtoAsync(entity);
+    }
+
+    private async Task<int> ResolveDepthAsync(CreateAgentTaskDto input)
+    {
+        if (!input.ParentTaskId.HasValue)
+        {
+            return 1;
+        }
+
+        var parent = await _agentTaskRepository.FindAsync(
+            x => x.Id == input.ParentTaskId.Value
+                 && x.OwnerUserId == input.OwnerUserId
+                 && x.ToAgentId == input.FromAgentId
+        ) ?? throw new UserFriendlyException(L["AgentTaskInvalidParent"]);
+
+        return parent.Depth + 1;
     }
 
     private async Task<AgentTask> GetOwnedTaskAsync(Guid userId, Guid taskId) =>

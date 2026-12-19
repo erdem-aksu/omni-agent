@@ -29,6 +29,7 @@ public class ChatCallerResolver : ITransientDependency
     /// <summary>
     /// The user an agent may run management queries, actions and delegations for, or null when it may not.
     /// A conversation held by anyone but the agent's owner never acts as the owner.
+    /// Only a call without any session (the owner's own automations) acts as the owner; external channel turns and unknown session ids do not.
     /// </summary>
     public async Task<Guid?> ResolveUserIdAsync(Guid callerAgentId, string? sessionId)
     {
@@ -41,9 +42,14 @@ public class ChatCallerResolver : ITransientDependency
             return null;
         }
 
-        if (!Guid.TryParse(sessionId, out var sessionGuid) || sessionGuid == Guid.Empty)
+        if (string.IsNullOrWhiteSpace(sessionId))
         {
             return callerAgent.UserId;
+        }
+
+        if (!Guid.TryParse(sessionId, out var sessionGuid) || sessionGuid == Guid.Empty)
+        {
+            return null;
         }
 
         var session = await _chatSessionRepository.FirstOrDefaultAsync(x => x.Id == sessionGuid);

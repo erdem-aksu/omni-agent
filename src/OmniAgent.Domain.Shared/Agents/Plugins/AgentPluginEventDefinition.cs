@@ -11,5 +11,7 @@ public class AgentPluginEventDefinition
 
     public ILocalizableString? Description { get; set; }
 
+    public bool IsExternalChannel { get; set; }
+
     public List<string> EventDataFields { get; set; } = [];
 }

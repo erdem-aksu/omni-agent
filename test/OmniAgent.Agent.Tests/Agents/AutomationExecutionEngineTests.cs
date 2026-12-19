@@ -3,11 +3,15 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
+using NSubstitute;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.SemanticKernel;
 using Shouldly;
+using Volo.Abp.Security.Encryption;
 using Xunit;
 
 namespace OmniAgent.Agents;
@@ -17,7 +21,15 @@ public class AutomationExecutionEngineTests
     private readonly List<string> _calls = [];
     private readonly AutomationExecutionEngine _engine = new(
         new AutomationStepConditionEvaluator(new AutomationStepPromptBuilder()),
-        new AutomationStepExecutor(new AutomationStepPromptBuilder(), [])
+        new AutomationStepExecutor(
+            new AutomationStepPromptBuilder(),
+            [],
+            new AgentPluginManager(
+                Options.Create(new AgentPluginOptions()),
+                new ServiceCollection().BuildServiceProvider(),
+                Substitute.For<IStringEncryptionService>()
+            )
+        )
     );
 
     [Fact]

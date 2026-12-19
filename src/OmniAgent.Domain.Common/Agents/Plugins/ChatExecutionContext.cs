@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using OmniAgent.Chats;
 
 namespace OmniAgent.Agents.Plugins;
 
@@ -11,15 +12,36 @@ public static class ChatExecutionContext
         string SessionId,
         Guid? ParentTaskId,
         Guid CorrelationId,
-        int Depth);
+        int Depth,
+        bool IsExternalChannel = false);
 
     public static ChatTurnState? Current => CurrentState.Value;
+
+    public static string CallerSessionId => Current switch
+    {
+        null => string.Empty,
+        { IsExternalChannel: true } => ChatCallerSessionIds.ExternalChannel,
+        var state => state.SessionId
+    };
 
     public static IDisposable BeginSession(string sessionId) =>
         Push(new ChatTurnState(sessionId, null, Guid.NewGuid(), 0));
 
-    public static IDisposable BeginFromEventData(string? sessionId, Guid? parentTaskId, Guid correlationId, int depth) =>
-        Push(new ChatTurnState(sessionId ?? string.Empty, parentTaskId, correlationId == Guid.Empty ? Guid.NewGuid() : correlationId, depth));
+    public static IDisposable BeginFromEventData(
+        string? sessionId,
+        Guid? parentTaskId,
+        Guid correlationId,
+        int depth,
+        bool isExternalChannel = false) =>
+        Push(
+            new ChatTurnState(
+                sessionId ?? string.Empty,
+                parentTaskId,
+                correlationId == Guid.Empty ? Guid.NewGuid() : correlationId,
+                depth,
+                isExternalChannel
+            )
+        );
 
     private static IDisposable Push(ChatTurnState state)
     {

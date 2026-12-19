@@ -155,7 +155,7 @@ public class AgentHubTests
     [Fact]
     public async Task Task_delegation_should_be_refused_for_an_unregistered_connection()
     {
-        var response = await _hub.DelegateAgentTask(null, "agent", "do it", null, false, 30, null, null, 0, null);
+        var response = await _hub.DelegateAgentTask(null, "agent", "do it", null, false, 30, null, null, null);
 
         ReadError(response).ShouldBe("Not authorized for this request.");
     }

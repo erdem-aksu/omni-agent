@@ -64,6 +64,7 @@ public class AgentDiscordPluginDefinitionProvider : AgentPluginDefinitionProvide
                     new AgentPluginEventDefinition
                     {
                         Name = "DiscordMessageReceived",
+                        IsExternalChannel = true,
                         DisplayName = LS("Plugin.Discord.MessageReceived"),
                         Description = LS("Plugin.Discord.MessageReceivedDescription"),
                         EventDataFields =

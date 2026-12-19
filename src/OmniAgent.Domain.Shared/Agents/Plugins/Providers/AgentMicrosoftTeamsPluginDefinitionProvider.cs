@@ -50,6 +50,7 @@ public class AgentMicrosoftTeamsPluginDefinitionProvider : AgentPluginDefinition
                     new AgentPluginEventDefinition
                     {
                         Name = "TeamsMessageReceived",
+                        IsExternalChannel = true,
                         DisplayName = LS("Plugin.Teams.MessageReceived"),
                         Description = LS("Plugin.Teams.MessageReceivedDescription"),
                         EventDataFields =

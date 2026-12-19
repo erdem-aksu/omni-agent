@@ -9,6 +9,7 @@ using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
 using Shouldly;
 using Volo.Abp;
+using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Identity;
 using Xunit;
@@ -213,17 +214,67 @@ public class ChatControlCenterAppServiceTests : OmniAgentEntityFrameworkCoreTest
                     TaskText = "self"
                 }));
 
-            await Should.ThrowAsync<UserFriendlyException>(async () =>
-                await AgentTaskAppService.CreateAsync(new CreateAgentTaskDto
-                {
-                    OwnerUserId = CurrentUserId,
-                    FromAgentId = from.Id,
-                    ToAgentId = to.Id,
-                    TaskText = "too deep",
-                    Depth = 6
-                }));
+            task.Depth.ShouldBe(1);
+
+            var current = task;
+            var (sender, receiver) = (from, to);
+
+            for (var depth = 2; depth <= OmniAgent.Agents.AgentTaskAppService.MaxDepth; depth++)
+            {
+                (sender, receiver) = (receiver, sender);
+                current = await CreateChildTaskAsync(current, sender.Id, receiver.Id);
+
+                current.Depth.ShouldBe(depth);
+            }
+
+            await Should.ThrowAsync<UserFriendlyException>(
+                async () => await CreateChildTaskAsync(current, receiver.Id, sender.Id)
+            );
         });
     }
+
+    [Fact]
+    public async Task AgentTask_Parent_Must_Be_A_Task_Delivered_To_The_Delegating_Agent()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var from = await CreateAgentAsync($"parent-from-{Guid.NewGuid():N}");
+            var to = await CreateAgentAsync($"parent-to-{Guid.NewGuid():N}");
+
+            var parent = await AgentTaskAppService.CreateAsync(new CreateAgentTaskDto
+            {
+                OwnerUserId = CurrentUserId,
+                FromAgentId = from.Id,
+                ToAgentId = to.Id,
+                TaskText = "first"
+            });
+
+            await Should.ThrowAsync<UserFriendlyException>(
+                async () => await CreateChildTaskAsync(parent, from.Id, to.Id)
+            );
+
+            await Should.ThrowAsync<EntityNotFoundException>(
+                async () => await AgentTaskAppService.CreateAsync(new CreateAgentTaskDto
+                {
+                    OwnerUserId = Guid.NewGuid(),
+                    FromAgentId = to.Id,
+                    ToAgentId = from.Id,
+                    ParentTaskId = parent.Id,
+                    TaskText = "someone else's chain"
+                })
+            );
+        });
+    }
+
+    private Task<AgentTaskDto> CreateChildTaskAsync(AgentTaskDto parent, Guid fromAgentId, Guid toAgentId) =>
+        AgentTaskAppService.CreateAsync(new CreateAgentTaskDto
+        {
+            OwnerUserId = CurrentUserId,
+            FromAgentId = fromAgentId,
+            ToAgentId = toAgentId,
+            ParentTaskId = parent.Id,
+            TaskText = "follow-up"
+        });
 
     [Fact]
     public async Task PendingAction_Create_Cancel_And_Failed_Execute()

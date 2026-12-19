@@ -35,9 +35,12 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
 
         try
         {
-            var sessionId = ChatExecutionContext.Current?.SessionId ?? string.Empty;
-
-            return await _hubBridge.InvokeAsync("ExecuteChatQuery", "ListAgents", sessionId, "{}");
+            return await _hubBridge.InvokeAsync(
+                "ExecuteChatQuery",
+                "ListAgents",
+                ChatExecutionContext.CallerSessionId,
+                "{}"
+            );
         }
         catch (Exception ex)
         {
@@ -84,14 +87,12 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
         try
         {
             var current = ChatExecutionContext.Current;
-            var sessionId = current?.SessionId ?? string.Empty;
             var parentTaskId = current?.ParentTaskId?.ToString() ?? string.Empty;
             var correlationId = current?.CorrelationId.ToString() ?? Guid.NewGuid().ToString();
-            var depth = (current?.Depth ?? 0) + 1;
 
             return await _hubBridge.InvokeAsync(
                 "DelegateAgentTask",
-                sessionId,
+                ChatExecutionContext.CallerSessionId,
                 targetAgentReference,
                 taskText,
                 contextJson ?? "{}",
@@ -99,7 +100,6 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
                 timeoutSeconds,
                 parentTaskId,
                 correlationId,
-                depth,
                 eventName
             );
         }

@@ -28,11 +28,15 @@ public class AutomationStepExecutor : ITransientDependency
     private readonly Dictionary<string, IAgentLanguageModelConfigurer> _languageConfigurers;
     private readonly Dictionary<string, IAgentLanguageModelConfigurer> _protocolConfigurers;
 
+    private readonly AgentPluginManager _pluginManager;
+
     public AutomationStepExecutor(
         AutomationStepPromptBuilder promptBuilder,
-        IEnumerable<IAgentLanguageModelConfigurer> languageConfigurers)
+        IEnumerable<IAgentLanguageModelConfigurer> languageConfigurers,
+        AgentPluginManager pluginManager)
     {
         _promptBuilder = promptBuilder;
+        _pluginManager = pluginManager;
         _languageConfigurers = languageConfigurers
             .GroupBy(x => x.ProviderId.Trim().ToLowerInvariant())
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -511,13 +515,16 @@ public class AutomationStepExecutor : ITransientDependency
                      && x.Result as string == "Message sent successfully"
             );
 
-    private static IDisposable BeginChatExecutionScope(AutomationExecutionContext context)
+    private IDisposable BeginChatExecutionScope(AutomationExecutionContext context)
     {
         var eventData = context.GlobalContext.GetValueOrDefaultAs("EventData", new Dictionary<string, string?>());
         var sessionId = eventData.GetValueOrDefault("SessionId") ?? eventData.GetValueOrDefault("ChatSessionId");
         var taskId = eventData.GetValueOrDefault("TaskId");
+        var isExternalChannel = _pluginManager.IsExternalChannelEvent(
+            context.GlobalContext.GetValueOrDefaultAs<string?>("EventName")
+        );
 
-        if (string.IsNullOrWhiteSpace(sessionId) && string.IsNullOrWhiteSpace(taskId))
+        if (string.IsNullOrWhiteSpace(sessionId) && string.IsNullOrWhiteSpace(taskId) && !isExternalChannel)
         {
             return NoopScope.Instance;
         }
@@ -530,9 +537,9 @@ public class AutomationStepExecutor : ITransientDependency
             sessionId,
             parentTaskId == Guid.Empty ? null : parentTaskId,
             correlationId,
-            depth);
+            depth,
+            isExternalChannel);
     }
-
 
     private sealed class NoopScope : IDisposable
     {

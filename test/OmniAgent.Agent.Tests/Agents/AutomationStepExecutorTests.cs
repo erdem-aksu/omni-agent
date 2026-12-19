@@ -2,13 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using NSubstitute;
 using OmniAgent.Agent.Agents;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Agents.Plugins.Providers;
+using OmniAgent.Chats;
 using OmniAgent.SemanticKernel;
 using Shouldly;
+using Volo.Abp.Security.Encryption;
 using Xunit;
 
 namespace OmniAgent.Agents;
@@ -66,10 +71,47 @@ public class AutomationStepExecutorTests
         var kernel = new Kernel();
         var step = new AutomationStepDto { Order = 1, Name = "Step", Action = "Nope-Missing" };
 
-        var result = await new AutomationStepExecutor(new AutomationStepPromptBuilder(), [])
+        var result = await CreateExecutor()
             .ExecuteDirectToolAsync(step, CreateContext(kernel, Guid.NewGuid()), CancellationToken.None);
 
         result.Success.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("TelegramMessageReceived", ChatCallerSessionIds.ExternalChannel)]
+    [InlineData("ChatMessageReceived", "session-1")]
+    [InlineData(null, "")]
+    public async Task Direct_step_should_report_external_channel_turns_to_the_hub(string? eventName, string expectedSessionId)
+    {
+        var kernel = new Kernel();
+        var callerSessionIds = new List<string>();
+        var function = KernelFunctionFactory.CreateFromMethod(
+            () => callerSessionIds.Add(ChatExecutionContext.CallerSessionId),
+            "Probe"
+        );
+        kernel.ImportPluginFromFunctions("Local", [function]);
+
+        var context = CreateContext(kernel, Guid.NewGuid());
+
+        if (eventName != null)
+        {
+            context.GlobalContext["EventName"] = eventName;
+            context.GlobalContext["EventData"] = new Dictionary<string, string?> { ["SessionId"] = "session-1" };
+        }
+
+        var step = new AutomationStepDto
+        {
+            Order = 1,
+            Name = "Probe",
+            Action = "Local-Probe",
+            ExecutionType = AutomationStepExecutionType.Direct
+        };
+
+        var result = await CreateExecutor().ExecuteDirectToolAsync(step, context, CancellationToken.None);
+
+        result.Success.ShouldBeTrue();
+        callerSessionIds.ShouldBe([expectedSessionId]);
+        ChatExecutionContext.Current.ShouldBeNull();
     }
 
     private async Task<StepExecutionResult> ExecuteAsync(bool requiresApproval, Guid? automationId = null)
@@ -95,8 +137,25 @@ public class AutomationStepExecutorTests
             Parameters = [new AutomationStepParameterDto("target", "everything")]
         };
 
-        return await new AutomationStepExecutor(new AutomationStepPromptBuilder(), [])
+        return await CreateExecutor()
             .ExecuteDirectToolAsync(step, CreateContext(kernel, automationId ?? Guid.NewGuid()), CancellationToken.None);
+    }
+
+    private static AutomationStepExecutor CreateExecutor()
+    {
+        var services = new ServiceCollection().AddTransient<AgentTelegramPluginDefinitionProvider>();
+        var options = new AgentPluginOptions();
+        options.DefinitionProviders.Add<AgentTelegramPluginDefinitionProvider>();
+
+        return new AutomationStepExecutor(
+            new AutomationStepPromptBuilder(),
+            [],
+            new AgentPluginManager(
+                Options.Create(options),
+                services.BuildServiceProvider(),
+                Substitute.For<IStringEncryptionService>()
+            )
+        );
     }
 
     private static AutomationExecutionContext CreateContext(Kernel kernel, Guid automationId) =>

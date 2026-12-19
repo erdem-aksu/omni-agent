@@ -40,6 +40,7 @@ public class AgentSlackPluginDefinitionProvider : AgentPluginDefinitionProviderB
                     new AgentPluginEventDefinition
                     {
                         Name = "SlackMessageReceived",
+                        IsExternalChannel = true,
                         DisplayName = LS("Plugin.Slack.MessageReceived"),
                         Description = LS("Plugin.Slack.MessageReceivedDescription"),
                         EventDataFields =

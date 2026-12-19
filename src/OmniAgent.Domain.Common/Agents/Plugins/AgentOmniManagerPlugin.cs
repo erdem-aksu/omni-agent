@@ -86,9 +86,12 @@ public class AgentOmniManagerPlugin : BaseAgentPlugin, IAgentOmniManagerPlugin, 
 
         try
         {
-            var sessionId = ChatExecutionContext.Current?.SessionId ?? string.Empty;
-
-            return await _hubBridge.InvokeAsync("ExecuteChatQuery", operation, sessionId, payloadJson);
+            return await _hubBridge.InvokeAsync(
+                "ExecuteChatQuery",
+                operation,
+                ChatExecutionContext.CallerSessionId,
+                payloadJson
+            );
         }
         catch (Exception ex)
         {

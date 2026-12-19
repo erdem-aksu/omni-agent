@@ -60,6 +60,7 @@ public class AgentTelegramPluginDefinitionProvider : AgentPluginDefinitionProvid
                     new AgentPluginEventDefinition
                     {
                         Name = "TelegramMessageReceived",
+                        IsExternalChannel = true,
                         DisplayName = LS("Plugin.Telegram.MessageReceived"),
                         Description = LS("Plugin.Telegram.MessageReceivedDescription"),
                         EventDataFields =
