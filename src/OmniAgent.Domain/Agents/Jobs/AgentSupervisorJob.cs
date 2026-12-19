@@ -150,7 +150,7 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
             using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
 
             var agent = await _agentRepository.AsyncExecuter.FirstOrDefaultAsync(
-                (await _agentRepository.GetQueryableAsync()).Where(predicate).Where(x => x.Id == agentId)
+                (await _agentRepository.WithDetailsAsync(x => x.Node)).Where(predicate).Where(x => x.Id == agentId)
             );
 
             if (agent == null)
