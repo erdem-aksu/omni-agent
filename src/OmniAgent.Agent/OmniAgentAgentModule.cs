@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -161,8 +162,41 @@ public class OmniAgentAgentModule : AbpModule
 
         var agentAppService = context.ServiceProvider.GetRequiredService<IAgentAppService>();
         var agentId = Guid.TryParse(configuration["Agent:Id"], out var id) ? id : Guid.Empty;
-        _ = await agentAppService.GetForClientAsync(agentId);
+        _ = await RetryStartupCallAsync(() => agentAppService.GetForClientAsync(agentId), logger);
 
         await backgroundWorkerManager.AddAsync(context.ServiceProvider.GetRequiredService<UniversalAgentWorker>());
+    }
+
+    private static async Task<T> RetryStartupCallAsync<T>(Func<Task<T>> call, ILogger logger)
+    {
+        const int maxAttempts = 6;
+        var attempt = 0;
+
+        try
+        {
+            return await Policy
+                .Handle<HttpRequestException>()
+                .Or<AbpRemoteCallException>()
+                .WaitAndRetryAsync(
+                    maxAttempts - 1,
+                    retry => TimeSpan.FromSeconds(Math.Min(2 * Math.Pow(2, retry - 1), 15)),
+                    (exception, delay, _, _) => logger.LogWarning(
+                        exception,
+                        "Startup server call failed (attempt {Attempt}/{MaxAttempts}), retrying in {Delay}",
+                        attempt,
+                        maxAttempts,
+                        delay)
+                )
+                .ExecuteAsync(() =>
+                {
+                    attempt++;
+                    return call();
+                });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or AbpRemoteCallException)
+        {
+            logger.LogError(ex, "Startup server call failed after {MaxAttempts} attempts", maxAttempts);
+            throw;
+        }
     }
 }
