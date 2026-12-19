@@ -9,49 +9,63 @@ namespace OmniAgent.Blazor.Hubs;
 
 public class AgentConnectionManager : ISingletonDependency
 {
+    private readonly object _lock = new();
     private readonly ConcurrentDictionary<Guid, (Guid? UserId, string ConnectionId)> _agentConnectionInfo = new();
     private readonly ConcurrentDictionary<string, Guid> _connectionToAgent = new();
     private readonly ConcurrentDictionary<Guid, HashSet<string>> _userToConnections = new();
 
-    public void AddConnection(string connectionId, Guid agentId, Guid? userId = null)
+    /// <summary>
+    /// The latest connection of an agent replaces the previous one.
+    /// </summary>
+    /// <returns>The connection id that was replaced, or null.</returns>
+    public string? AddConnection(string connectionId, Guid agentId, Guid? userId = null)
     {
         Check.NotNullOrEmpty(connectionId, nameof(connectionId));
 
-        _agentConnectionInfo[agentId] = (userId, connectionId);
-        _connectionToAgent[connectionId] = agentId;
-
-        if (userId.HasValue)
+        lock (_lock)
         {
-            _userToConnections.GetOrAdd(userId.Value, _ => []).Add(connectionId);
+            string? replacedConnectionId = null;
+
+            if (_agentConnectionInfo.TryGetValue(agentId, out var existing) && existing.ConnectionId != connectionId)
+            {
+                replacedConnectionId = existing.ConnectionId;
+                _connectionToAgent.TryRemove(existing.ConnectionId, out _);
+                RemoveUserConnection(existing.UserId, existing.ConnectionId);
+            }
+
+            _agentConnectionInfo[agentId] = (userId, connectionId);
+            _connectionToAgent[connectionId] = agentId;
+
+            if (userId.HasValue)
+            {
+                _userToConnections.GetOrAdd(userId.Value, _ => []).Add(connectionId);
+            }
+
+            return replacedConnectionId;
         }
     }
 
-    public void RemoveConnection(string connectionId)
+    /// <returns>True when the connection was the active connection of its agent.</returns>
+    public bool RemoveConnection(string connectionId)
     {
         if (string.IsNullOrEmpty(connectionId))
         {
-            return;
+            return false;
         }
 
-        if (!_connectionToAgent.TryRemove(connectionId, out var agentId))
+        lock (_lock)
         {
-            return;
-        }
+            if (!_connectionToAgent.TryRemove(connectionId, out var agentId)
+                || !_agentConnectionInfo.TryGetValue(agentId, out var data)
+                || data.ConnectionId != connectionId)
+            {
+                return false;
+            }
 
-        if (!_agentConnectionInfo.TryRemove(agentId, out var data) || !data.UserId.HasValue)
-        {
-            return;
-        }
+            _agentConnectionInfo.TryRemove(agentId, out _);
+            RemoveUserConnection(data.UserId, connectionId);
 
-        if (!_userToConnections.TryGetValue(data.UserId.Value, out var connections))
-        {
-            return;
-        }
-
-        connections.Remove(connectionId);
-        if (connections.Count == 0)
-        {
-            _userToConnections.TryRemove(data.UserId.Value, out _);
+            return true;
         }
     }
 
@@ -78,6 +92,24 @@ public class AgentConnectionManager : ISingletonDependency
 
     public IEnumerable<string> GetConnectionsForUser(Guid userId)
     {
-        return _userToConnections.TryGetValue(userId, out var connections) ? connections : Enumerable.Empty<string>();
+        lock (_lock)
+        {
+            return _userToConnections.TryGetValue(userId, out var connections) ? connections.ToList() : [];
+        }
+    }
+
+    private void RemoveUserConnection(Guid? userId, string connectionId)
+    {
+        if (!userId.HasValue || !_userToConnections.TryGetValue(userId.Value, out var connections))
+        {
+            return;
+        }
+
+        connections.Remove(connectionId);
+
+        if (connections.Count == 0)
+        {
+            _userToConnections.TryRemove(userId.Value, out _);
+        }
     }
 }

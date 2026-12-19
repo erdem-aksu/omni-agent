@@ -57,8 +57,14 @@ public class AgentHub : AbpHub
 
         try
         {
-            _connectionManager.AddConnection(Context.ConnectionId, agent.Id, agent.UserId);
+            var replacedConnectionId = _connectionManager.AddConnection(Context.ConnectionId, agent.Id, agent.UserId);
             _chatService.NotifyAgentConnected(agent.Id);
+
+            if (replacedConnectionId != null)
+            {
+                Logger.LogWarning("Agent {AgentId} connected again; the previous connection was replaced", agent.Id);
+                await Groups.RemoveFromGroupAsync(replacedConnectionId, $"user-{agent.UserId}");
+            }
 
             await FlushPendingAgentTasksAsync(agent.Id);
 
@@ -87,9 +93,7 @@ public class AgentHub : AbpHub
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"user-{info.Value.UserId.Value}");
         }
 
-        _connectionManager.RemoveConnection(Context.ConnectionId);
-
-        if (info != null)
+        if (_connectionManager.RemoveConnection(Context.ConnectionId) && info != null)
         {
             _disconnectHandler.Schedule(info.Value.AgentId);
         }
@@ -336,7 +340,6 @@ public class AgentHub : AbpHub
         int timeoutSeconds,
         string? parentTaskId,
         string? correlationId,
-        int depth,
         string? eventName)
     {
         try
@@ -367,8 +370,7 @@ public class AgentHub : AbpHub
                 ParentTaskId = Guid.TryParse(parentTaskId, out var parentGuid) ? parentGuid : null,
                 CorrelationId = Guid.TryParse(correlationId, out var correlationGuid) ? correlationGuid : Guid.NewGuid(),
                 TaskText = taskText,
-                ContextJson = contextJson,
-                Depth = depth
+                ContextJson = contextJson
             });
 
             var result = await DeliverAgentTaskAsync(task, waitForResponse, timeoutSeconds, eventName);

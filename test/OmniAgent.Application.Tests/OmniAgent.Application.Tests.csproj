@@ -18,6 +18,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\OmniAgent.Blazor\Hubs\AgentConnectionManager.cs"
+             Link="Hubs\AgentConnectionManager.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="..\..\src\OmniAgent.Domain\Agents\Seeding\Recipes\*.recipe.json"
              Link="Recipes\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
