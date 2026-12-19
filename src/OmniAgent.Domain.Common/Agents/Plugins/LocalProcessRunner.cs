@@ -54,6 +54,7 @@ public static class LocalProcessRunner
         IEnumerable<string> arguments,
         string? workingDirectory,
         TimeSpan timeout,
+        ProcessEnvironmentOptions environment,
         string? standardInput = null,
         Func<string, Task>? onOutputLine = null)
     {
@@ -76,6 +77,13 @@ public static class LocalProcessRunner
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
+        }
+
+        startInfo.Environment.Clear();
+
+        foreach (var (name, value) in environment.BuildEnvironment())
+        {
+            startInfo.Environment[name] = value;
         }
 
         process.StartInfo = startInfo;

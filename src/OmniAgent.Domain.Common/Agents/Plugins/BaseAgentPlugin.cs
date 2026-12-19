@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using OmniAgent.Localization;
 using Volo.Abp;
@@ -50,6 +51,9 @@ public abstract class BaseAgentPlugin : IAgentKernelPlugin, ITransientDependency
     public IAbpLazyServiceProvider LazyServiceProvider { get; set; } = null!;
 
     protected IStringLocalizerFactory StringLocalizerFactory => LazyServiceProvider.LazyGetRequiredService<IStringLocalizerFactory>();
+
+    protected ProcessEnvironmentOptions ProcessEnvironment =>
+        LazyServiceProvider.LazyGetRequiredService<IOptions<ProcessEnvironmentOptions>>().Value;
 
     protected static KernelFunction CreateTool(Delegate method, IEnumerable<KernelParameterMetadata>? parameters = null) =>
         KernelFunctionFactory.CreateFromMethod(method, CreateToolOptions(method.Method, parameters));

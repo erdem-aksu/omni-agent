@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Options;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using Volo.Abp.DependencyInjection;
@@ -23,21 +24,16 @@ public class McpConnectionTester : ITransientDependency
     private const int MaxNameLength = 100;
     private const int MaxDescriptionLength = 300;
 
+    private readonly ProcessEnvironmentOptions _processEnvironment;
+
+    public McpConnectionTester(IOptions<ProcessEnvironmentOptions> processEnvironment)
+    {
+        _processEnvironment = processEnvironment.Value;
+    }
+
     public Task<McpServerTestResultDto> TestStdioAsync(McpStdioTestDto input, TimeSpan? timeout = null) =>
         TestAsync(
-            () =>
-            {
-                var (command, arguments) = McpStdioCommandParser.Parse(input.CommandLine);
-
-                return new StdioClientTransport(
-                    new StdioClientTransportOptions
-                    {
-                        Command = command,
-                        Arguments = arguments,
-                        Name = input.Name
-                    }
-                );
-            },
+            () => McpStdioTransportFactory.Create(input.Name, input.CommandLine, _processEnvironment),
             AgentMcpTransportType.Stdio,
             timeout ?? DefaultTimeout
         );

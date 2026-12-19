@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using Shouldly;
+using Volo.Abp.DependencyInjection;
 using Xunit;
 
 namespace OmniAgent.Plugins;
@@ -38,7 +40,12 @@ public class ExternalAgentPluginTests : IDisposable
             configuration[key] = value;
         }
 
-        var plugin = new AgentExternalAgentPlugin();
+        var plugin = new AgentExternalAgentPlugin
+        {
+            LazyServiceProvider = new AbpLazyServiceProvider(
+                new ServiceCollection().Configure<ProcessEnvironmentOptions>(_ => { }).BuildServiceProvider()
+            )
+        };
         await plugin.InitializeAsync(
             new AgentKernelPluginContext
             {

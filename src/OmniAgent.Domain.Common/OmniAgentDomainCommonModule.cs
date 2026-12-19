@@ -1,6 +1,7 @@
 using System;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using OmniAgent.Agents;
 using OmniAgent.DataMasking;
 using OmniAgent.Security;
 using Volo.Abp.Caching;
@@ -22,6 +23,8 @@ public class OmniAgentDomainCommonModule : AbpModule
 
         Configure<DataMaskingOptions>(context.Services.GetConfiguration().GetSection(DataMaskingOptions.SectionName));
         context.Services.AddTransient<DataMaskingHandler>();
+
+        Configure<ProcessEnvironmentOptions>(context.Services.GetConfiguration().GetSection(ProcessEnvironmentOptions.SectionName));
 
         string[] modelClients = ["ModelProvider", "ModelProviderImage", "ModelProviderVideo", "ModelProviderAudio", "ModelProviderEmbedding"];
 

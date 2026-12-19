@@ -75,6 +75,7 @@ public class AgentProcessPlugin : BaseAgentPlugin, IAgentProcessPlugin
             argumentList,
             resolvedWorkingDirectory,
             TimeSpan.FromSeconds(TimeoutSeconds),
+            ProcessEnvironment,
             null,
             outputReporter?.IsEnabled == true ? outputReporter.AppendLineAsync : null
         );

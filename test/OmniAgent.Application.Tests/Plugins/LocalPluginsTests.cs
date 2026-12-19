@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using Shouldly;
+using Volo.Abp.DependencyInjection;
 using Xunit;
 
 namespace OmniAgent.Plugins;
@@ -129,7 +132,12 @@ public class LocalPluginsTests : IDisposable
     [Fact]
     public async Task ProcessPlugin_Should_Run_Allowed_Command()
     {
-        var plugin = new AgentProcessPlugin();
+        var plugin = new AgentProcessPlugin
+        {
+            LazyServiceProvider = new AbpLazyServiceProvider(
+                new ServiceCollection().Configure<ProcessEnvironmentOptions>(_ => { }).BuildServiceProvider()
+            )
+        };
         await plugin.InitializeAsync(
             new AgentKernelPluginContext
             {

@@ -141,6 +141,7 @@ public class AgentExternalAgentPlugin : BaseAgentPlugin, IAgentExternalAgentPlug
             argumentList,
             resolvedWorkingDirectory,
             TimeSpan.FromSeconds(TimeoutSeconds),
+            ProcessEnvironment,
             standardInput,
             outputReporter?.IsEnabled == true ? outputReporter.AppendLineAsync : null
         );

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Humanizer;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using ModelContextProtocol.Client;
 using OmniAgent.Agents.Budget;
@@ -571,16 +572,9 @@ public class AgentKernelBuilder : ITransientDependency
                 {
                     if (mcpServer.TransportType == AgentMcpTransportType.Stdio)
                     {
-                        var (command, arguments) = McpStdioCommandParser.Parse(mcpServer.Endpoint);
+                        var processEnvironment = LazyServiceProvider.LazyGetRequiredService<IOptions<ProcessEnvironmentOptions>>().Value;
                         mcpClient = await McpClient.CreateAsync(
-                            new StdioClientTransport(
-                                new StdioClientTransportOptions
-                                {
-                                    Command = command,
-                                    Arguments = arguments,
-                                    Name = mcpServer.Name
-                                }
-                            )
+                            McpStdioTransportFactory.Create(mcpServer.Name, mcpServer.Endpoint, processEnvironment)
                         );
                     }
                     else

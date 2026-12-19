@@ -45,7 +45,8 @@ public class AgentGitPlugin : BaseAgentPlugin, IAgentGitPlugin
                 .. arguments
             ],
             fullPath,
-            TimeSpan.FromSeconds(60)
+            TimeSpan.FromSeconds(60),
+            ProcessEnvironment
         );
     }
 }
