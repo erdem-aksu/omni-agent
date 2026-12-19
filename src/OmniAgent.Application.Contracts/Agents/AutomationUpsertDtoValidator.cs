@@ -19,6 +19,16 @@ public class AutomationUpsertDtoValidator : FluentValidatorBase<AutomationUpsert
         RuleFor(t => t.Status).IsInEnum().WithName(L["AutomationStatus"]);
         RuleFor(t => t.StepMode).IsInEnum().WithName(L["StepMode"]);
         RuleFor(t => t.MaxRetries).InclusiveBetween(0, 10).WithName(L["MaxRetries"]);
+        RuleFor(t => t.MaxTokens).GreaterThan(0).When(t => t.MaxTokens.HasValue).WithName(L["MaxTokens"]);
+        RuleFor(t => t.MaxToolCalls).GreaterThan(0).When(t => t.MaxToolCalls.HasValue).WithName(L["MaxToolCalls"]);
+        RuleFor(t => t.MaxModelRequestsPerStep)
+            .InclusiveBetween(1, AutomationRunLimits.MaxModelRequestsPerStepLimit)
+            .When(t => t.MaxModelRequestsPerStep.HasValue)
+            .WithName(L["MaxModelRequestsPerStep"]);
+        RuleFor(t => t.MaxConsecutiveFailures)
+            .InclusiveBetween(0, AutomationRunLimits.MaxConsecutiveFailuresLimit)
+            .When(t => t.MaxConsecutiveFailures.HasValue)
+            .WithName(L["MaxConsecutiveFailures"]);
         RuleFor(t => t.Cron)
             .NotEmpty()
             .When(

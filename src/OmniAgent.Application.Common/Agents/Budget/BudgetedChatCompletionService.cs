@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
+using OmniAgent.Agents.Plugins;
 
 namespace OmniAgent.Agents.Budget;
 
@@ -101,6 +102,8 @@ public class BudgetedChatCompletionService : IChatCompletionService
 
     private async Task EnsureAvailableAsync()
     {
+        AutomationRunContext.ThrowIfBudgetExceeded();
+
         bool available;
         try
         {
@@ -120,6 +123,8 @@ public class BudgetedChatCompletionService : IChatCompletionService
 
     private async Task ReportAsync(long tokens)
     {
+        AutomationRunContext.RecordModelRequest(tokens);
+
         try
         {
             await _budget.ReportAsync(_agentId, tokens);

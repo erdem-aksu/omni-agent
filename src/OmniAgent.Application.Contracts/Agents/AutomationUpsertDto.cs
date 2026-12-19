@@ -39,6 +39,14 @@ public class AutomationUpsertDto : EntityDto<Guid?>, IHasConcurrencyStamp
 
     public TimeSpan? Timeout { get; set; }
 
+    public long? MaxTokens { get; set; }
+
+    public int? MaxToolCalls { get; set; }
+
+    public int? MaxModelRequestsPerStep { get; set; }
+
+    public int? MaxConsecutiveFailures { get; set; }
+
     public bool IsActive { get; set; }
 
     public bool DryRun { get; set; }

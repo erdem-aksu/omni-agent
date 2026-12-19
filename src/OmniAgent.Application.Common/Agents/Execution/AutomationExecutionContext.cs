@@ -2,11 +2,16 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.SemanticKernel;
+using OmniAgent.Agents.Plugins;
 
 namespace OmniAgent.Agents.Execution;
 
 public class AutomationExecutionContext
 {
+    public Guid RunId { get; set; } = Guid.NewGuid();
+
+    public AutomationRunTracker? RunTracker { get; set; }
+
     public Kernel Kernel { get; set; } = null!;
 
     public AutomationDto Automation { get; set; } = null!;

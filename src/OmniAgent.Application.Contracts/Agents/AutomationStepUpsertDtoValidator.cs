@@ -10,7 +10,7 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
     public AutomationStepUpsertDtoValidator(IAbpLazyServiceProvider lazyServiceProvider) : base(lazyServiceProvider)
     {
         RuleFor(t => t.Name).NotEmpty().WithName(L["StepName"]);
-        RuleFor(t => t.Description).NotEmpty().When(t => t.ExecutionType == AutomationStepExecutionType.AIAssisted).WithName(L["StepDescription"]);
+        RuleFor(t => t.Description).NotEmpty().When(t => t.ExecutionType is AutomationStepExecutionType.AIAssisted or AutomationStepExecutionType.Escalation).WithName(L["StepDescription"]);
         RuleFor(t => t.Action).NotEmpty().When(t => t.ExecutionType == AutomationStepExecutionType.Direct).WithName(L["StepAction"]);
         RuleFor(t => t.Order).GreaterThan(0).WithName(L["StepOrder"]);
         RuleFor(t => t.ExecutionType).IsInEnum().WithName(L["StepExecutionType"]);

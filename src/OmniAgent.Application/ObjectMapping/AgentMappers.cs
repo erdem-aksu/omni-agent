@@ -515,6 +515,20 @@ public partial class AutomationStepToAutomationStepUpdateForClientDtoMapper : Tw
 }
 
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
+public partial class AutomationRunToAutomationRunDtoMapper : TwoWayMapperBase<AutomationRun, AutomationRunDto>
+{
+    public override partial AutomationRunDto Map(AutomationRun source);
+
+    public override partial void Map(AutomationRun source, AutomationRunDto destination);
+
+    [MapperIgnoreTarget(nameof(AutomationRun.AgentId))]
+    public override partial AutomationRun ReverseMap(AutomationRunDto destination);
+
+    [MapperIgnoreTarget(nameof(AutomationRun.AgentId))]
+    public override partial void ReverseMap(AutomationRunDto destination, AutomationRun source);
+}
+
+[Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
 public partial class AgentAvailableFunctionsRequestDtoToAgentDtoMapper : MapperBase<AgentAvailableFunctionsRequestDto, AgentDto>
 {
     public override partial AgentDto Map(AgentAvailableFunctionsRequestDto source);

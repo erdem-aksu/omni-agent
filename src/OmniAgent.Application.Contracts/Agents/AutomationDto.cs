@@ -48,6 +48,14 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
 
     public TimeSpan? Timeout { get; set; }
 
+    public long? MaxTokens { get; set; }
+
+    public int? MaxToolCalls { get; set; }
+
+    public int? MaxModelRequestsPerStep { get; set; }
+
+    public int? MaxConsecutiveFailures { get; set; }
+
     public bool IsActive { get; set; } = true;
 
     public bool DryRun { get; set; }
@@ -88,6 +96,10 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
             ContinueOnStepFailure = ContinueOnStepFailure,
             MaxRetries = MaxRetries,
             Timeout = Timeout,
+            MaxTokens = MaxTokens,
+            MaxToolCalls = MaxToolCalls,
+            MaxModelRequestsPerStep = MaxModelRequestsPerStep,
+            MaxConsecutiveFailures = MaxConsecutiveFailures,
             IsActive = IsActive,
             DryRun = DryRun,
             TriggerEventName = TriggerEventName,

@@ -24,6 +24,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 {
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<Automation, Guid> _agentAutomationRepository;
+    private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
     private readonly IStringEncryptionService _stringEncryptionService;
     private readonly IAutomationPlanningService _agentAutomationPlanningService;
     private readonly ILocalEventBus _localEventBus;
@@ -32,6 +33,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     public AutomationAppService(
         IRepository<Agent, Guid> agentRepository,
         IRepository<Automation, Guid> agentAutomationRepository,
+        IRepository<AutomationRun, Guid> automationRunRepository,
         IStringEncryptionService stringEncryptionService,
         IAutomationPlanningService agentAutomationPlanningService,
         ILocalEventBus localEventBus,
@@ -40,6 +42,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         _agentShareAccessChecker = agentShareAccessChecker;
         _agentRepository = agentRepository;
         _agentAutomationRepository = agentAutomationRepository;
+        _automationRunRepository = automationRunRepository;
         _stringEncryptionService = stringEncryptionService;
         _agentAutomationPlanningService = agentAutomationPlanningService;
         _localEventBus = localEventBus;
@@ -218,14 +221,17 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         ObjectMapper.Map(input, automation);
 
-        CollectionMerger.MergeByKey(
-            automation.Steps,
-            input.Steps,
-            x => x.Order,
-            x => x.Order,
-            (source, destination) => ObjectMapper.Map(source, destination),
-            source => ObjectMapper.Map<AutomationStepUpdateForClientDto, AutomationStep>(source)
-        );
+        if (input.Steps != null)
+        {
+            CollectionMerger.MergeByKey(
+                automation.Steps,
+                input.Steps,
+                x => x.Order,
+                x => x.Order,
+                (source, destination) => ObjectMapper.Map(source, destination),
+                source => ObjectMapper.Map<AutomationStepUpdateForClientDto, AutomationStep>(source)
+            );
+        }
 
         await _agentAutomationRepository.UpdateAsync(automation, autoSave: true);
     }
@@ -261,28 +267,9 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
             }
         }
 
-        var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
-        var userId = CurrentUser.GetId();
-        var canTriggerShared = !hasPermission && await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.TriggerShared);
-        var sharedAgentIds = canTriggerShared ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId) : [];
-
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 
-        var automation = await _agentAutomationRepository.GetAsync(
-            x => x.Id == input.AutomationId
-                 && (hasPermission || x.Agent.UserId == userId || sharedAgentIds.Contains(x.AgentId))
-                 && x.Type == AutomationType.Manual
-                 && x.IsActive
-        );
-
-        if (automation.Status == AutomationStatus.AwaitingPlanApproval)
-        {
-            throw new UserFriendlyException(L["AutomationPlanAwaitingApproval"]);
-        }
-
-        automation.Status = AutomationStatus.Pending;
-
-        await _agentAutomationRepository.UpdateAsync(automation, autoSave: true);
+        var automation = await PrepareTriggerAsync(input.AutomationId, manualOnly: true);
 
         await _localEventBus.PublishAsync(
             new AutomationManualTriggerEventData
@@ -293,6 +280,58 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
             },
             false
         );
+    }
+
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task RerunAsync(Guid runId)
+    {
+        var run = await _automationRunRepository.GetAsync(runId);
+
+        using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
+
+        var automation = await PrepareTriggerAsync(run.AutomationId, manualOnly: false);
+
+        await _localEventBus.PublishAsync(
+            new AutomationRerunEventData
+            {
+                AgentId = automation.AgentId,
+                AutomationId = automation.Id,
+                TriggerEventName = run.TriggerEventName,
+                EventData = run.TriggerEventData,
+                Parameters = run.TriggerParameters
+            },
+            false
+        );
+    }
+
+    private async Task<Automation> PrepareTriggerAsync(Guid automationId, bool manualOnly)
+    {
+        var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
+        var userId = CurrentUser.GetId();
+        var canTriggerShared = !hasPermission && await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.TriggerShared);
+        var sharedAgentIds = canTriggerShared ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId) : [];
+
+        var automation = await _agentAutomationRepository.GetAsync(
+            x => x.Id == automationId
+                 && (hasPermission || x.Agent.UserId == userId || sharedAgentIds.Contains(x.AgentId))
+                 && (!manualOnly || x.Type == AutomationType.Manual)
+                 && x.IsActive
+        );
+
+        if (automation.Status == AutomationStatus.AwaitingPlanApproval)
+        {
+            throw new UserFriendlyException(L["AutomationPlanAwaitingApproval"]);
+        }
+
+        if (automation.Type == AutomationType.Manual)
+        {
+            automation.Status = AutomationStatus.Pending;
+
+            await _agentAutomationRepository.UpdateAsync(automation, autoSave: true);
+        }
+
+        return automation;
     }
 
     [Authorize]
