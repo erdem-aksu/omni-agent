@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219183334_AutomationRunsAndPolicies";
+    public override string LastMigrationId => "20261219212729_AgentMemoryAndApprovalAnswers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -345,6 +345,60 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("AgentId");
 
                 b.ToTable("AgentMcpServers");
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.AgentMemory", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("AgentId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("ConcurrencyStamp")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("ConcurrencyStamp");
+
+                b.Property<DateTime>("CreationTime")
+                    .HasColumnType("timestamp without time zone")
+                    .HasColumnName("CreationTime");
+
+                b.Property<Guid?>("CreatorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("CreatorId");
+
+                b.Property<string>("ExtraProperties")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("ExtraProperties");
+
+                b.Property<string>("Key")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<DateTime?>("LastModificationTime")
+                    .HasColumnType("timestamp without time zone")
+                    .HasColumnName("LastModificationTime");
+
+                b.Property<Guid?>("LastModifierId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("LastModifierId");
+
+                b.Property<string>("Value")
+                    .IsRequired()
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AgentId", "Key")
+                    .IsUnique();
+
+                b.ToTable("AgentMemories");
             });
 
         modelBuilder.Entity("OmniAgent.Agents.AgentModelConfig", b =>
@@ -1060,6 +1114,13 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid?>("AgentId")
                     .HasColumnType("uuid");
+
+                b.Property<string>("Answer")
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)");
+
+                b.Property<bool>("AnswerRequired")
+                    .HasColumnType("boolean");
 
                 b.Property<Guid?>("ChatSessionId")
                     .HasColumnType("uuid");
@@ -3890,6 +3951,17 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("OmniAgent.Agents.Agent", "Agent")
                     .WithMany("McpServers")
+                    .HasForeignKey("AgentId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Agent");
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.AgentMemory", b =>
+            {
+                b.HasOne("OmniAgent.Agents.Agent", "Agent")
+                    .WithMany()
                     .HasForeignKey("AgentId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
