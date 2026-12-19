@@ -190,7 +190,7 @@ public class AutomationStepExecutor : ITransientDependency
 
             if (isStreamingTarget)
             {
-                promptSettings = WithoutChatDeliveryTools(promptSettings, context.Kernel);
+                promptSettings = WithoutChatManagedTools(promptSettings, context.Kernel);
             }
 
             var chatService = context.Kernel.GetRequiredService<IChatCompletionService>();
@@ -479,7 +479,7 @@ public class AutomationStepExecutor : ITransientDependency
         return (result, streamed);
     }
 
-    private static PromptExecutionSettings? WithoutChatDeliveryTools(PromptExecutionSettings? settings, Kernel kernel)
+    private static PromptExecutionSettings? WithoutChatManagedTools(PromptExecutionSettings? settings, Kernel kernel)
     {
         if (settings?.FunctionChoiceBehavior is not AutoFunctionChoiceBehavior auto)
         {
@@ -488,7 +488,14 @@ public class AutomationStepExecutor : ITransientDependency
 
         var functions = kernel.Plugins
             .SelectMany(plugin => plugin)
-            .Where(function => function.PluginName != "WebChat" || !ChatDeliveryFunctions.Contains(function.Name))
+            .Where(
+                function => function.PluginName switch
+                {
+                    "WebChat" => !ChatDeliveryFunctions.Contains(function.Name),
+                    "ChatHistory" => false,
+                    _ => true
+                }
+            )
             .ToList();
 
         var clone = settings.Clone();
