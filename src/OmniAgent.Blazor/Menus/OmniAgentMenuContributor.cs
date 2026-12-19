@@ -94,6 +94,38 @@ public class OmniAgentMenuContributor : IMenuContributor
             ).RequireAuthenticated()
         );
 
+        automationsGroup.AddItem(
+            new ApplicationMenuItem(
+                OmniAgentMenus.Approvals,
+                localizer["Menu:Approvals"],
+                "/approvals",
+                icon: "how_to_reg",
+                order: 6,
+                requiredPermissionName: OmniAgentPermissions.Agents.Default
+            )
+        );
+
+        automationsGroup.AddItem(
+            new ApplicationMenuItem(
+                OmniAgentMenus.AgentAuditLog,
+                localizer["Menu:AgentAuditLog"],
+                "/agent-audit-log",
+                icon: "fact_check",
+                order: 7
+            ).RequireAuthenticated()
+        );
+
+        automationsGroup.AddItem(
+            new ApplicationMenuItem(
+                OmniAgentMenus.ModelProviders,
+                localizer["Menu:ModelProviders"],
+                "/model-providers",
+                icon: "api",
+                order: 8,
+                requiredPermissionName: OmniAgentPermissions.Agents.Default
+            )
+        );
+
         context.Menu.AddItem(automationsGroup);
 
         var operationsGroup = new ApplicationMenuItem(
@@ -112,38 +144,6 @@ public class OmniAgentMenuContributor : IMenuContributor
                 order: 1,
                 requiredPermissionName: OmniAgentPermissions.Nodes.Default
             )
-        );
-
-        operationsGroup.AddItem(
-            new ApplicationMenuItem(
-                OmniAgentMenus.ModelProviders,
-                localizer["Menu:ModelProviders"],
-                "/model-providers",
-                icon: "api",
-                order: 6,
-                requiredPermissionName: OmniAgentPermissions.Agents.Default
-            )
-        );
-
-        operationsGroup.AddItem(
-            new ApplicationMenuItem(
-                OmniAgentMenus.Approvals,
-                localizer["Menu:Approvals"],
-                "/approvals",
-                icon: "how_to_reg",
-                order: 7,
-                requiredPermissionName: OmniAgentPermissions.Agents.Default
-            )
-        );
-
-        operationsGroup.AddItem(
-            new ApplicationMenuItem(
-                OmniAgentMenus.AgentAuditLog,
-                localizer["Menu:AgentAuditLog"],
-                "/agent-audit-log",
-                icon: "fact_check",
-                order: 8
-            ).RequireAuthenticated()
         );
 
         operationsGroup.AddItem(
