@@ -232,6 +232,24 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task ApprovePlanAsync(Guid id)
+    {
+        var automation = await GetAccessibleAutomationAsync(id, forWrite: true);
+
+        if (automation.Status != AutomationStatus.AwaitingPlanApproval)
+        {
+            return;
+        }
+
+        automation.Status = automation.Type is AutomationType.Scheduled or AutomationType.Manual
+            ? AutomationStatus.Pending
+            : AutomationStatus.InProgress;
+
+        await _agentAutomationRepository.UpdateAsync(automation, autoSave: true);
+    }
+
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task TriggerManualAutomationAsync(TriggerManualAutomationRequestDto input)
     {
         var transformedParameters = new Dictionary<string, string>();
@@ -255,6 +273,11 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                  && x.Type == AutomationType.Manual
                  && x.IsActive
         );
+
+        if (automation.Status == AutomationStatus.AwaitingPlanApproval)
+        {
+            throw new UserFriendlyException(L["AutomationPlanAwaitingApproval"]);
+        }
 
         automation.Status = AutomationStatus.Pending;
 

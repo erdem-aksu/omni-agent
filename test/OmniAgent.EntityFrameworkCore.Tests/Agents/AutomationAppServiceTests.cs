@@ -129,6 +129,29 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Plan_Awaiting_Approval_Should_Block_Manual_Trigger_Until_Approved()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync();
+            var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Drafted"))).Automation.Id!.Value;
+            var automation = await automationRepository.GetAsync(id);
+            automation.Status = AutomationStatus.AwaitingPlanApproval;
+            await automationRepository.UpdateAsync(automation, autoSave: true);
+
+            await Should.ThrowAsync<UserFriendlyException>(
+                async () => await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id })
+            );
+            (await automationRepository.GetAsync(id)).Status.ShouldBe(AutomationStatus.AwaitingPlanApproval);
+
+            await AutomationService.ApprovePlanAsync(id);
+
+            (await automationRepository.GetAsync(id)).Status.ShouldBe(AutomationStatus.Pending);
+        });
+    }
+
+    [Fact]
     public async Task Delete_Should_Remove_Automation_But_Reject_System_Automation()
     {
         await WithUnitOfWorkAsync(async () =>

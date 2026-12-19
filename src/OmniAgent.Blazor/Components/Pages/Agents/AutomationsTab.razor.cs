@@ -80,6 +80,7 @@ public partial class AutomationsTab
         AutomationStatus.InProgress => "oa-badge-info",
         AutomationStatus.Completed => "oa-badge-success",
         AutomationStatus.Failed => "oa-badge-danger",
+        AutomationStatus.AwaitingPlanApproval => "oa-badge-warning",
         _ => "oa-badge-light"
     };
 
@@ -151,6 +152,12 @@ public partial class AutomationsTab
         {
             await HandleErrorAsync(ex);
         }
+    }
+
+    private async Task ApprovePlanAsync(Guid automationId)
+    {
+        await AutomationAppService.ApprovePlanAsync(automationId);
+        await RefreshRequested.InvokeAsync();
     }
 
     private async Task TriggerManualAutomationAsync(Guid automationId)

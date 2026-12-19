@@ -21,6 +21,8 @@ public interface IAutomationAppService : IApplicationService
 
     Task UpdateAutomationForClientAsync(AutomationUpdateForClientDto input);
 
+    Task ApprovePlanAsync(Guid id);
+
     Task TriggerManualAutomationAsync(TriggerManualAutomationRequestDto input);
 
     Task<AutomationGenerateStepsResultDto> GenerateStepsWithAiAsync(AutomationGenerateStepsDto input);

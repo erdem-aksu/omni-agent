@@ -127,6 +127,7 @@ public class AutomationPlanningService : IAutomationPlanningService, ITransientD
             - Direct steps are executed with parameter values that can be exact static values or Handlebars templates using available tokens (e.g., {{EventData.Key}}) for templated parameters
             - If a parameter value is a Handlebars template, it will be processed using the Handlebars template engine with available tokens you can use like {{EventData.Key}}, {{StepResults.Step1.Result}} etc.
             - For non-templated parameters, use exact static values without placeholders. Do not use descriptive phrases for Direct step parameters.
+            - Direct steps that call tools which run commands, change files or run external agents must only use static values, never event data templates. Event data can come from outside sources; use an AIAssisted step for those cases.
 
             **Condition Evaluation:**
             - Conditions can be written as C# expressions for dynamic evaluation using the available tokens as variables, or as natural language descriptions for AI-assisted evaluation.
@@ -145,7 +146,7 @@ public class AutomationPlanningService : IAutomationPlanningService, ITransientD
             - Be specific about what each step accomplishes
             - Consider how steps can be chained together to form complex workflows
             - Think about how the output of one step can be used as input for another
-            - Use "Direct" execution type for steps where parameters can be static values or Handlebars templates using available tokens (including previous step results like {{StepResults.Step1.Result}} or event data like {{EventData.Key}})
+            - Use "Direct" execution type for steps where parameters can be static values or Handlebars templates using available tokens (including previous step results like {{StepResults.Step1.Result}} or event data like {{EventData.Key}}), except for the tools that run commands, change files or run external agents
             - Use "AIAssisted" execution type for steps requiring complex dynamic resolution, AI reasoning, or when parameters cannot be determined via simple templating
             - For AIAssisted steps, provide descriptions in parameter values for any parameters that need dynamic resolution or dependent other step results (e.g., "result from step 1", "id from event context", etc.)
             - Do not use Handlebars templates (e.g., {{...}}) in AIAssisted step parameters; use descriptive text instead
@@ -257,6 +258,8 @@ public class AutomationPlanningService : IAutomationPlanningService, ITransientD
                 );
             }
         }
+
+        AutomationPlanValidator.Validate(kernel, steps);
 
         return [.. steps.OrderBy(s => s.Order)];
     }

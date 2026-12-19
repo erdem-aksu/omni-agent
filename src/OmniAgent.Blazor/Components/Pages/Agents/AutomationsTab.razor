@@ -39,6 +39,10 @@
                         {
                             <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@(() => TriggerManualAutomationAsync(automation.Id!.Value))">@L["Run"]</MudButton>
                         }
+                        @if (automation.Status == AutomationStatus.AwaitingPlanApproval && automation.Id.HasValue)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" StartIcon="@Icons.Material.Filled.CheckCircle" OnClick="@(() => ApprovePlanAsync(automation.Id!.Value))">@L["ApprovePlan"]</MudButton>
+                        }
                         <ItemActionsMenu OnEdit="@(() => OpenAutomation(automation))" OnDelete="@(() => DeleteAutomation(automation))"/>
                     </Actions>
                     <ChildContent>

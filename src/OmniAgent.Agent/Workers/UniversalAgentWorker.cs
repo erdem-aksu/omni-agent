@@ -13,6 +13,7 @@ using OmniAgent.Agents.Planning;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Nodes;
 using OmniAgent.ObjectExtending;
+using Volo.Abp;
 using Volo.Abp.BackgroundWorkers;
 using Volo.Abp.Data;
 using Volo.Abp.Localization;
@@ -166,7 +167,7 @@ public class UniversalAgentWorker : BackgroundWorkerBase
         {
             ProtectApprovalDirectories(_agent);
             _kernel = await _kernelBuilder.BuildKernelAsync(_agent, cancellationToken: cancellationToken);
-            _kernel.AutoFunctionInvocationFilters.Add(new ToolAuditFilter(_agentLogAppService, _agent.Id));
+            _kernel.FunctionInvocationFilters.Add(new ToolAuditFilter(_agentLogAppService, _agent.Id));
         }
         catch (Exception e)
         {
@@ -431,7 +432,7 @@ public class UniversalAgentWorker : BackgroundWorkerBase
 
             ProtectApprovalDirectories(_agent);
             var newKernel = await _kernelBuilder.BuildKernelAsync(_agent, cancellationToken: cancellationToken);
-            newKernel.AutoFunctionInvocationFilters.Add(new ToolAuditFilter(_agentLogAppService, _agent.Id));
+            newKernel.FunctionInvocationFilters.Add(new ToolAuditFilter(_agentLogAppService, _agent.Id));
 
             using (_queueLock.EnterScope())
             {
@@ -652,20 +653,19 @@ public class UniversalAgentWorker : BackgroundWorkerBase
 
     private async Task<AutomationExecutionResult> ProcessAutomationAsync(AutomationExecutionContext context, CancellationToken cancellationToken)
     {
-        var isStepsUpdated = false;
+        if (context.Automation.Status == AutomationStatus.AwaitingPlanApproval)
+        {
+            await CreateAgentLogAsync(
+                L("AgentLog.AutomationPlanAwaitingApproval"),
+                p => p.AddProperty("AutomationName", context.Automation.Name)
+            );
+
+            return AutomationExecutionResult.CreateFailure([], "The plan is waiting for the owner's approval.");
+        }
 
         if (context.Automation.Steps.Count == 0)
         {
-            context.Automation.Steps = await _planningService.GenerateStepsAsync(
-                context.Automation.Description,
-                context.Automation.Type,
-                context.Automation.StepMode,
-                context.Automation.TriggerEventName,
-                _agent,
-                context.Automation.ExtraProperties,
-                cancellationToken
-            );
-            isStepsUpdated = true;
+            return await DraftPlanAsync(context, cancellationToken);
         }
 
         if (context.Automation.Type is AutomationType.Scheduled or AutomationType.Manual)
@@ -693,7 +693,7 @@ public class UniversalAgentWorker : BackgroundWorkerBase
             finalStatus = AutomationStatus.Pending;
         }
 
-        if (isStepsUpdated || context.Automation.Type is AutomationType.Scheduled or AutomationType.Manual)
+        if (context.Automation.Type is AutomationType.Scheduled or AutomationType.Manual)
         {
             var now = _clock.Now;
             await _agentAutomationAppService.UpdateAutomationForClientAsync(
@@ -704,27 +704,7 @@ public class UniversalAgentWorker : BackgroundWorkerBase
                     LastExecution = now,
                     NextExecution = _automationScheduler.CalculateNextExecution(context.Automation, now),
                     RetryCount = executionResult.Success ? 0 : context.Automation.RetryCount + 1,
-                    Steps = [
-                        .. context.Automation.Steps.Select(
-                            s => new AutomationStepUpdateForClientDto
-                            {
-                                Order = s.Order,
-                                Name = s.Name,
-                                Description = s.Description,
-                                Action = s.Action,
-                                Parameters = s.Parameters,
-                                Dependencies = s.Dependencies,
-                                ExecutionType = s.ExecutionType,
-                                Condition = s.Condition,
-                                IsConditionAIAssisted = s.IsConditionAIAssisted,
-                                Result = s.Result,
-                                ErrorMessage = s.ErrorMessage,
-                                StartTime = s.StartTime,
-                                EndTime = s.EndTime,
-                                RetryCount = s.RetryCount
-                            }
-                        )
-                    ]
+                    Steps = ToUpdateDtos(context.Automation.Steps)
                 }
             );
 
@@ -753,6 +733,77 @@ public class UniversalAgentWorker : BackgroundWorkerBase
 
         return executionResult;
     }
+
+    private async Task<AutomationExecutionResult> DraftPlanAsync(AutomationExecutionContext context, CancellationToken cancellationToken)
+    {
+        try
+        {
+            context.Automation.Steps = await _planningService.GenerateStepsAsync(
+                context.Automation.Description,
+                context.Automation.Type,
+                context.Automation.StepMode,
+                context.Automation.TriggerEventName,
+                _agent,
+                context.Automation.ExtraProperties,
+                cancellationToken
+            );
+
+            if (context.Automation.Steps.Count == 0)
+            {
+                throw new UserFriendlyException("The planner did not return any steps");
+            }
+        }
+        catch (UserFriendlyException e)
+        {
+            await CreateAgentLogAsync(
+                L("AgentLog.AutomationPlanRejected"),
+                p => p.AddProperty("AutomationName", context.Automation.Name).AddProperty("Reason", e.Message)
+            );
+
+            return AutomationExecutionResult.CreateFailure([], e.Message);
+        }
+
+        context.Automation.Status = AutomationStatus.AwaitingPlanApproval;
+
+        await _agentAutomationAppService.UpdateAutomationForClientAsync(
+            new AutomationUpdateForClientDto
+            {
+                Id = context.Automation.Id,
+                Status = AutomationStatus.AwaitingPlanApproval,
+                Steps = ToUpdateDtos(context.Automation.Steps)
+            }
+        );
+
+        await CreateAgentLogAsync(
+            L("AgentLog.AutomationPlanAwaitingApproval"),
+            p => p.AddProperty("AutomationName", context.Automation.Name)
+        );
+
+        return AutomationExecutionResult.CreateFailure([], "The plan was drafted and is waiting for the owner's approval.");
+    }
+
+    private static List<AutomationStepUpdateForClientDto> ToUpdateDtos(IEnumerable<AutomationStepDto> steps) =>
+    [
+        .. steps.Select(
+            s => new AutomationStepUpdateForClientDto
+            {
+                Order = s.Order,
+                Name = s.Name,
+                Description = s.Description,
+                Action = s.Action,
+                Parameters = s.Parameters,
+                Dependencies = s.Dependencies,
+                ExecutionType = s.ExecutionType,
+                Condition = s.Condition,
+                IsConditionAIAssisted = s.IsConditionAIAssisted,
+                Result = s.Result,
+                ErrorMessage = s.ErrorMessage,
+                StartTime = s.StartTime,
+                EndTime = s.EndTime,
+                RetryCount = s.RetryCount
+            }
+        )
+    ];
 
     private async Task ReportCurrentActivityAsync()
     {
