@@ -38,6 +38,9 @@ public class AutomationStepConditionEvaluator : ITransientDependency
         return EvaluateConditionDynamically(step.Condition, context);
     }
 
+    public bool EvaluateCondition(string condition, AutomationExecutionContext context) =>
+        EvaluateConditionDynamically(condition, context);
+
     private static bool EvaluateConditionDynamically(string condition, AutomationExecutionContext context)
     {
         var stepResults = new ExpandoObject();

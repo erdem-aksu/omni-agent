@@ -110,6 +110,152 @@ public class AutomationUpsertDtoValidatorTests : OmniAgentApplicationTestBase<Om
         validator.Validate(automation).IsValid.ShouldBeTrue();
     }
 
+    [Fact]
+    public void Loop_end_step_should_be_an_existing_step_after_the_loop_start()
+    {
+        var validator = CreateValidator();
+
+        var missing = CreateAutomation(
+            new AutomationStepUpsertDto
+            {
+                Order = 1,
+                Name = "Loop",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                LoopEndOrder = 2,
+                MaxIterations = 2
+            },
+            new AutomationStepUpsertDto
+            {
+                Order = 3,
+                Name = "B",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                Action = "Local-B"
+            }
+        );
+        var missingResult = validator.Validate(missing);
+        missingResult.IsValid.ShouldBeFalse();
+        missingResult.Errors.ShouldContain(x => x.PropertyName.Contains(nameof(AutomationStepUpsertDto.LoopEndOrder)));
+
+        var valid = CreateAutomation(
+            new AutomationStepUpsertDto
+            {
+                Order = 1,
+                Name = "Loop",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                LoopEndOrder = 2,
+                MaxIterations = 2
+            },
+            new AutomationStepUpsertDto
+            {
+                Order = 2,
+                Name = "B",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                Action = "Local-B"
+            }
+        );
+        validator.Validate(valid).IsValid.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Nested_loops_should_be_rejected()
+    {
+        var validator = CreateValidator();
+        var automation = CreateAutomation(
+            new AutomationStepUpsertDto
+            {
+                Order = 1,
+                Name = "Outer",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                LoopEndOrder = 4,
+                MaxIterations = 2
+            },
+            new AutomationStepUpsertDto { Order = 2, Name = "A", ExecutionType = AutomationStepExecutionType.Direct, Action = "Local-A" },
+            new AutomationStepUpsertDto
+            {
+                Order = 3,
+                Name = "Inner",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                LoopEndOrder = 4,
+                MaxIterations = 2
+            },
+            new AutomationStepUpsertDto { Order = 4, Name = "B", ExecutionType = AutomationStepExecutionType.Direct, Action = "Local-B" }
+        );
+
+        var result = validator.Validate(automation);
+
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(x => x.PropertyName.Contains(nameof(AutomationStepUpsertDto.LoopEndOrder)));
+    }
+
+    [Fact]
+    public void Loops_should_be_rejected_in_parallel_mode()
+    {
+        var validator = CreateValidator();
+        var automation = CreateAutomation(
+            new AutomationStepUpsertDto
+            {
+                Order = 1,
+                Name = "Loop",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                LoopEndOrder = 2,
+                MaxIterations = 2
+            },
+            new AutomationStepUpsertDto { Order = 2, Name = "B", ExecutionType = AutomationStepExecutionType.Direct, Action = "Local-B" }
+        );
+        automation.StepMode = StepExecutionMode.Parallel;
+
+        var result = validator.Validate(automation);
+
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(x => x.PropertyName.Contains(nameof(AutomationUpsertDto.StepMode)));
+    }
+
+    [Fact]
+    public void Max_concurrency_should_require_for_each_items()
+    {
+        var validator = CreateValidator();
+        var automation = CreateAutomation(
+            new AutomationStepUpsertDto
+            {
+                Order = 1,
+                Name = "A",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                Action = "Local-A",
+                MaxConcurrency = 2
+            }
+        );
+
+        var result = validator.Validate(automation);
+
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(x => x.PropertyName.Contains(nameof(AutomationStepUpsertDto.MaxConcurrency)));
+
+        automation.Steps[0].ForEachItems = "[\"a\", \"b\"]";
+        validator.Validate(automation).IsValid.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Wait_step_should_require_a_delay_or_a_condition_with_timeout()
+    {
+        var validator = CreateValidator();
+        var automation = CreateAutomation(
+            new AutomationStepUpsertDto { Order = 1, Name = "Wait", ExecutionType = AutomationStepExecutionType.Wait }
+        );
+
+        validator.Validate(automation).IsValid.ShouldBeFalse();
+
+        automation.Steps[0].WaitUntilCondition = "1 == 2";
+        validator.Validate(automation).IsValid.ShouldBeFalse();
+
+        automation.Steps[0].WaitTimeoutSeconds = 5;
+        validator.Validate(automation).IsValid.ShouldBeTrue();
+
+        automation.Steps[0].WaitUntilCondition = null;
+        automation.Steps[0].WaitTimeoutSeconds = null;
+        automation.Steps[0].WaitSeconds = 5;
+        validator.Validate(automation).IsValid.ShouldBeTrue();
+    }
+
     private static AutomationUpsertDto CreateAutomation(params AutomationStepUpsertDto[] steps) =>
         new()
         {

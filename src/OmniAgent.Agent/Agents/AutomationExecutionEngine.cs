@@ -177,27 +177,65 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         AutomationExecutionContext context,
         CancellationToken cancellationToken)
     {
-        foreach (var step in context.Automation.Steps.OrderBy(s => s.Order))
+        var steps = context.Automation.Steps.OrderBy(s => s.Order).ToList();
+        var indexByOrder = steps.Select((step, index) => (step.Order, Index: index)).ToDictionary(x => x.Order, x => x.Index);
+        var index = 0;
+
+        while (index < steps.Count)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            var step = steps[index];
+
+            if (step.LoopEndOrder is { } loopEndOrder)
+            {
+                if (context.LoopStack.Count > 0)
+                {
+                    throw new InvalidOperationException("Loops cannot be nested.");
+                }
+
+                var exitIndex = indexByOrder.TryGetValue(loopEndOrder, out var endIndex) ? endIndex + 1 : steps.Count;
+                var blockedResult = await TryBlockStepAsync(step, context);
+
+                if (blockedResult != null)
+                {
+                    if (!blockedResult.Skipped)
+                    {
+                        await ApplyStepErrorPolicyAsync(step, blockedResult, context, cancellationToken);
+
+                        if (!ShouldContinueAfterStep(step, context))
+                        {
+                            break;
+                        }
+                    }
+
+                    index = exitIndex;
+                    continue;
+                }
+
+                step.StartTime = DateTime.UtcNow;
+                context.LoopStack.Add(
+                    new AutomationLoopFrame
+                    {
+                        LoopStepOrder = step.Order,
+                        EndOrder = loopEndOrder,
+                        MaxIterations = Math.Clamp(step.MaxIterations ?? 1, 1, AutomationRunLimits.MaxLoopIterations),
+                        UntilCondition = step.UntilCondition
+                    }
+                );
+                index++;
+                continue;
+            }
 
             StepExecutionResult stepResult;
 
             if (context.ResumedStepOrders.Contains(step.Order))
             {
                 stepResult = GetResumedResult(context, step);
-
-                if (!stepResult.Success && !ShouldContinueAfterStep(step, context))
-                {
-                    break;
-                }
-
-                continue;
             }
-
-            if (await TryBlockStepAsync(step, context) is { } blockedResult)
+            else if (await TryBlockStepAsync(step, context) is { } blockedStepResult)
             {
-                stepResult = blockedResult;
+                stepResult = blockedStepResult;
             }
             else
             {
@@ -205,24 +243,147 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
                 stepResult = await ExecuteStepWithRetryAsync(step, context, cancellationToken);
             }
 
-            if (stepResult.Skipped)
+            var isLoopEnd = context.LoopStack.Count > 0 && step.Order == context.LoopStack[^1].EndOrder;
+
+            if (!stepResult.Skipped)
             {
+                await ApplyStepErrorPolicyAsync(step, stepResult, context, cancellationToken);
+            }
+
+            var continueRun = stepResult.Success || stepResult.Skipped || ShouldContinueAfterStep(step, context);
+
+            if (isLoopEnd)
+            {
+                if (!continueRun)
+                {
+                    break;
+                }
+
+                if (await AdvanceLoopAsync(context, indexByOrder, cancellationToken) is { } nextIndex)
+                {
+                    index = nextIndex;
+                }
+                else
+                {
+                    index++;
+                }
+
                 continue;
             }
 
-            await ApplyStepErrorPolicyAsync(step, stepResult, context, cancellationToken);
-
-            if (!stepResult.Success && !ShouldContinueAfterStep(step, context))
+            if (!continueRun)
             {
                 break;
             }
+
+            index++;
         }
+    }
+
+    private async Task<int?> AdvanceLoopAsync(
+        AutomationExecutionContext context,
+        Dictionary<int, int> indexByOrder,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var frame = context.LoopStack[^1];
+        var iteration = new AutomationLoopIteration
+        {
+            LoopStepOrder = frame.LoopStepOrder,
+            Index = frame.Index,
+            StepResults = context.StepResults
+                .Where(r => r.Key > frame.LoopStepOrder && r.Key <= frame.EndOrder)
+                .ToDictionary(r => r.Key, r => r.Value)
+        };
+
+        frame.Iterations.Add(iteration);
+        context.LoopIterations.Add(iteration);
+
+        bool untilMet;
+
+        try
+        {
+            untilMet = IsLoopUntilConditionMet(frame, context);
+        }
+        catch (AutomationConditionException ex)
+        {
+            var loopStep = context.Automation.Steps.First(s => s.Order == frame.LoopStepOrder);
+            var failureResult = StepExecutionResult.CreateFailure(ex.Message);
+            CompleteLoop(context, frame, failureResult);
+            await ApplyStepErrorPolicyAsync(loopStep, failureResult, context, cancellationToken);
+
+            if (!ShouldContinueAfterStep(loopStep, context))
+            {
+                throw;
+            }
+
+            return null;
+        }
+
+        if (untilMet || frame.Iterations.Count >= frame.MaxIterations)
+        {
+            CompleteLoop(context, frame, StepExecutionResult.CreateSuccess(CreateLoopSummary(frame)));
+            return null;
+        }
+
+        frame.Index++;
+
+        return indexByOrder[frame.LoopStepOrder] + 1;
+    }
+
+    private bool IsLoopUntilConditionMet(AutomationLoopFrame frame, AutomationExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(frame.UntilCondition))
+        {
+            return false;
+        }
+
+        var condition = _promptBuilder.RenderText(frame.UntilCondition, context);
+
+        return _conditionEvaluator.EvaluateCondition(condition, context);
+    }
+
+    private static void CompleteLoop(AutomationExecutionContext context, AutomationLoopFrame frame, StepExecutionResult result)
+    {
+        context.LoopStack.RemoveAt(context.LoopStack.Count - 1);
+
+        var step = context.Automation.Steps.FirstOrDefault(s => s.Order == frame.LoopStepOrder);
+
+        if (step != null)
+        {
+            step.Status = result.Success ? AutomationStepStatus.Completed : AutomationStepStatus.Failed;
+            step.EndTime = DateTime.UtcNow;
+            step.Result = result.Result;
+            step.ErrorMessage = result.ErrorMessage;
+        }
+
+        context.StepResults[frame.LoopStepOrder] = result;
+    }
+
+    private static string CreateLoopSummary(AutomationLoopFrame frame)
+    {
+        var lastIteration = frame.Iterations[^1];
+        var lastResults = string.Join(
+            "\n",
+            lastIteration.StepResults
+                .OrderBy(r => r.Key)
+                .Select(r => $"Step {r.Key}: {(r.Value.Success ? r.Value.Result : r.Value.ErrorMessage)}")
+        );
+
+        return $"The loop ran {frame.Iterations.Count} iteration(s). Last iteration results:\n{lastResults}"
+            .Truncate(AutomationRunLimits.MaxOutputSummaryLength);
     }
 
     private async Task ExecuteParallelStepsAsync(
         AutomationExecutionContext context,
         CancellationToken cancellationToken)
     {
+        if (context.Automation.Steps.Any(s => s.LoopEndOrder.HasValue))
+        {
+            throw new InvalidOperationException("Loops are only supported in sequential step mode.");
+        }
+
         if (HasCircularDependencies(context.Automation.Steps))
         {
             throw new InvalidOperationException("Circular dependencies detected in steps. Cannot execute in parallel.");
@@ -414,6 +575,18 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             );
         }
 
+        if (step.MaxConcurrency is { } concurrency && concurrency > 1 && items.Count > 1)
+        {
+            return await ExecuteForEachItemsConcurrentlyAsync(
+                context,
+                step,
+                items,
+                previousError,
+                Math.Clamp(concurrency, 1, AutomationRunLimits.MaxStepConcurrency),
+                cancellationToken
+            );
+        }
+
         var results = new List<StepExecutionResult>(items.Count);
 
         foreach (var iteration in items)
@@ -432,6 +605,75 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         return AggregateForEachResults(items.Count, results);
     }
 
+    private async Task<StepExecutionResult> ExecuteForEachItemsConcurrentlyAsync(
+        AutomationExecutionContext context,
+        AutomationStepDto step,
+        IReadOnlyList<AutomationStepIteration> items,
+        string? previousError,
+        int maxConcurrency,
+        CancellationToken cancellationToken)
+    {
+        var results = new StepExecutionResult?[items.Count];
+        var tasks = new List<Task>(items.Count);
+        var failed = 0;
+        var cancelled = false;
+        using var semaphore = new SemaphoreSlim(maxConcurrency, maxConcurrency);
+
+        foreach (var iteration in items)
+        {
+            try
+            {
+                await semaphore.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
+                break;
+            }
+
+            if (Volatile.Read(ref failed) > 0)
+            {
+                semaphore.Release();
+                break;
+            }
+
+            tasks.Add(RunItemAsync(iteration));
+        }
+
+        await Task.WhenAll(tasks);
+
+        if (cancelled)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        var collected = new List<StepExecutionResult>(items.Count);
+        foreach (var result in results)
+        {
+            collected.Add(result ?? StepExecutionResult.CreateSkipped("Not run because another item failed."));
+        }
+
+        return AggregateForEachResults(items.Count, collected);
+
+        async Task RunItemAsync(AutomationStepIteration iteration)
+        {
+            try
+            {
+                var result = await ExecuteStepBodyAsync(context, step, iteration, previousError, cancellationToken);
+                results[iteration.Index] = result;
+
+                if (!result.Success && !result.Skipped)
+                {
+                    Interlocked.Increment(ref failed);
+                }
+            }
+            finally
+            {
+                semaphore.Release();
+            }
+        }
+    }
+
     private async Task<StepExecutionResult> ExecuteStepBodyAsync(
         AutomationExecutionContext context,
         AutomationStepDto step,
@@ -445,6 +687,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             AutomationStepExecutionType.Escalation => _escalationService.ExecuteStepAsync(step, context, cancellationToken, iteration),
             AutomationStepExecutionType.HumanInput => _humanInputService.ExecuteStepAsync(step, context, cancellationToken, iteration),
             AutomationStepExecutionType.DelegateToAgent => _delegateService.ExecuteStepAsync(step, context, cancellationToken, iteration),
+            AutomationStepExecutionType.Wait => ExecuteWaitStepAsync(step, context, cancellationToken),
             _ => _stepExecutor.ExecuteDirectToolAsync(step, context, cancellationToken, iteration)
         };
 
@@ -453,6 +696,54 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         return !result.Success && context.TimedOut
             ? StepExecutionResult.CreateFailure(CreateTimeoutMessage(context))
             : result;
+    }
+
+    private async Task<StepExecutionResult> ExecuteWaitStepAsync(
+        AutomationStepDto step,
+        AutomationExecutionContext context,
+        CancellationToken cancellationToken)
+    {
+        if (step.WaitSeconds is { } seconds)
+        {
+            await Task.Delay(
+                TimeSpan.FromSeconds(Math.Clamp(seconds, 1, AutomationRunLimits.MaxStepTimeoutSeconds)),
+                cancellationToken
+            );
+        }
+
+        if (string.IsNullOrWhiteSpace(step.WaitUntilCondition))
+        {
+            return StepExecutionResult.CreateSuccess("The wait finished.");
+        }
+
+        var timeout = TimeSpan.FromSeconds(
+            Math.Clamp(
+                step.WaitTimeoutSeconds ?? AutomationRunLimits.MaxStepTimeoutSeconds,
+                1,
+                AutomationRunLimits.MaxStepTimeoutSeconds
+            )
+        );
+        var pollInterval = TimeSpan.FromSeconds(2);
+        var stopwatch = Stopwatch.StartNew();
+
+        while (true)
+        {
+            var condition = _promptBuilder.RenderText(step.WaitUntilCondition, context);
+
+            if (_conditionEvaluator.EvaluateCondition(condition, context))
+            {
+                return StepExecutionResult.CreateSuccess($"The wait condition was met after {stopwatch.Elapsed.TotalSeconds:0} seconds.");
+            }
+
+            var remaining = timeout - stopwatch.Elapsed;
+
+            if (remaining <= TimeSpan.Zero)
+            {
+                return StepExecutionResult.CreateFailure($"The wait condition was not met within {timeout.TotalSeconds:0} seconds.");
+            }
+
+            await Task.Delay(remaining < pollInterval ? remaining : pollInterval, cancellationToken);
+        }
     }
 
     private static string DescribeIteration(StepExecutionResult result, int index) =>

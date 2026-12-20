@@ -20,6 +20,8 @@ public class AutomationStep
 
     public string? ForEachItems { get; set; }
 
+    public int? MaxConcurrency { get; set; }
+
     public string? Condition { get; set; }
 
     public bool IsConditionAIAssisted { get; set; }
@@ -29,4 +31,16 @@ public class AutomationStep
     public AutomationStepErrorPolicy ErrorPolicy { get; set; }
 
     public int? CompensateStepOrder { get; set; }
+
+    public int? LoopEndOrder { get; set; }
+
+    public int? MaxIterations { get; set; }
+
+    public string? UntilCondition { get; set; }
+
+    public int? WaitSeconds { get; set; }
+
+    public string? WaitUntilCondition { get; set; }
+
+    public int? WaitTimeoutSeconds { get; set; }
 }

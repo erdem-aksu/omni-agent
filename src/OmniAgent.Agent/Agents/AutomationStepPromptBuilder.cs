@@ -285,16 +285,7 @@ public class AutomationStepPromptBuilder : ITransientDependency
 
     private Dictionary<string, object?> BuildTemplateData(AutomationExecutionContext context, AutomationStepIteration? iteration = null)
     {
-        var stepResults = context.StepResults.ToDictionary(
-            r => $"Step{r.Key}",
-            r => (object?)new Dictionary<string, object?>
-            {
-                ["Success"] = r.Value.Success,
-                ["Result"] = CreateTemplateResult(r.Value.Result),
-                ["ErrorMessage"] = r.Value.ErrorMessage,
-                ["Duration"] = r.Value.Duration.TotalMilliseconds
-            }
-        );
+        var stepResults = CreateStepResultsTemplateData(context.StepResults);
 
         var data = new Dictionary<string, object?>
         {
@@ -322,8 +313,73 @@ public class AutomationStepPromptBuilder : ITransientDependency
             data["ItemCount"] = iteration.Count;
         }
 
+        AddLoopTemplateData(data, context);
+
         return data;
     }
+
+    private static Dictionary<string, object?> CreateStepResultsTemplateData(IEnumerable<KeyValuePair<int, StepExecutionResult>> results) =>
+        results.ToDictionary(
+            r => $"Step{r.Key}",
+            r => (object?)new Dictionary<string, object?>
+            {
+                ["Success"] = r.Value.Success,
+                ["Result"] = CreateTemplateResult(r.Value.Result),
+                ["ErrorMessage"] = r.Value.ErrorMessage,
+                ["Duration"] = r.Value.Duration.TotalMilliseconds
+            }
+        );
+
+    private static void AddLoopTemplateData(Dictionary<string, object?> data, AutomationExecutionContext context)
+    {
+        if (context.LoopStack.Count > 0)
+        {
+            var frame = context.LoopStack[^1];
+
+            data["LoopIteration"] = new Dictionary<string, object?>
+            {
+                ["Loop"] = frame.LoopStepOrder,
+                ["Index"] = frame.Index,
+                ["Number"] = frame.Index + 1,
+                ["MaxIterations"] = frame.MaxIterations,
+                ["Results"] = CreateStepResultsTemplateData(
+                    context.StepResults.Where(r => r.Key > frame.LoopStepOrder && r.Key <= frame.EndOrder)
+                )
+            };
+        }
+
+        if (context.LoopIterations.Count == 0)
+        {
+            return;
+        }
+
+        data["LoopIterations"] = context.LoopIterations
+            .Select((iteration, index) => (Iteration: iteration, Index: index))
+            .ToDictionary(x => x.Index.ToString(), x => CreateLoopIterationTemplateData(x.Iteration));
+
+        foreach (var loopGroup in context.LoopIterations.GroupBy(x => x.LoopStepOrder))
+        {
+            var iterations = loopGroup
+                .Select((iteration, index) => (Iteration: iteration, Index: index))
+                .ToDictionary(x => x.Index.ToString(), x => CreateLoopIterationTemplateData(x.Iteration));
+
+            data[$"Loop{loopGroup.Key}"] = new Dictionary<string, object?>
+            {
+                ["Count"] = iterations.Count,
+                ["Iterations"] = iterations,
+                ["Last"] = CreateLoopIterationTemplateData(loopGroup.Last())
+            };
+        }
+    }
+
+    private static Dictionary<string, object?> CreateLoopIterationTemplateData(AutomationLoopIteration iteration) =>
+        new()
+        {
+            ["Loop"] = iteration.LoopStepOrder,
+            ["Index"] = iteration.Index,
+            ["Number"] = iteration.Number,
+            ["Results"] = CreateStepResultsTemplateData(iteration.StepResults)
+        };
 
     // JSON results are additionally addressable by field, nested field and array index
     // ({{Step1.Result.invoiceId}}, {{Step1.Result.customer.name}}, {{Step1.Result.items.0.sku}}),

@@ -483,9 +483,42 @@
                                         </div>
                                         <div class="col-span-12">
                                             <label class="mb-1 block text-sm font-medium">@L["StepForEachItems"]</label>
-                                            <MudTextField T="string" @bind-Value="step.ForEachItems" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@L["StepForEachItemsPlaceholder"]"/>
+                                            <MudTextField T="string" Value="@step.ForEachItems" ValueChanged="@(value => SetForEachItems(step, value))" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@L["StepForEachItemsPlaceholder"]"/>
                                             <p class="mt-1 block text-xs text-muted">@L["StepForEachItemsHelp"]</p>
                                         </div>
+                                        @if (!string.IsNullOrWhiteSpace(step.ForEachItems))
+                                        {
+                                            <div class="col-span-12 sm:col-span-4">
+                                                <label class="mb-1 block text-sm font-medium">@L["StepMaxConcurrency"]</label>
+                                                <MudNumericField T="int?" @bind-Value="step.MaxConcurrency" Min="1" Max="@AutomationRunLimits.MaxStepConcurrency" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                <p class="mt-1 block text-xs text-muted">@L["StepMaxConcurrencyHelp"]</p>
+                                                <ValidationMessage For="@(() => step.MaxConcurrency)" class="oa-field-error"/>
+                                            </div>
+                                        }
+                                        @if (step.ExecutionType == AutomationStepExecutionType.Wait)
+                                        {
+                                            <div class="col-span-12 sm:col-span-4">
+                                                <label class="mb-1 block text-sm font-medium">@L["StepWaitSeconds"]</label>
+                                                <MudNumericField T="int?" @bind-Value="step.WaitSeconds" Min="1" Max="@GetMaxStepTimeoutSeconds()" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                <p class="mt-1 block text-xs text-muted">@L["StepWaitSecondsHelp"]</p>
+                                                <ValidationMessage For="@(() => step.WaitSeconds)" class="oa-field-error"/>
+                                            </div>
+                                            <div class="col-span-12 sm:col-span-8">
+                                                <label class="mb-1 block text-sm font-medium">@L["StepWaitUntilCondition"]</label>
+                                                <MudTextField T="string" Value="@step.WaitUntilCondition" ValueChanged="@(value => SetWaitUntilCondition(step, value))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                <p class="mt-1 block text-xs text-muted">@L["StepWaitUntilConditionHelp"]</p>
+                                                <ValidationMessage For="@(() => step.WaitUntilCondition)" class="oa-field-error"/>
+                                            </div>
+                                            @if (!string.IsNullOrWhiteSpace(step.WaitUntilCondition))
+                                            {
+                                                <div class="col-span-12 sm:col-span-4">
+                                                    <label class="mb-1 block text-sm font-medium">@L["StepWaitTimeoutSeconds"]</label>
+                                                    <MudNumericField T="int?" @bind-Value="step.WaitTimeoutSeconds" Min="1" Max="@GetMaxStepTimeoutSeconds()" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                    <p class="mt-1 block text-xs text-muted">@L["StepWaitTimeoutSecondsHelp"]</p>
+                                                    <ValidationMessage For="@(() => step.WaitTimeoutSeconds)" class="oa-field-error"/>
+                                                </div>
+                                            }
+                                        }
                                         <div class="col-span-12 sm:col-span-4">
                                             <label class="mb-1 block text-sm font-medium">@L["StepTimeoutSeconds"]</label>
                                             <MudNumericField T="int?" @bind-Value="step.TimeoutSeconds" Min="1" Max="@GetMaxStepTimeoutSeconds()" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
@@ -515,6 +548,35 @@
                                                 </MudSelect>
                                                 <p class="mt-1 block text-xs text-muted">@L["CompensateStepHelp"]</p>
                                                 <ValidationMessage For="@(() => step.CompensateStepOrder)" class="oa-field-error"/>
+                                            </div>
+                                        }
+                                        <div class="col-span-12">
+                                            <MudSwitch T="bool" Value="@step.LoopEndOrder.HasValue" ValueChanged="@(value => ToggleLoop(step, value))" Color="Color.Primary" Label="@L["StepIsLoop"]"/>
+                                        </div>
+                                        @if (step.LoopEndOrder.HasValue)
+                                        {
+                                            <div class="col-span-12 sm:col-span-4">
+                                                <label class="mb-1 block text-sm font-medium">@L["StepLoopEndStep"]</label>
+                                                <MudSelect T="int?" Value="@step.LoopEndOrder" ValueChanged="@(order => SetLoopEnd(step, order))" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                    @foreach (var candidate in EditingEntity.Steps.Where(s => s.Order > step.Order).OrderBy(s => s.Order))
+                                                    {
+                                                        <MudSelectItem T="int?" Value="@((int?) candidate.Order)">@GetStepTitle(candidate)</MudSelectItem>
+                                                    }
+                                                </MudSelect>
+                                                <p class="mt-1 block text-xs text-muted">@L["StepLoopEndStepHelp"]</p>
+                                                <ValidationMessage For="@(() => step.LoopEndOrder)" class="oa-field-error"/>
+                                            </div>
+                                            <div class="col-span-12 sm:col-span-4">
+                                                <label class="mb-1 block text-sm font-medium">@L["StepMaxIterations"]</label>
+                                                <MudNumericField T="int?" @bind-Value="step.MaxIterations" Min="1" Max="@AutomationRunLimits.MaxLoopIterations" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                <p class="mt-1 block text-xs text-muted">@L["StepMaxIterationsHelp"]</p>
+                                                <ValidationMessage For="@(() => step.MaxIterations)" class="oa-field-error"/>
+                                            </div>
+                                            <div class="col-span-12 sm:col-span-4">
+                                                <label class="mb-1 block text-sm font-medium">@L["StepUntilCondition"]</label>
+                                                <MudTextField T="string" @bind-Value="step.UntilCondition" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                <p class="mt-1 block text-xs text-muted">@L["StepUntilConditionHelp"]</p>
+                                                <ValidationMessage For="@(() => step.UntilCondition)" class="oa-field-error"/>
                                             </div>
                                         }
                                     </div>
@@ -552,7 +614,7 @@
                                     }
                                     </div>
 
-                                    @if (step.ExecutionType is not (AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput or AutomationStepExecutionType.DelegateToAgent))
+                                    @if (step.ExecutionType is not (AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput or AutomationStepExecutionType.DelegateToAgent or AutomationStepExecutionType.Wait) && step.LoopEndOrder == null)
                                     {
                                     <div class="flex min-w-0 flex-col gap-3">
                                     <div>

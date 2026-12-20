@@ -843,11 +843,18 @@ public class AgentWorker : BackgroundWorkerBase
                 Dependencies = s.Dependencies,
                 ExecutionType = s.ExecutionType,
                 ForEachItems = s.ForEachItems,
+                MaxConcurrency = s.MaxConcurrency,
                 Condition = s.Condition,
                 IsConditionAIAssisted = s.IsConditionAIAssisted,
                 TimeoutSeconds = s.TimeoutSeconds,
                 ErrorPolicy = s.ErrorPolicy,
-                CompensateStepOrder = s.CompensateStepOrder
+                CompensateStepOrder = s.CompensateStepOrder,
+                LoopEndOrder = s.LoopEndOrder,
+                MaxIterations = s.MaxIterations,
+                UntilCondition = s.UntilCondition,
+                WaitSeconds = s.WaitSeconds,
+                WaitUntilCondition = s.WaitUntilCondition,
+                WaitTimeoutSeconds = s.WaitTimeoutSeconds
             }
         )
     ];

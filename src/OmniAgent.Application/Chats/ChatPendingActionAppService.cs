@@ -542,11 +542,18 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         Dependencies = step.Dependencies,
         ExecutionType = step.ExecutionType,
         ForEachItems = step.ForEachItems,
+        MaxConcurrency = step.MaxConcurrency,
         Condition = step.Condition,
         IsConditionAIAssisted = step.IsConditionAIAssisted,
         TimeoutSeconds = step.TimeoutSeconds,
         ErrorPolicy = step.ErrorPolicy,
-        CompensateStepOrder = step.CompensateStepOrder
+        CompensateStepOrder = step.CompensateStepOrder,
+        LoopEndOrder = step.LoopEndOrder,
+        MaxIterations = step.MaxIterations,
+        UntilCondition = step.UntilCondition,
+        WaitSeconds = step.WaitSeconds,
+        WaitUntilCondition = step.WaitUntilCondition,
+        WaitTimeoutSeconds = step.WaitTimeoutSeconds
     };
 
     private void ValidateSteps(List<AutomationStepUpsertDto> steps)

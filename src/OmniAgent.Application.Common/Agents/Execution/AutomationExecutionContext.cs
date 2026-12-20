@@ -20,6 +20,10 @@ public class AutomationExecutionContext
 
     public ConcurrentDictionary<int, StepExecutionResult> StepResults { get; set; } = new();
 
+    public List<AutomationLoopFrame> LoopStack { get; } = [];
+
+    public List<AutomationLoopIteration> LoopIterations { get; } = [];
+
     public HashSet<int> ResumedStepOrders { get; } = [];
 
     public Dictionary<string, object?> GlobalContext { get; set; } = new();

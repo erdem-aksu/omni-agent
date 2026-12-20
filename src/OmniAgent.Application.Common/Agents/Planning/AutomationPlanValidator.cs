@@ -21,7 +21,7 @@ public static class AutomationPlanValidator
 
             if (string.IsNullOrWhiteSpace(step.Action))
             {
-                if (step.ExecutionType == AutomationStepExecutionType.Direct)
+                if (step.ExecutionType == AutomationStepExecutionType.Direct && !step.LoopEndOrder.HasValue)
                 {
                     throw new UserFriendlyException($"Step {step.Order} '{step.Name}' is a direct step without an action");
                 }

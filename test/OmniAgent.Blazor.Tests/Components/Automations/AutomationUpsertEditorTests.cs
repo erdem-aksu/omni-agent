@@ -134,6 +134,28 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
         cut.FindComponents<MudSelect<int?>>().ShouldHaveSingleItem();
     }
 
+    [Fact]
+    public void Wait_step_type_should_show_the_wait_settings()
+    {
+        var cut = RenderEditor();
+
+        var typeButtons = cut.FindAll("[role=radiogroup]")
+            .Single(x => x.GetAttribute("aria-label") == "StepExecutionType")
+            .QuerySelectorAll("button");
+        typeButtons[(int) AutomationStepExecutionType.Wait].Click();
+
+        cut.Markup.ShouldContain("StepWaitSeconds");
+        cut.Markup.ShouldContain("StepWaitUntilCondition");
+    }
+
+    [Fact]
+    public void Step_editor_should_offer_the_loop_toggle()
+    {
+        var cut = RenderEditor();
+
+        cut.Markup.ShouldContain("StepIsLoop");
+    }
+
     private IRenderedComponent<AutomationUpsert> RenderEditor()
     {
         var cut = Render<AutomationUpsert>(parameters => parameters.Add(p => p.Id, _automationId));

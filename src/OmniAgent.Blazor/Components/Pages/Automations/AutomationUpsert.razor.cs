@@ -641,6 +641,11 @@ public partial class AutomationUpsert
             ? GetDelegateTargetName(step) ?? step.ExecutionType.GetLocalizedName(L)
             : GetSelectedStepAction(step)?.FullyQualifiedDisplayName ?? step.ExecutionType.GetLocalizedName(L);
 
+        if (step.LoopEndOrder is { } loopEndOrder)
+        {
+            summary = L["LoopSummaryFormat", GetDependencyStepTitle(loopEndOrder)];
+        }
+
         var dependencies = GetDependencies(step);
         if (dependencies.Count > 0)
         {
@@ -666,11 +671,15 @@ public partial class AutomationUpsert
 
     private bool HasStepValidationIssue(AutomationStepUpsertDto step) =>
         string.IsNullOrWhiteSpace(step.Name)
-        || (step.ExecutionType == AutomationStepExecutionType.Direct && string.IsNullOrWhiteSpace(step.Action))
+        || (step.ExecutionType == AutomationStepExecutionType.Direct && string.IsNullOrWhiteSpace(step.Action) && step.LoopEndOrder == null)
         || (step.ExecutionType is AutomationStepExecutionType.AIAssisted or AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput && string.IsNullOrWhiteSpace(step.Description))
         || (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent
             && (string.IsNullOrWhiteSpace(step.Description) || GetDelegateTargetAgentId(step) == null))
-        || (step.ErrorPolicy == AutomationStepErrorPolicy.Compensate && step.CompensateStepOrder == null);
+        || (step.ErrorPolicy == AutomationStepErrorPolicy.Compensate && step.CompensateStepOrder == null)
+        || (step.LoopEndOrder.HasValue && step.MaxIterations == null)
+        || (step.MaxConcurrency.HasValue && string.IsNullOrWhiteSpace(step.ForEachItems))
+        || (step.ExecutionType == AutomationStepExecutionType.Wait && step.WaitSeconds == null && string.IsNullOrWhiteSpace(step.WaitUntilCondition))
+        || (!string.IsNullOrWhiteSpace(step.WaitUntilCondition) && step.WaitTimeoutSeconds == null);
 
     private string GetSummary()
     {
@@ -925,9 +934,71 @@ public partial class AutomationUpsert
             remaining.CompensateStepOrder = null;
         }
 
+        foreach (var remaining in EditingEntity.Steps.Where(s => s.LoopEndOrder == step.Order))
+        {
+            ClearLoop(remaining);
+        }
+
         _expandedSteps.Remove(step);
         ReorderSteps();
     }
+
+    private static void SetLoopEnd(AutomationStepUpsertDto step, int? loopEndOrder)
+    {
+        step.LoopEndOrder = loopEndOrder;
+
+        if (loopEndOrder == null)
+        {
+            step.MaxIterations = null;
+            step.UntilCondition = null;
+        }
+        else
+        {
+            step.MaxIterations ??= 1;
+        }
+    }
+
+    private void ToggleLoop(AutomationStepUpsertDto step, bool isLoop)
+    {
+        if (!isLoop)
+        {
+            SetLoopEnd(step, null);
+            return;
+        }
+
+        var nextOrder = EditingEntity.Steps
+            .Where(s => s.Order > step.Order)
+            .OrderBy(s => s.Order)
+            .Select(s => (int?) s.Order)
+            .FirstOrDefault();
+
+        if (nextOrder != null)
+        {
+            SetLoopEnd(step, nextOrder);
+        }
+    }
+
+    private static void SetForEachItems(AutomationStepUpsertDto step, string? value)
+    {
+        step.ForEachItems = value;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            step.MaxConcurrency = null;
+        }
+    }
+
+    private static void SetWaitUntilCondition(AutomationStepUpsertDto step, string? value)
+    {
+        step.WaitUntilCondition = value;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            step.WaitTimeoutSeconds = null;
+        }
+    }
+
+    private static void ClearLoop(AutomationStepUpsertDto step) => SetLoopEnd(step, null);
 
     private void MoveStepUp(AutomationStepUpsertDto step)
     {
@@ -966,11 +1037,18 @@ public partial class AutomationUpsert
             Dependencies = [.. step.Dependencies],
             ExecutionType = step.ExecutionType,
             ForEachItems = step.ForEachItems,
+            MaxConcurrency = step.MaxConcurrency,
             Condition = step.Condition,
             IsConditionAIAssisted = step.IsConditionAIAssisted,
             TimeoutSeconds = step.TimeoutSeconds,
             ErrorPolicy = step.ErrorPolicy,
             CompensateStepOrder = step.CompensateStepOrder,
+            LoopEndOrder = step.LoopEndOrder,
+            MaxIterations = step.MaxIterations,
+            UntilCondition = step.UntilCondition,
+            WaitSeconds = step.WaitSeconds,
+            WaitUntilCondition = step.WaitUntilCondition,
+            WaitTimeoutSeconds = step.WaitTimeoutSeconds,
             Order = step.Order,
         };
 
@@ -998,6 +1076,7 @@ public partial class AutomationUpsert
 
         var newDependencies = new Dictionary<AutomationStepUpsertDto, List<int>>();
         var newCompensations = new Dictionary<AutomationStepUpsertDto, int?>();
+        var newLoopEnds = new Dictionary<AutomationStepUpsertDto, int?>();
         foreach (var s in orderedSteps)
         {
             newDependencies[s] = [.. s.Dependencies
@@ -1007,12 +1086,16 @@ public partial class AutomationUpsert
             newCompensations[s] = s.CompensateStepOrder is { } compensateOrder && stepByOldOrder.TryGetValue(compensateOrder, out var compensationTarget)
                 ? newOrderByStep[compensationTarget]
                 : null;
+            newLoopEnds[s] = s.LoopEndOrder is { } loopEndOrder && stepByOldOrder.TryGetValue(loopEndOrder, out var loopEndTarget) && newOrderByStep[loopEndTarget] > newOrderByStep[s]
+                ? newOrderByStep[loopEndTarget]
+                : null;
         }
 
         foreach (var s in orderedSteps)
         {
             s.Dependencies = newDependencies[s];
             s.CompensateStepOrder = newCompensations[s];
+            s.LoopEndOrder = newLoopEnds[s];
             s.Order = newOrderByStep[s];
         }
     }
@@ -1179,7 +1262,15 @@ public partial class AutomationUpsert
             return;
         }
 
+        var previousType = step.ExecutionType;
         step.ExecutionType = type;
+
+        if (previousType == AutomationStepExecutionType.Wait)
+        {
+            step.WaitSeconds = null;
+            step.WaitUntilCondition = null;
+            step.WaitTimeoutSeconds = null;
+        }
 
         switch (type)
         {
@@ -1188,7 +1279,7 @@ public partial class AutomationUpsert
                 step.Parameters = [];
                 await EnsureDelegationTargetsAsync();
                 break;
-            case AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput:
+            case AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput or AutomationStepExecutionType.Wait:
                 UpdateStepParameters(step, null);
                 break;
             default:

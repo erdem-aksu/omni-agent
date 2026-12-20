@@ -24,6 +24,8 @@ public class AutomationStepDto
 
     public string? ForEachItems { get; set; }
 
+    public int? MaxConcurrency { get; set; }
+
     public string? Condition { get; set; }
 
     public bool IsConditionAIAssisted { get; set; }
@@ -33,6 +35,18 @@ public class AutomationStepDto
     public AutomationStepErrorPolicy ErrorPolicy { get; set; }
 
     public int? CompensateStepOrder { get; set; }
+
+    public int? LoopEndOrder { get; set; }
+
+    public int? MaxIterations { get; set; }
+
+    public string? UntilCondition { get; set; }
+
+    public int? WaitSeconds { get; set; }
+
+    public string? WaitUntilCondition { get; set; }
+
+    public int? WaitTimeoutSeconds { get; set; }
 
     public string? Result { get; set; }
 
@@ -64,6 +78,7 @@ public class AutomationStepDto
             Status = Status,
             ExecutionType = ExecutionType,
             ForEachItems = ForEachItems,
+            MaxConcurrency = MaxConcurrency,
             Condition = Condition,
             IsConditionAIAssisted = IsConditionAIAssisted,
             Result = Result,
@@ -73,6 +88,12 @@ public class AutomationStepDto
             RetryCount = RetryCount,
             TimeoutSeconds = TimeoutSeconds,
             ErrorPolicy = ErrorPolicy,
-            CompensateStepOrder = CompensateStepOrder
+            CompensateStepOrder = CompensateStepOrder,
+            LoopEndOrder = LoopEndOrder,
+            MaxIterations = MaxIterations,
+            UntilCondition = UntilCondition,
+            WaitSeconds = WaitSeconds,
+            WaitUntilCondition = WaitUntilCondition,
+            WaitTimeoutSeconds = WaitTimeoutSeconds
         };
 }

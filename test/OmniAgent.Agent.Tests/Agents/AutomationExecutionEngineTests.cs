@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -860,6 +861,274 @@ public class AutomationExecutionEngineTests
         histories[0].ShouldNotContain(x => x.Contains("first attempt fails"));
         histories[1].Last().ShouldContain("first attempt fails");
     }
+
+    [Fact]
+    public async Task Loop_should_repeat_its_body_until_the_condition_is_met()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            LoopStart(1, 2, maxIterations: 5, untilCondition: "StepResults.Step2.Result == \"3\""),
+            EchoStep(2),
+            EchoStep(3, "{{Step2.Result}}-{{LoopIterations.1.Results.Step2.Result}}-{{Loop1.Count}}")
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["1", "2", "3", "3-2-3"]);
+    }
+
+    [Fact]
+    public async Task Loop_should_stop_at_the_max_iterations_and_keep_the_iteration_results()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            LoopStart(1, 2, maxIterations: 3, untilCondition: "1 == 2"),
+            EchoStep(2)
+        );
+        var context = CreateContext(kernel, automation);
+
+        var result = await _engine.ExecuteAutomationAsync(context);
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["1", "2", "3"]);
+        result.StepResults.First().Result.ShouldNotBeNull().ShouldContain("3 iteration(s)");
+        context.LoopIterations.Count.ShouldBe(3);
+        context.LoopIterations.Select(x => x.Number).ShouldBe([1, 2, 3]);
+        context.LoopIterations[1].StepResults[2].Result.ShouldBe("2");
+    }
+
+    [Fact]
+    public async Task Loop_until_condition_should_see_the_iteration_data()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            LoopStart(1, 2, maxIterations: 10, untilCondition: "{{LoopIteration.Index}} >= 1"),
+            EchoStep(2)
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["1", "2"]);
+    }
+
+    [Theory]
+    [InlineData(AutomationStepErrorPolicy.Stop, new[] { "1" })]
+    [InlineData(AutomationStepErrorPolicy.Continue, new[] { "1", "3" })]
+    public async Task Loop_body_failure_should_follow_the_error_policy(
+        AutomationStepErrorPolicy policy,
+        string[] expectedCalls)
+    {
+        var kernel = CreateKernel(
+            Tool("Echo", (string text) => text == "2" ? throw new InvalidOperationException("boom") : Record(text))
+        );
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            LoopStart(1, 2, maxIterations: 3),
+            EchoStep(2)
+        );
+        automation.Steps[1].ErrorPolicy = policy;
+        var context = CreateContext(kernel, automation);
+
+        await _engine.ExecuteAutomationAsync(context);
+
+        _calls.ShouldBe(expectedCalls);
+        context.LoopIterations.Count.ShouldBe(policy == AutomationStepErrorPolicy.Continue ? 3 : 1);
+    }
+
+    [Fact]
+    public async Task Parallel_for_each_should_keep_item_order_and_respect_the_concurrency_limit()
+    {
+        var active = 0;
+        var maxActive = 0;
+        var gate = new object();
+        var kernel = CreateKernel(
+            Tool(
+                "Echo",
+                async (string text) =>
+                {
+                    var current = Interlocked.Increment(ref active);
+                    lock (gate)
+                    {
+                        maxActive = Math.Max(maxActive, current);
+                    }
+
+                    await Task.Delay(100);
+                    Interlocked.Decrement(ref active);
+
+                    return Record(text);
+                }
+            )
+        );
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Echo",
+                Action = "Local-Echo",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                ForEachItems = "[\"a\", \"b\", \"c\", \"d\"]",
+                MaxConcurrency = 2,
+                Parameters = [new AutomationStepParameterDto { Name = "text", Value = "{{Item}}", IsTemplate = true }]
+            }
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        maxActive.ShouldBe(2);
+        result.StepResults.Single().Result.ShouldBe("Item 1: a\n---\nItem 2: b\n---\nItem 3: c\n---\nItem 4: d");
+    }
+
+    [Fact]
+    public async Task Parallel_for_each_failure_should_follow_the_continue_policy()
+    {
+        var kernel = CreateKernel(
+            Tool("Echo", (string text) => text == "b" ? throw new InvalidOperationException("boom") : Record(text)),
+            Recorder("After")
+        );
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Echo",
+                Action = "Local-Echo",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                ForEachItems = "[\"a\", \"b\"]",
+                MaxConcurrency = 2,
+                ErrorPolicy = AutomationStepErrorPolicy.Continue,
+                Parameters = [new AutomationStepParameterDto { Name = "text", Value = "{{Item}}", IsTemplate = true }]
+            },
+            Step(2, "After")
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        _calls.ShouldBe(["a", "After"]);
+        result.StepResults.First().ErrorMessage.ShouldNotBeNull().ShouldContain("Item 2 of 2 failed");
+    }
+
+    [Fact]
+    public async Task Wait_step_should_delay_the_next_step()
+    {
+        var kernel = CreateKernel(Recorder("B"));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Wait",
+                ExecutionType = AutomationStepExecutionType.Wait,
+                WaitSeconds = 1
+            },
+            Step(2, "B")
+        );
+        var stopwatch = Stopwatch.StartNew();
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["B"]);
+        stopwatch.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(900));
+    }
+
+    [Fact]
+    public async Task Wait_until_should_finish_when_the_condition_is_met()
+    {
+        var kernel = CreateKernel(Recorder("B"));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Wait",
+                ExecutionType = AutomationStepExecutionType.Wait,
+                WaitUntilCondition = "1 == 1",
+                WaitTimeoutSeconds = 5
+            },
+            Step(2, "B")
+        );
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["B"]);
+    }
+
+    [Fact]
+    public async Task Wait_until_should_time_out_when_the_condition_is_never_met()
+    {
+        var kernel = CreateKernel(Recorder("B"));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Wait",
+                ExecutionType = AutomationStepExecutionType.Wait,
+                WaitUntilCondition = "1 == 2",
+                WaitTimeoutSeconds = 1,
+                ErrorPolicy = AutomationStepErrorPolicy.Continue
+            },
+            Step(2, "B")
+        );
+        var stopwatch = Stopwatch.StartNew();
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        _calls.ShouldBe(["B"]);
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        result.StepResults.First().ErrorMessage.ShouldNotBeNull().ShouldContain("not met within 1 seconds");
+    }
+
+    [Fact]
+    public async Task Wait_step_should_be_cancellable()
+    {
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Wait",
+                ExecutionType = AutomationStepExecutionType.Wait,
+                WaitSeconds = 30
+            }
+        );
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(CreateKernel(), automation), cancellation.Token);
+
+        result.Status.ShouldBe(AutomationRunStatus.Cancelled);
+    }
+
+    private static AutomationStepDto LoopStart(int order, int endOrder, int maxIterations, string? untilCondition = null) =>
+        new()
+        {
+            Order = order,
+            Name = $"Loop {order}",
+            ExecutionType = AutomationStepExecutionType.Direct,
+            LoopEndOrder = endOrder,
+            MaxIterations = maxIterations,
+            UntilCondition = untilCondition
+        };
+
+    private static AutomationStepDto EchoStep(int order, string template = "{{LoopIteration.Number}}") =>
+        new()
+        {
+            Order = order,
+            Name = $"Echo {order}",
+            Action = "Local-Echo",
+            ExecutionType = AutomationStepExecutionType.Direct,
+            Parameters = [new AutomationStepParameterDto { Name = "text", Value = template, IsTemplate = true }]
+        };
 
     private static Kernel CreateKernelWithChat(IChatCompletionService chat)
     {

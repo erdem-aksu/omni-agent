@@ -16,6 +16,10 @@ public static class AutomationRunLimits
 
     public const int MaxStepIterations = 100;
 
+    public const int MaxLoopIterations = 100;
+
+    public const int MaxStepConcurrency = 20;
+
     public const int MaxToolCallsPerRun = 500;
 
     public const int MaxRememberedToolCalls = 500;

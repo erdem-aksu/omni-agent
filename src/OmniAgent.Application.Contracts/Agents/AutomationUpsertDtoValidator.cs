@@ -127,17 +127,59 @@ public class AutomationUpsertDtoValidator : FluentValidatorBase<AutomationUpsert
             .Custom(
                 (step, ruleContext) =>
                 {
-                    var automationTimeout = ruleContext.InstanceToValidate.Timeout;
-
-                    if (step.TimeoutSeconds is not { } seconds || automationTimeout is not { } timeout || seconds <= timeout.TotalSeconds)
+                    if (ruleContext.InstanceToValidate.Timeout is not { } timeout)
                     {
                         return;
                     }
 
-                    ruleContext.AddFailure(
-                        nameof(AutomationStepUpsertDto.TimeoutSeconds),
-                        L["Validation:StepTimeoutExceedsAutomationTimeout", (int) timeout.TotalSeconds]
-                    );
+                    var limit = (int) timeout.TotalSeconds;
+
+                    foreach (var (seconds, propertyName) in new (int? Seconds, string PropertyName)[]
+                             {
+                                 (step.TimeoutSeconds, nameof(AutomationStepUpsertDto.TimeoutSeconds)),
+                                 (step.WaitSeconds, nameof(AutomationStepUpsertDto.WaitSeconds)),
+                                 (step.WaitTimeoutSeconds, nameof(AutomationStepUpsertDto.WaitTimeoutSeconds))
+                             })
+                    {
+                        if (seconds is { } value && value > timeout.TotalSeconds)
+                        {
+                            ruleContext.AddFailure(propertyName, L["Validation:StepTimeoutExceedsAutomationTimeout", limit]);
+                        }
+                    }
+                }
+            );
+        RuleForEach(t => t.Steps)
+            .Custom(
+                (step, ruleContext) =>
+                {
+                    if (step.LoopEndOrder is not { } endOrder)
+                    {
+                        return;
+                    }
+
+                    var steps = ruleContext.InstanceToValidate.Steps;
+
+                    if (steps.All(s => s.Order != endOrder || ReferenceEquals(s, step)))
+                    {
+                        ruleContext.AddFailure(nameof(AutomationStepUpsertDto.LoopEndOrder), L["Validation:LoopEndStepMustExist"]);
+
+                        return;
+                    }
+
+                    if (steps.Any(s => s.LoopEndOrder.HasValue && s.Order > step.Order && s.Order <= endOrder))
+                    {
+                        ruleContext.AddFailure(nameof(AutomationStepUpsertDto.LoopEndOrder), L["Validation:NestedLoopsNotSupported"]);
+                    }
+                }
+            );
+        RuleFor(t => t)
+            .Custom(
+                (automation, ruleContext) =>
+                {
+                    if (automation.StepMode == StepExecutionMode.Parallel && automation.Steps.Any(s => s.LoopEndOrder.HasValue))
+                    {
+                        ruleContext.AddFailure(nameof(AutomationUpsertDto.StepMode), L["Validation:LoopsNotAllowedInParallelMode"]);
+                    }
                 }
             );
     }
