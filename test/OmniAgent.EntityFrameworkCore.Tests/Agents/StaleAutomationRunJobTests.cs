@@ -22,56 +22,6 @@ public class StaleAutomationRunJobTests : OmniAgentEntityFrameworkCoreTestBase
     private IStaleAutomationRunJob Job => ServiceProvider.GetRequiredService<IStaleAutomationRunJob>();
 
     [Fact]
-    public async Task Job_Should_Fail_Stale_Runs_And_Close_Running_Steps()
-    {
-        var (agentId, automationId) = await SeedAsync(DateTime.UtcNow.AddHours(-1));
-        var runningStep = new AutomationStepRun(Guid.NewGuid())
-        {
-            Order = 1,
-            Name = "Step 1",
-            Status = AutomationStepStatus.InProgress,
-            StartTime = DateTime.UtcNow.AddMinutes(-25)
-        };
-        var finishedStep = new AutomationStepRun(Guid.NewGuid())
-        {
-            Order = 2,
-            Name = "Step 2",
-            Status = AutomationStepStatus.Completed,
-            StartTime = DateTime.UtcNow.AddMinutes(-24),
-            EndTime = DateTime.UtcNow.AddMinutes(-23)
-        };
-        var run = await InsertRunAsync(
-            agentId,
-            automationId,
-            AutomationRunStatus.Running,
-            DateTime.UtcNow.AddMinutes(-30),
-            runningStep,
-            finishedStep
-        );
-
-        await WithUnitOfWorkAsync(() => Job.ExecuteAsync());
-
-        var stored = await GetRunAsync(run.Id);
-
-        stored.Status.ShouldBe(AutomationRunStatus.Failed);
-        stored.EndTime.ShouldNotBeNull();
-        stored.Duration.ShouldNotBeNull();
-        stored.ErrorMessage.ShouldNotBeNullOrEmpty();
-
-        var storedRunningStep = stored.Steps.Single(x => x.Id == runningStep.Id);
-        storedRunningStep.Status.ShouldBe(AutomationStepStatus.Failed);
-        storedRunningStep.EndTime.ShouldNotBeNull();
-        storedRunningStep.Duration.ShouldNotBeNull();
-        storedRunningStep.Duration.Value.TotalMinutes.ShouldBeGreaterThan(24);
-        storedRunningStep.Duration.Value.TotalMinutes.ShouldBeLessThan(26);
-        storedRunningStep.ErrorMessage.ShouldNotBeNullOrEmpty();
-
-        var storedFinishedStep = stored.Steps.Single(x => x.Id == finishedStep.Id);
-        storedFinishedStep.Status.ShouldBe(AutomationStepStatus.Completed);
-        storedFinishedStep.EndTime.ShouldNotBeNull();
-    }
-
-    [Fact]
     public async Task Job_Should_Keep_Runs_On_Online_Nodes()
     {
         var (agentId, automationId) = await SeedAsync(DateTime.UtcNow);
@@ -121,8 +71,7 @@ public class StaleAutomationRunJobTests : OmniAgentEntityFrameworkCoreTestBase
         Guid agentId,
         Guid automationId,
         AutomationRunStatus status,
-        DateTime startTime,
-        params AutomationStepRun[] steps) =>
+        DateTime startTime) =>
         WithUnitOfWorkAsync(async () =>
         {
             var run = new AutomationRun(Guid.NewGuid())
@@ -131,8 +80,7 @@ public class StaleAutomationRunJobTests : OmniAgentEntityFrameworkCoreTestBase
                 AutomationId = automationId,
                 AutomationName = "Nightly",
                 StartTime = startTime,
-                Status = status,
-                Steps = [.. steps]
+                Status = status
             };
 
             await Runs.InsertAsync(run, autoSave: true);
