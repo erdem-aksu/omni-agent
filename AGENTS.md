@@ -12,7 +12,7 @@
 - Prefer `foreach` loops over `for` loops when iterating collections
 - Use `async` and `await` for asynchronous operations; avoid blocking calls like `.Result` or `.Wait()`
 - Consider performance implications; avoid unnecessary iterations, allocations, or database calls
-- Prefer CRLF line endings with UTF-8 without BOM encoding
+- Prefer CRLF line endings with UTF-8 without BOM encoding; when editing files from the shell use `perl -pi` instead of `sed -i` (MSYS sed strips CRLF), or edit with pwsh or the edit tool
 - No trailing newlines at the end of .cs files; ensure the last line of code is the last line of the file
 - Do not use terminal command tools if it is not fully necessary(eg file actions), use other provided tools instead if exists
 
