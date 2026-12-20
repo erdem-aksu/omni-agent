@@ -148,7 +148,7 @@
     "ApprovalDirectoryNotConfigured": "Bu onay klasörü hiçbir eklenti tarafından yapılandırılmadı.",
     "ApprovalExternalIdInvalid": "Geçersiz onay isteği kimliği.",
     "ApprovalMessageAgent": "Agent: {0}",
-    "ApprovalMessageAnswerFromWeb": "Bu istek bir cevap bekliyor. Onaylar sayfasını açıp cevabı orada yaz.",
+    "ApprovalMessageAnswerPrompt": "Onaylamak için cevabınızı bu mesaja yanıt olarak yazın.",
     "ApprovalAnswerRequired": "Bu istek onaylanmadan önce bir cevap gerekiyor.",
     "ApprovalMessageApproved": "Onaylandı.",
     "ApprovalMessageDenied": "İzin verilmiyor veya artık beklemede değil.",

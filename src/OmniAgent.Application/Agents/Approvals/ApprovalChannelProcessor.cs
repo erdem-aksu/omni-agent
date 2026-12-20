@@ -211,7 +211,7 @@ public class ApprovalChannelProcessor : ITransientDependency
         };
     }
 
-    // Returns the saved decision. Refused covers every refusal, and AnswerRequired marks an approval that needs an answer in the web UI.
+    // Returns the saved decision. Refused covers every refusal, and AnswerRequired asks the approver for an answer.
     private async Task<ApprovalChannelOutcome> TryDecideAsync(IApprovalChannel channel, ApprovalChannelResponse response)
     {
         if (response.Nonce == null || response.UserId == null || response.RecipientId == null)
@@ -246,22 +246,40 @@ public class ApprovalChannelProcessor : ITransientDependency
             return ApprovalChannelOutcome.Refused;
         }
 
-        if (response.Approved && request.AnswerRequired)
+        if (response.Answer != null)
+        {
+            if (!request.AnswerRequired)
+            {
+                return ApprovalChannelOutcome.Refused;
+            }
+
+            if (string.IsNullOrWhiteSpace(response.Answer))
+            {
+                return ApprovalChannelOutcome.AnswerRequired;
+            }
+        }
+        else if (response.Approved
+                 && request.AnswerRequired
+                 && request.Status == ApprovalRequestStatus.Pending
+                 && request.ExpiresAtUtc > _clock.Now)
         {
             return ApprovalChannelOutcome.AnswerRequired;
         }
 
+        var approved = response.Answer != null || response.Approved;
+
         var decided = await _decisionManager.TryDecideAsync(
             request,
-            response.Approved,
+            approved,
             null,
-            $"{channel.Name.ToLowerInvariant()}:{response.UserId}"
+            $"{channel.Name.ToLowerInvariant()}:{response.UserId}",
+            response.Answer
         );
 
         await unitOfWork.CompleteAsync();
 
         return decided
-            ? response.Approved ? ApprovalChannelOutcome.Approved : ApprovalChannelOutcome.Rejected
+            ? approved ? ApprovalChannelOutcome.Approved : ApprovalChannelOutcome.Rejected
             : ApprovalChannelOutcome.Refused;
     }
 

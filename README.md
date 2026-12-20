@@ -249,6 +249,8 @@ Accounts are matched by email, only when both sides have it verified. `AutoProvi
 
 A message names the agent, plugin and kind of action, never its arguments, so check the Approvals page before approving. Only agents with a node token send approvals to Telegram.
 
+When a request needs an answer (a human input step), Approve makes the bot ask for it: reply to the bot's prompt with the answer. Reject needs no answer.
+
 </details>
 
 <details>

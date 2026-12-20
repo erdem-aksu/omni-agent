@@ -68,7 +68,7 @@ public class TelegramApprovalChannelSession : IApprovalChannelSession
         var updates = await _client.GetUpdates(
             _state.GetOffset(_token),
             timeout: PollTimeoutSeconds,
-            allowedUpdates: [UpdateType.CallbackQuery],
+            allowedUpdates: [UpdateType.CallbackQuery, UpdateType.Message],
             cancellationToken: cancellationToken
         );
 
@@ -78,35 +78,81 @@ public class TelegramApprovalChannelSession : IApprovalChannelSession
         }
 
         return updates
-            .Where(x => x.CallbackQuery != null)
-            .Select(x => ToResponse(x.CallbackQuery!))
+            .Select(ToResponse)
+            .OfType<ApprovalChannelResponse>()
             .ToList();
     }
 
     public async Task AnswerAsync(ApprovalChannelResponse response, ApprovalChannelOutcome outcome, CancellationToken cancellationToken)
     {
-        var text = outcome switch
+        if (response.ReplyToken != null)
         {
-            ApprovalChannelOutcome.Approved => _localizer["ApprovalMessageApproved"],
-            ApprovalChannelOutcome.Rejected => _localizer["ApprovalMessageRejected"],
-            ApprovalChannelOutcome.AnswerRequired => _localizer["ApprovalMessageAnswerFromWeb"],
-            ApprovalChannelOutcome.Refused => _localizer["ApprovalMessageDenied"]
-        };
+            await _client.AnswerCallbackQuery(
+                response.ReplyToken,
+                GetOutcomeText(outcome),
+                cancellationToken: cancellationToken
+            );
+        }
 
-        await _client.AnswerCallbackQuery(response.ReplyToken, text, cancellationToken: cancellationToken);
-
-        if (outcome is ApprovalChannelOutcome.Approved or ApprovalChannelOutcome.Rejected
-            && response.RecipientId != null
-            && response.ExternalMessageId != null)
+        if (outcome == ApprovalChannelOutcome.AnswerRequired)
+        {
+            await SendAnswerPromptAsync(response, cancellationToken);
+        }
+        else if ((response.Answer != null || outcome is ApprovalChannelOutcome.Approved or ApprovalChannelOutcome.Rejected)
+                 && response.RecipientId != null
+                 && response.ExternalMessageId != null)
         {
             await _client.EditMessageText(
                 long.Parse(response.RecipientId, CultureInfo.InvariantCulture),
                 int.Parse(response.ExternalMessageId, CultureInfo.InvariantCulture),
-                text,
+                GetOutcomeText(outcome),
                 cancellationToken: cancellationToken
             );
         }
     }
+
+    private async Task SendAnswerPromptAsync(ApprovalChannelResponse response, CancellationToken cancellationToken)
+    {
+        if (response.Nonce == null
+            || response.UserId == null
+            || response.RecipientId == null
+            || response.ExternalMessageId == null)
+        {
+            return;
+        }
+
+        var chatId = long.Parse(response.RecipientId, CultureInfo.InvariantCulture);
+        var sent = await _client.SendMessage(
+            chatId,
+            _localizer["ApprovalMessageAnswerPrompt"],
+            replyMarkup: new ForceReplyMarkup(),
+            cancellationToken: cancellationToken
+        );
+
+        _state.AddAnswerPrompt(
+            _token,
+            chatId,
+            sent.Id,
+            response.Nonce,
+            response.ExternalMessageId,
+            long.Parse(response.UserId, CultureInfo.InvariantCulture)
+        );
+    }
+
+    private string GetOutcomeText(ApprovalChannelOutcome outcome) => outcome switch
+    {
+        ApprovalChannelOutcome.Approved => _localizer["ApprovalMessageApproved"],
+        ApprovalChannelOutcome.Rejected => _localizer["ApprovalMessageRejected"],
+        ApprovalChannelOutcome.AnswerRequired => _localizer["ApprovalMessageAnswerPrompt"],
+        _ => _localizer["ApprovalMessageDenied"]
+    };
+
+    private ApprovalChannelResponse? ToResponse(Update update) => update switch
+    {
+        { CallbackQuery: { } callback } => ToResponse(callback),
+        { Message: { } message } => ToResponse(message),
+        _ => null
+    };
 
     private static ApprovalChannelResponse ToResponse(CallbackQuery callback)
     {
@@ -126,6 +172,30 @@ public class TelegramApprovalChannelSession : IApprovalChannelSession
             UserId = callback.From.Id.ToString(CultureInfo.InvariantCulture),
             RecipientId = callback.Message.Chat.Id.ToString(CultureInfo.InvariantCulture),
             ExternalMessageId = callback.Message.Id.ToString(CultureInfo.InvariantCulture)
+        };
+    }
+
+    private ApprovalChannelResponse? ToResponse(Message message)
+    {
+        var from = message.From;
+        var reply = message.ReplyToMessage;
+
+        if (from is not { IsBot: false }
+            || string.IsNullOrEmpty(message.Text)
+            || reply == null
+            || _state.TakeAnswerPrompt(_token, message.Chat.Id, reply.Id, from.Id) is not { } prompt)
+        {
+            return null;
+        }
+
+        return new ApprovalChannelResponse
+        {
+            Nonce = prompt.Nonce,
+            Approved = true,
+            Answer = message.Text,
+            UserId = from.Id.ToString(CultureInfo.InvariantCulture),
+            RecipientId = message.Chat.Id.ToString(CultureInfo.InvariantCulture),
+            ExternalMessageId = prompt.ApprovalMessageId
         };
     }
 }

@@ -148,7 +148,7 @@
     "ApprovalDirectoryNotConfigured": "This approval folder is not configured by any plugin.",
     "ApprovalExternalIdInvalid": "Invalid approval request id.",
     "ApprovalMessageAgent": "Agent: {0}",
-    "ApprovalMessageAnswerFromWeb": "This request needs an answer. Open the Approvals page and answer it there.",
+    "ApprovalMessageAnswerPrompt": "Reply to this message with your answer to approve.",
     "ApprovalAnswerRequired": "This request needs an answer before it can be approved.",
     "ApprovalMessageApproved": "Approved.",
     "ApprovalMessageDenied": "Not allowed, or no longer pending.",

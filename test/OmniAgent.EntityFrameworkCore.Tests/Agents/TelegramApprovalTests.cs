@@ -150,7 +150,7 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
-    public async Task An_Answer_Required_Request_Should_Only_Accept_A_Reject_From_Telegram()
+    public async Task An_Answer_Required_Request_Should_Take_The_Answer_From_Telegram()
     {
         var request = await ArrangeAsync(answerRequired: true);
         await RunAsync();
@@ -162,12 +162,120 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
         await ShouldBeUntouchedAsync(request.Id);
 
         var localizer = ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
-        _telegram.Answers.ShouldBe([localizer["ApprovalMessageAnswerFromWeb"].Value]);
+        var prompt = _telegram.Prompts.ShouldHaveSingleItem();
+        prompt.ChatId.ShouldBe(ApproverId);
+        prompt.Text.ShouldBe(localizer["ApprovalMessageAnswerPrompt"].Value);
+        prompt.Text.ShouldNotContain("secret-argument");
+        _telegram.Answers.ShouldBe([localizer["ApprovalMessageAnswerPrompt"].Value]);
+
+        _telegram.Reply("the answer", ApproverId, ApproverId, prompt.MessageId);
+        await RunAsync();
+
+        var decided = await GetRequestAsync(request.Id);
+        decided.Status.ShouldBe(ApprovalRequestStatus.Approved);
+        decided.Answer.ShouldBe("the answer");
+        (await GetAuditAsync()).ShouldHaveSingleItem()
+            .ShouldBe($"[Audit] telegram:{ApproverId} approved: Delete 'secret-argument'");
+    }
+
+    [Fact]
+    public async Task An_Answer_Required_Request_Should_Still_Accept_A_Reject()
+    {
+        var request = await ArrangeAsync(answerRequired: true);
+        await RunAsync();
+        var sent = _telegram.Sent.ShouldHaveSingleItem();
 
         _telegram.Press(sent.RejectData, ApproverId, ApproverId, sent.MessageId);
         await RunAsync();
 
-        (await GetRequestAsync(request.Id)).Status.ShouldBe(ApprovalRequestStatus.Rejected);
+        var decided = await GetRequestAsync(request.Id);
+        decided.Status.ShouldBe(ApprovalRequestStatus.Rejected);
+        decided.Answer.ShouldBeNull();
+        _telegram.Prompts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_Answer_From_A_Non_Approver_Should_Be_Ignored()
+    {
+        var request = await ArrangeAsync(answerRequired: true);
+        await RunAsync();
+        var sent = _telegram.Sent.ShouldHaveSingleItem();
+        _telegram.Press(sent.ApproveData, ApproverId, ApproverId, sent.MessageId);
+        await RunAsync();
+        var prompt = _telegram.Prompts.ShouldHaveSingleItem();
+
+        _telegram.Reply("not from an approver", 7, ApproverId, prompt.MessageId);
+        await RunAsync();
+
+        await ShouldBeUntouchedAsync(request.Id);
+        _telegram.Prompts.Count.ShouldBe(1);
+
+        // The prompt still belongs to the approver.
+        _telegram.Reply("the answer", ApproverId, ApproverId, prompt.MessageId);
+        await RunAsync();
+
+        (await GetRequestAsync(request.Id)).Status.ShouldBe(ApprovalRequestStatus.Approved);
+    }
+
+    [Fact]
+    public async Task A_Replayed_Answer_Should_Be_Ignored()
+    {
+        var request = await ArrangeAsync(answerRequired: true);
+        await RunAsync();
+        var sent = _telegram.Sent.ShouldHaveSingleItem();
+        _telegram.Press(sent.ApproveData, ApproverId, ApproverId, sent.MessageId);
+        await RunAsync();
+        var prompt = _telegram.Prompts.ShouldHaveSingleItem();
+
+        _telegram.Reply("the answer", ApproverId, ApproverId, prompt.MessageId);
+        await RunAsync();
+        _telegram.Reply("the answer", ApproverId, ApproverId, prompt.MessageId);
+        await RunAsync();
+
+        var decided = await GetRequestAsync(request.Id);
+        decided.Status.ShouldBe(ApprovalRequestStatus.Approved);
+        decided.Answer.ShouldBe("the answer");
+        (await GetAuditAsync()).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task An_Empty_Answer_Should_Ask_Again()
+    {
+        var request = await ArrangeAsync(answerRequired: true);
+        await RunAsync();
+        var sent = _telegram.Sent.ShouldHaveSingleItem();
+        _telegram.Press(sent.ApproveData, ApproverId, ApproverId, sent.MessageId);
+        await RunAsync();
+        var first = _telegram.Prompts.ShouldHaveSingleItem();
+
+        _telegram.Reply("   ", ApproverId, ApproverId, first.MessageId);
+        await RunAsync();
+
+        await ShouldBeUntouchedAsync(request.Id);
+        _telegram.Prompts.Count.ShouldBe(2);
+
+        _telegram.Reply("the answer", ApproverId, ApproverId, _telegram.Prompts.Last().MessageId);
+        await RunAsync();
+
+        (await GetRequestAsync(request.Id)).Status.ShouldBe(ApprovalRequestStatus.Approved);
+    }
+
+    [Fact]
+    public async Task An_Over_Long_Answer_Should_Be_Truncated()
+    {
+        var request = await ArrangeAsync(answerRequired: true);
+        await RunAsync();
+        var sent = _telegram.Sent.ShouldHaveSingleItem();
+        _telegram.Press(sent.ApproveData, ApproverId, ApproverId, sent.MessageId);
+        await RunAsync();
+        var prompt = _telegram.Prompts.ShouldHaveSingleItem();
+
+        _telegram.Reply(new string('a', ApprovalDecisionManager.MaxAnswerLength + 100), ApproverId, ApproverId, prompt.MessageId);
+        await RunAsync();
+
+        var decided = await GetRequestAsync(request.Id);
+        decided.Status.ShouldBe(ApprovalRequestStatus.Approved);
+        decided.Answer!.Length.ShouldBe(ApprovalDecisionManager.MaxAnswerLength);
     }
 
     [Fact]
@@ -382,6 +490,8 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
 
     private sealed record SentMessage(long ChatId, int MessageId, string Text, string ApproveData, string RejectData);
 
+    private sealed record SentPrompt(long ChatId, int MessageId, string Text);
+
     private sealed class FakeTelegramHandler : HttpMessageHandler
     {
         private readonly Queue<object> _updates = new();
@@ -389,6 +499,8 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
         private int _updateId;
 
         public List<SentMessage> Sent { get; } = [];
+
+        public List<SentPrompt> Prompts { get; } = [];
 
         public List<string> Answers { get; } = [];
 
@@ -410,6 +522,23 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
                 }
             );
 
+        public void Reply(string text, long userId, long chatId, int replyToMessageId) =>
+            _updates.Enqueue(
+                new
+                {
+                    update_id = ++_updateId,
+                    message = new
+                    {
+                        message_id = ++_messageId,
+                        date = 1_700_000_000,
+                        chat = new { id = chatId, type = "private" },
+                        from = new { id = userId, is_bot = false, first_name = "test" },
+                        text,
+                        reply_to_message = Message(chatId, replyToMessageId)
+                    }
+                }
+            );
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
@@ -423,17 +552,29 @@ public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
                 {
                     using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
                     var chatId = body.RootElement.GetProperty("chat_id").GetInt64();
-                    var buttons = body.RootElement.GetProperty("reply_markup").GetProperty("inline_keyboard")[0];
-                    Sent.Add(
-                        new SentMessage(
-                            chatId,
-                            ++_messageId,
-                            body.RootElement.GetProperty("text").GetString()!,
-                            buttons[0].GetProperty("callback_data").GetString()!,
-                            buttons[1].GetProperty("callback_data").GetString()!
-                        )
-                    );
-                    result = Message(chatId, _messageId);
+                    var text = body.RootElement.GetProperty("text").GetString()!;
+                    var markup = body.RootElement.GetProperty("reply_markup");
+                    var messageId = ++_messageId;
+
+                    if (markup.TryGetProperty("force_reply", out _))
+                    {
+                        Prompts.Add(new SentPrompt(chatId, messageId, text));
+                    }
+                    else
+                    {
+                        var buttons = markup.GetProperty("inline_keyboard")[0];
+                        Sent.Add(
+                            new SentMessage(
+                                chatId,
+                                messageId,
+                                text,
+                                buttons[0].GetProperty("callback_data").GetString()!,
+                                buttons[1].GetProperty("callback_data").GetString()!
+                            )
+                        );
+                    }
+
+                    result = Message(chatId, messageId);
                     break;
                 }
                 case "getUpdates":
