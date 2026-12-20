@@ -1,12 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.SemanticKernel;
+using OmniAgent.Agents.Plugins;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
 using Shouldly;
 using Volo.Abp;
+using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Identity;
 using Volo.Abp.Security.Claims;
@@ -104,6 +108,78 @@ public class AgentMemoryAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         }
     }
 
+    [Fact]
+    public async Task Save_Should_Update_The_Existing_Row_For_The_Same_Key()
+    {
+        var (agent, node) = await CreateAgentAsync();
+        var token = await NodeAppService.RegenerateTokenAsync(node.Id);
+
+        await WithUnitOfWorkAsync(async () =>
+        {
+            await ServiceProvider.GetRequiredService<IRepository<AgentMemory, Guid>>()
+                .InsertAsync(
+                    new AgentMemory(Guid.NewGuid()) { AgentId = agent.Id, Key = "project", Value = "before" },
+                    autoSave: true
+                );
+        });
+
+        using (UseAgentClient(agent.Id))
+        {
+            await WithUnitOfWorkAsync(async () =>
+            {
+                await MemoryService.SaveForClientAsync(
+                    new AgentMemorySaveForClientDto { Token = token, AgentId = agent.Id, Key = "project", Value = "after" }
+                );
+
+                var memories = await MemoryService.GetAllForClientAsync(
+                    new AgentMemoryClientRequestDto { Token = token, AgentId = agent.Id }
+                );
+
+                memories.ShouldHaveSingleItem().Value.ShouldBe("after");
+            });
+        }
+    }
+
+    [Fact]
+    public async Task Memory_Plugin_Should_Remember_Recall_And_Forget_Through_The_App_Service()
+    {
+        var (agent, node) = await CreateAgentAsync();
+        var token = await NodeAppService.RegenerateTokenAsync(node.Id);
+
+        var kernel = new Kernel();
+        kernel.Data["AgentId"] = agent.Id;
+
+        using var storeProvider = new ServiceCollection()
+            .AddSingleton<IAgentMemoryStore>(new AppServiceMemoryStore(MemoryService, token))
+            .BuildServiceProvider();
+
+        var plugin = new AgentMemoryPlugin { LazyServiceProvider = new AbpLazyServiceProvider(storeProvider) };
+
+        await plugin.InitializeAsync(
+            new AgentKernelPluginContext
+            {
+                Kernel = kernel,
+                Definition = null!,
+                Configuration = new AgentPluginConfigurationDictionary()
+            }
+        );
+
+        using (UseAgentClient(agent.Id))
+        {
+            await WithUnitOfWorkAsync(async () => (await plugin.RememberAsync("project", "OmniAgent")).ShouldContain("project"));
+
+            await WithUnitOfWorkAsync(async () => (await plugin.RecallAsync()).ShouldBe("- project: OmniAgent"));
+
+            await WithUnitOfWorkAsync(async () => await plugin.RememberAsync("project", "OmniAgent 2"));
+
+            await WithUnitOfWorkAsync(async () => (await plugin.RecallAsync()).ShouldBe("- project: OmniAgent 2"));
+
+            await WithUnitOfWorkAsync(async () => (await plugin.ForgetAsync("project")).ShouldContain("project"));
+
+            await WithUnitOfWorkAsync(async () => (await plugin.RecallAsync()).ShouldBe("No memories yet."));
+        }
+    }
+
     private async Task<(Agent Agent, Node Node)> CreateAgentAsync()
     {
         var node = await ServiceProvider.GetRequiredService<IRepository<Node, Guid>>()
@@ -142,4 +218,20 @@ public class AgentMemoryAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
                     )
                 )
             );
+
+    private sealed class AppServiceMemoryStore(IAgentMemoryAppService memoryService, string token) : IAgentMemoryStore
+    {
+        public async Task<List<AgentMemoryEntry>> GetAllAsync(Guid agentId) =>
+            (await memoryService.GetAllForClientAsync(new AgentMemoryClientRequestDto { Token = token, AgentId = agentId }))
+            .Select(x => new AgentMemoryEntry(x.Key, x.Value, x.UpdatedAtUtc))
+            .ToList();
+
+        public Task SaveAsync(Guid agentId, string key, string value) =>
+            memoryService.SaveForClientAsync(
+                new AgentMemorySaveForClientDto { Token = token, AgentId = agentId, Key = key, Value = value }
+            );
+
+        public Task DeleteAsync(Guid agentId, string key) =>
+            memoryService.DeleteForClientAsync(new AgentMemoryClientRequestDto { Token = token, AgentId = agentId, Key = key });
+    }
 }

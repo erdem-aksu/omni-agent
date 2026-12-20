@@ -8,6 +8,7 @@ using OmniAgent.Permissions;
 using Volo.Abp;
 using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Uow;
 
 namespace OmniAgent.Agents;
 
@@ -73,22 +74,49 @@ public class AgentMemoryAppService : OmniAgentAppService, IAgentMemoryAppService
             return;
         }
 
-        if (await _memoryRepository.CountAsync(x => x.AgentId == input.AgentId) >= AgentMemoryLimits.MaxEntriesPerAgent)
+        try
         {
-            var oldest = await AsyncExecuter.FirstOrDefaultAsync(
-                query.Where(x => x.AgentId == input.AgentId).OrderBy(x => x.LastModificationTime ?? x.CreationTime)
+            using var unitOfWork = UnitOfWorkManager.Begin(requiresNew: true);
+
+            if (await _memoryRepository.CountAsync(x => x.AgentId == input.AgentId) >= AgentMemoryLimits.MaxEntriesPerAgent)
+            {
+                var oldest = await AsyncExecuter.FirstOrDefaultAsync(
+                    (await _memoryRepository.GetQueryableAsync())
+                    .Where(x => x.AgentId == input.AgentId)
+                    .OrderBy(x => x.LastModificationTime ?? x.CreationTime)
+                );
+
+                if (oldest != null)
+                {
+                    await _memoryRepository.DeleteAsync(oldest, autoSave: true);
+                }
+            }
+
+            await _memoryRepository.InsertAsync(
+                new AgentMemory(GuidGenerator.Create()) { AgentId = input.AgentId, Key = key, Value = input.Value },
+                autoSave: true
             );
 
-            if (oldest != null)
-            {
-                await _memoryRepository.DeleteAsync(oldest, autoSave: true);
-            }
+            await unitOfWork.CompleteAsync();
         }
+        catch (Exception)
+        {
+            using var unitOfWork = UnitOfWorkManager.Begin(requiresNew: true);
 
-        await _memoryRepository.InsertAsync(
-            new AgentMemory(GuidGenerator.Create()) { AgentId = input.AgentId, Key = key, Value = input.Value },
-            autoSave: true
-        );
+            var raced = await AsyncExecuter.FirstOrDefaultAsync(
+                (await _memoryRepository.GetQueryableAsync()).Where(x => x.AgentId == input.AgentId && x.Key == key)
+            );
+
+            if (raced == null)
+            {
+                throw;
+            }
+
+            raced.Value = input.Value;
+            await _memoryRepository.UpdateAsync(raced, autoSave: true);
+
+            await unitOfWork.CompleteAsync();
+        }
     }
 
     [Authorize(OmniAgentPermissions.AgentApp.Default)]
