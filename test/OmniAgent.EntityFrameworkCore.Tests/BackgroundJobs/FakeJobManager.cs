@@ -10,10 +10,13 @@ public sealed class FakeJobManager : IHangfireJobManager
 
     public List<Type> Jobs { get; } = [];
 
+    public List<object?> Args { get; } = [];
+
     public Task<string> EnqueueAsync<TJob>(object? args = null, string queue = "default", TimeSpan? delay = null)
     {
         Enqueued++;
         Jobs.Add(typeof(TJob));
+        Args.Add(args);
 
         return Task.FromResult(string.Empty);
     }

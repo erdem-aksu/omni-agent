@@ -1652,6 +1652,7 @@
     "Setting:Account.EnableLocalLoginDescription": "Sunucunun, kullanıcıların yerel bir hesapla kimlik doğrulamasına izin verip vermeyeceğini belirtir.",
     "Setting:Account.IsSelfRegistrationEnabled": "self-registration etkin mi ?",
     "Setting:Account.IsSelfRegistrationEnabledDescription": "Bir kullanıcının hesabı kendisi tarafından kaydedip kaydedememesidir.",
+    "Setting:Agent.AutoUpdateEnabled": "Agentleri en son sürüme otomatik güncelle",
     "Setting:Agent.ChatRateLimitRequestsPerHour": "Chat limit (saat)",
     "Setting:Agent.ChatRateLimitRequestsPerMinute": "Chat limit (dakika)",
     "Setting:Agent.LatestVersion": "Son sürüm",

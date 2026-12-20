@@ -1652,6 +1652,7 @@
     "Setting:Account.EnableLocalLoginDescription": "Specifies whether the server allows users to authenticate with a local account.",
     "Setting:Account.IsSelfRegistrationEnabled": "Is self-registration enabled?",
     "Setting:Account.IsSelfRegistrationEnabledDescription": "Whether a user can register an account themselves.",
+    "Setting:Agent.AutoUpdateEnabled": "Automatically update agents to the latest version",
     "Setting:Agent.ChatRateLimitRequestsPerHour": "Chat limit (hours)",
     "Setting:Agent.ChatRateLimitRequestsPerMinute": "Chat limit (minutes)",
     "Setting:Agent.LatestVersion": "Latest version",

@@ -37,6 +37,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
     private readonly IRepository<Node, Guid> _nodeRepository;
     private readonly IStringEncryptionService _stringEncryptionService;
     private readonly IHangfireJobManager _hangfireJobManager;
+    private readonly AgentUpgradeManager _agentUpgradeManager;
     private readonly AgentPluginManager _agentPluginManager;
     private readonly IDistributedCache<string> _authCache;
     private readonly AgentModelProviderValidator _agentModelProviderValidator;
@@ -63,6 +64,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         IRepository<Node, Guid> nodeRepository,
         IStringEncryptionService stringEncryptionService,
         IHangfireJobManager hangfireJobManager,
+        AgentUpgradeManager agentUpgradeManager,
         AgentPluginManager agentPluginManager,
         IDistributedCache<string> authCache,
         AgentModelProviderValidator agentModelProviderValidator,
@@ -81,6 +83,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         _nodeRepository = nodeRepository;
         _stringEncryptionService = stringEncryptionService;
         _hangfireJobManager = hangfireJobManager;
+        _agentUpgradeManager = agentUpgradeManager;
         _agentPluginManager = agentPluginManager;
         _authCache = authCache;
         _agentModelProviderValidator = agentModelProviderValidator;
@@ -868,7 +871,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
     [Authorize(OmniAgentPermissions.Agents.Upsert)]
     public async Task UpgradeAllAgentVersionsAsync()
     {
-        var latestVersion = await SettingProvider.GetOrNullAsync(OmniAgentSettings.Agent.LatestVersion);
+        var latestVersion = await _agentUpgradeManager.GetLatestVersionAsync();
 
         if (string.IsNullOrEmpty(latestVersion))
         {
@@ -883,21 +886,9 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                  && x.Version != latestVersion
         );
 
-        var shouldStarts = new Dictionary<Guid, bool>();
         foreach (var entity in entities)
         {
-            shouldStarts[entity.Id] = entity.Status != AgentStatus.Stopped;
-            entity.Version = latestVersion;
-            entity.Status = AgentStatus.Creating;
-
-            await _agentRepository.UpdateAsync(entity);
-        }
-
-        await CurrentUnitOfWork!.SaveChangesAsync();
-
-        foreach (var entity in entities)
-        {
-            await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(entity.Id, shouldStarts[entity.Id]));
+            await _agentUpgradeManager.UpgradeAsync(entity, latestVersion);
         }
     }
 
@@ -916,23 +907,14 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                  && x.Status != AgentStatus.Suspended && x.Status != AgentStatus.Draft
         );
 
-        var latestVersion = await SettingProvider.GetOrNullAsync(OmniAgentSettings.Agent.LatestVersion);
+        var latestVersion = await _agentUpgradeManager.GetLatestVersionAsync();
 
         if (string.IsNullOrEmpty(latestVersion) || entity.Version == latestVersion)
         {
             throw new UserFriendlyException(L["AgentAlreadyUpToDate"]);
         }
 
-        var shouldStart = entity.Status != AgentStatus.Stopped;
-
-        entity.Version = latestVersion;
-        entity.Status = AgentStatus.Creating;
-
-        await _agentRepository.UpdateAsync(entity);
-
-        await CurrentUnitOfWork!.SaveChangesAsync();
-
-        await _hangfireJobManager.EnqueueAsync<IAgentCreateJob>(new AgentCreateJobArgs(entity.Id, shouldStart));
+        await _agentUpgradeManager.UpgradeAsync(entity, latestVersion);
     }
 
     [Authorize]

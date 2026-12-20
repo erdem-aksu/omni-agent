@@ -57,6 +57,8 @@ public static class OmniAgentSettings
     {
         public const string LatestVersion = Prefix + ".Agent.LatestVersion";
 
+        public const string AutoUpdateEnabled = Prefix + ".Agent.AutoUpdateEnabled";
+
         public const string WorkerPeriod = Prefix + ".Agent.WorkerPeriod";
 
         public const string MonthlyTokenLimit = Prefix + ".Agent.MonthlyTokenLimit";

@@ -26,6 +26,18 @@ public class AgentSettingDefinitionProvider : SettingDefinitionProviderBase
                 )
                 .SetGroup(group),
             new SettingDefinition(
+                    OmniAgentSettings.Agent.AutoUpdateEnabled,
+                    "false",
+                    L("Setting:Agent.AutoUpdateEnabled"),
+                    isVisibleToClients: true
+                ).SetValueType<bool>()
+                .SetPermission(OmniAgentPermissions.Settings.Default)
+                .WithProviders(
+                    DefaultValueSettingValueProvider.ProviderName,
+                    GlobalSettingValueProvider.ProviderName
+                )
+                .SetGroup(group),
+            new SettingDefinition(
                     OmniAgentSettings.Agent.WorkerPeriod,
                     "600000",
                     L("Setting:Agent.WorkerPeriod")
