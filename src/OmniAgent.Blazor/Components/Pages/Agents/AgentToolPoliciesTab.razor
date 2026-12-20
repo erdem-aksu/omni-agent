@@ -38,11 +38,6 @@
                         <span class="@($"oa-badge {(rule.IsEnabled ? "oa-badge-success" : "oa-badge-light")}")">@(rule.IsEnabled ? L["Active"] : L["Inactive"])</span>
                     </Badges>
                     <Actions>
-                        @if (canReorder)
-                        {
-                            <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="@(position == 1)" OnClick="@(() => MoveUp(rule))" aria-label="@L["MoveUp"]"/>
-                            <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="@(position == Agent.ToolPolicies.Count)" OnClick="@(() => MoveDown(rule))" aria-label="@L["MoveDown"]"/>
-                        }
                         <MudSwitch T="bool" Value="@rule.IsEnabled" ValueChanged="@(value => ToggleEnabled(rule, value))" Color="Color.Primary" Size="Size.Small" Class="m-0"/>
                         <ItemActionsMenu OnEdit="@(() => OpenUpsertModal(rule))" OnDelete="@(() => DeleteRule(rule))"/>
                     </Actions>
@@ -74,6 +69,13 @@
                                 </div>
                             }
                         </dl>
+                        @if (canReorder)
+                        {
+                            <div class="mt-3 flex justify-end gap-1 border-t border-slate-200/70 pt-2 dark:border-white/10" @onclick:stopPropagation="true">
+                                <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="@(position == 1)" OnClick="@(() => MoveUp(rule))" aria-label="@L["MoveUp"]"/>
+                                <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="@(position == Agent.ToolPolicies.Count)" OnClick="@(() => MoveDown(rule))" aria-label="@L["MoveDown"]"/>
+                            </div>
+                        }
                     </ChildContent>
                 </ItemCard>
             }
