@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.EntityFrameworkCore;
@@ -12,8 +14,11 @@ using Shouldly;
 using Volo.Abp;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
+using Volo.Abp.EntityFrameworkCore;
 using Volo.Abp.Identity;
 using Volo.Abp.Security.Claims;
+using Volo.Abp.Uow;
 using Xunit;
 
 namespace OmniAgent.Agents;
@@ -24,6 +29,25 @@ public class AgentMemoryAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     private IAgentMemoryAppService MemoryService => ServiceProvider.GetRequiredService<IAgentMemoryAppService>();
 
     private INodeAppService NodeAppService => ServiceProvider.GetRequiredService<INodeAppService>();
+
+    protected override void AfterAddApplication(IServiceCollection services)
+    {
+        var race = new InsertRaceState();
+        services.Replace(ServiceDescriptor.Singleton(race));
+        services.Replace(
+            ServiceDescriptor.Transient<IRepository<AgentMemory, Guid>>(provider =>
+                new RacingAgentMemoryRepository(
+                    provider.GetRequiredService<IDbContextProvider<OmniAgentDbContext>>(),
+                    provider.GetRequiredService<IUnitOfWorkManager>(),
+                    race
+                )
+                {
+                    LazyServiceProvider = new AbpLazyServiceProvider(provider),
+                    ServiceProvider = provider
+                }
+            )
+        );
+    }
 
     [Fact]
     public async Task Save_Get_And_Delete_Should_Round_Trip_For_The_Node_Agent()
@@ -141,6 +165,33 @@ public class AgentMemoryAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Save_Should_Update_The_Row_When_A_Concurrent_Insert_Wins_The_Race()
+    {
+        var (agent, node) = await CreateAgentAsync();
+        var token = await NodeAppService.RegenerateTokenAsync(node.Id);
+        var race = ServiceProvider.GetRequiredService<InsertRaceState>();
+        race.Armed = true;
+
+        using (UseAgentClient(agent.Id))
+        {
+            await WithUnitOfWorkAsync(async () =>
+            {
+                await MemoryService.SaveForClientAsync(
+                    new AgentMemorySaveForClientDto { Token = token, AgentId = agent.Id, Key = "project", Value = "after" }
+                );
+
+                var memories = await MemoryService.GetAllForClientAsync(
+                    new AgentMemoryClientRequestDto { Token = token, AgentId = agent.Id }
+                );
+
+                memories.ShouldHaveSingleItem().Value.ShouldBe("after");
+            });
+        }
+
+        race.Races.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Memory_Plugin_Should_Remember_Recall_And_Forget_Through_The_App_Service()
     {
         var (agent, node) = await CreateAgentAsync();
@@ -218,6 +269,43 @@ public class AgentMemoryAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
                     )
                 )
             );
+
+    private sealed class InsertRaceState
+    {
+        public bool Armed { get; set; }
+
+        public int Races { get; set; }
+    }
+
+    private sealed class RacingAgentMemoryRepository(
+        IDbContextProvider<OmniAgentDbContext> dbContextProvider,
+        IUnitOfWorkManager unitOfWorkManager,
+        InsertRaceState race)
+        : EfCoreRepository<OmniAgentDbContext, AgentMemory, Guid>(dbContextProvider)
+    {
+        public override async Task<AgentMemory> InsertAsync(
+            AgentMemory entity,
+            bool autoSave = false,
+            CancellationToken cancellationToken = default)
+        {
+            if (race.Armed)
+            {
+                race.Armed = false;
+                race.Races++;
+
+                using var unitOfWork = unitOfWorkManager.Begin(requiresNew: true);
+                var dbContext = await GetDbContextAsync();
+                await dbContext.AgentMemories.AddAsync(
+                    new AgentMemory(Guid.NewGuid()) { AgentId = entity.AgentId, Key = entity.Key, Value = "raced" },
+                    cancellationToken
+                );
+                await dbContext.SaveChangesAsync(cancellationToken);
+                await unitOfWork.CompleteAsync();
+            }
+
+            return await base.InsertAsync(entity, autoSave, cancellationToken);
+        }
+    }
 
     private sealed class AppServiceMemoryStore(IAgentMemoryAppService memoryService, string token) : IAgentMemoryStore
     {
