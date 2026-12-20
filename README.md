@@ -285,3 +285,5 @@ Ideas, not commitments:
 ## License
 
 [MIT](LICENSE)
+
+More screenshots: [docs/screenshots.md](docs/screenshots.md).
