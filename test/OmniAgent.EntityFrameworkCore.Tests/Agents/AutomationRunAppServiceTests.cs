@@ -166,6 +166,48 @@ public class AutomationRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         (await WithUnitOfWorkAsync(() => Runs.CountAsync(x => x.Id == fresh.Id))).ShouldBe(1);
     }
 
+    [Fact]
+    public async Task Heartbeat_Should_Refresh_The_Lease_Of_A_Running_Run()
+    {
+        var (agentId, automationId) = await SeedAsync();
+        var oldHeartbeat = DateTime.UtcNow.AddHours(-1);
+        var run = await WithUnitOfWorkAsync(async () =>
+        {
+            var stored = new AutomationRun(Guid.NewGuid())
+            {
+                AgentId = agentId,
+                AutomationId = automationId,
+                AutomationName = "Nightly",
+                StartTime = DateTime.UtcNow.AddHours(-2),
+                LastHeartbeatAtUtc = oldHeartbeat,
+                Status = AutomationRunStatus.Running
+            };
+
+            await Runs.InsertAsync(stored, autoSave: true);
+
+            return stored;
+        });
+
+        await AsAgentAsync(agentId, () => RunService.HeartbeatRunForClientAsync(run.Id));
+
+        var heartbeat = (await WithUnitOfWorkAsync(() => Runs.GetAsync(run.Id))).LastHeartbeatAtUtc;
+        heartbeat.ShouldNotBeNull();
+        heartbeat.Value.ShouldBeGreaterThan(oldHeartbeat);
+    }
+
+    [Fact]
+    public async Task Heartbeat_Should_Not_Touch_A_Finished_Run()
+    {
+        var (agentId, automationId) = await SeedAsync();
+        var run = NewRun(automationId, AutomationRunStatus.Completed, 30);
+        await ReportAsync(agentId, run);
+        var heartbeatBefore = (await WithUnitOfWorkAsync(() => Runs.GetAsync(run.Id))).LastHeartbeatAtUtc;
+
+        await AsAgentAsync(agentId, () => RunService.HeartbeatRunForClientAsync(run.Id));
+
+        (await WithUnitOfWorkAsync(() => Runs.GetAsync(run.Id))).LastHeartbeatAtUtc.ShouldBe(heartbeatBefore);
+    }
+
     private static AutomationRunDto NewRun(Guid automationId, AutomationRunStatus status, int minutesAgo) =>
         new()
         {
@@ -175,7 +217,7 @@ public class AutomationRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             Status = status
         };
 
-    private async Task<AutomationRunReportResultDto> ReportAsync(Guid agentId, AutomationRunDto run)
+    private async Task<T> AsAgentAsync<T>(Guid agentId, Func<Task<T>> action)
     {
         await WithUnitOfWorkAsync(
             () => ServiceProvider.GetRequiredService<IPermissionManager>().SetAsync(
@@ -193,9 +235,22 @@ public class AutomationRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 
         using (GetRequiredService<ICurrentPrincipalAccessor>().Change(new ClaimsPrincipal(identity)))
         {
-            return await WithUnitOfWorkAsync(() => RunService.ReportRunForClientAsync(run));
+            return await WithUnitOfWorkAsync(action);
         }
     }
+
+    private Task AsAgentAsync(Guid agentId, Func<Task> action) =>
+        AsAgentAsync(
+            agentId,
+            async () =>
+            {
+                await action();
+                return true;
+            }
+        );
+
+    private Task<AutomationRunReportResultDto> ReportAsync(Guid agentId, AutomationRunDto run) =>
+        AsAgentAsync(agentId, () => RunService.ReportRunForClientAsync(run));
 
     private Task<(Guid AgentId, Guid AutomationId)> SeedAsync(int? maxConsecutiveFailures = null) =>
         WithUnitOfWorkAsync(() => SeedCoreAsync(maxConsecutiveFailures));

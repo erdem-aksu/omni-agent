@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Localization;
@@ -48,7 +49,7 @@ public class StaleAutomationRunJob : IStaleAutomationRunJob, ITransientDependenc
 
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
 
-        var staleRunIds = await _automationRunRepository.AsyncExecuter.ToListAsync(
+        var staleRuns = await _automationRunRepository.AsyncExecuter.ToListAsync(
             (from run in await _automationRunRepository.GetQueryableAsync()
              join agent in await _agentRepository.GetQueryableAsync() on run.AgentId equals agent.Id
              join node in await _nodeRepository.GetQueryableAsync() on agent.NodeId equals node.Id
@@ -57,19 +58,52 @@ public class StaleAutomationRunJob : IStaleAutomationRunJob, ITransientDependenc
                    && (node.IsDisabled
                        || node.OfflineSinceUtc != null
                        || node.LastHeartbeatAtUtc == null
-                       || node.LastHeartbeatAtUtc < staleBefore)
-             select run.Id).Take(StaleAutomationRunJobConsts.BatchSize)
+                       || node.LastHeartbeatAtUtc < staleBefore
+                       || (run.LastHeartbeatAtUtc ?? run.StartTime) < staleBefore)
+             select new
+             {
+                 run.Id,
+                 NodeUnavailable = node.IsDisabled
+                                   || node.OfflineSinceUtc != null
+                                   || node.LastHeartbeatAtUtc == null
+                                   || node.LastHeartbeatAtUtc < staleBefore
+             }).Take(StaleAutomationRunJobConsts.BatchSize)
         );
 
-        if (staleRunIds.Count == 0)
+        if (staleRuns.Count == 0)
         {
             return;
         }
 
-        var message = _localizer["RunInterruptedNodeOffline"].Value;
+        var failedRunCount = await FailRunsAsync(
+            staleRuns.Where(x => x.NodeUnavailable).Select(x => x.Id).ToList(),
+            _localizer["RunInterruptedNodeOffline"].Value,
+            now
+        );
 
-        var failedRunCount = await (await _automationRunRepository.GetQueryableAsync())
-            .Where(x => staleRunIds.Contains(x.Id) && x.Status == AutomationRunStatus.Running)
+        failedRunCount += await FailRunsAsync(
+            staleRuns.Where(x => !x.NodeUnavailable).Select(x => x.Id).ToList(),
+            _localizer["RunInterruptedWorkerUnresponsive"].Value,
+            now
+        );
+
+        await unitOfWork.CompleteAsync();
+
+        _logger.LogWarning(
+            "Closed {RunCount} automation run(s) left running by their unavailable nodes or unresponsive workers",
+            failedRunCount
+        );
+    }
+
+    private async Task<int> FailRunsAsync(List<Guid> runIds, string message, DateTime now)
+    {
+        if (runIds.Count == 0)
+        {
+            return 0;
+        }
+
+        var failedCount = await (await _automationRunRepository.GetQueryableAsync())
+            .Where(x => runIds.Contains(x.Id) && x.Status == AutomationRunStatus.Running)
             .ExecuteUpdateAsync(b => b
                 .SetProperty(x => x.Status, AutomationRunStatus.Failed)
                 .SetProperty(x => x.EndTime, now)
@@ -77,7 +111,7 @@ public class StaleAutomationRunJob : IStaleAutomationRunJob, ITransientDependenc
                 .SetProperty(x => x.ErrorMessage, message));
 
         await (await _automationRunRepository.GetQueryableAsync())
-            .Where(x => staleRunIds.Contains(x.Id) && x.Status == AutomationRunStatus.Failed && x.EndTime == now)
+            .Where(x => runIds.Contains(x.Id) && x.Status == AutomationRunStatus.Failed && x.EndTime == now)
             .SelectMany(x => x.Steps)
             .Where(x => x.Status == AutomationStepStatus.InProgress)
             .ExecuteUpdateAsync(b => b
@@ -86,11 +120,6 @@ public class StaleAutomationRunJob : IStaleAutomationRunJob, ITransientDependenc
                 .SetProperty(x => x.Duration, x => now - x.StartTime)
                 .SetProperty(x => x.ErrorMessage, message));
 
-        await unitOfWork.CompleteAsync();
-
-        _logger.LogWarning(
-            "Closed {RunCount} automation run(s) left running by their offline nodes",
-            failedRunCount
-        );
+        return failedCount;
     }
 }

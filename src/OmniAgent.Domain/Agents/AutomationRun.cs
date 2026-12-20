@@ -24,6 +24,8 @@ public class AutomationRun : BasicAggregateRoot<Guid>
 
     public DateTime StartTime { get; set; }
 
+    public DateTime? LastHeartbeatAtUtc { get; set; }
+
     public DateTime? EndTime { get; set; }
 
     public TimeSpan? Duration { get; set; }

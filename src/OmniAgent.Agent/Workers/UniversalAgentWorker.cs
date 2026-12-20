@@ -721,6 +721,9 @@ public class UniversalAgentWorker : BackgroundWorkerBase
 
         await ReportRunAsync(AutomationRunReport.CreateStarted(context));
 
+        using var heartbeatCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var heartbeatTask = HeartbeatRunAsync(context.RunId, heartbeatCancellation.Token);
+
         AutomationExecutionResult executionResult;
 
         try
@@ -736,6 +739,11 @@ public class UniversalAgentWorker : BackgroundWorkerBase
             await ReportRunAsync(failedRun);
 
             throw;
+        }
+        finally
+        {
+            await heartbeatCancellation.CancelAsync();
+            await heartbeatTask;
         }
 
         _currentAutomationName = null;
@@ -871,6 +879,30 @@ public class UniversalAgentWorker : BackgroundWorkerBase
         {
             // ignore
             return null;
+        }
+    }
+
+    private async Task HeartbeatRunAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(NodeConsts.OfflineThresholdSeconds / 3));
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                try
+                {
+                    await _automationRunAppService.HeartbeatRunForClientAsync(runId);
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // ignore
         }
     }
 

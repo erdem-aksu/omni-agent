@@ -522,9 +522,11 @@ public partial class AutomationRunToAutomationRunDtoMapper : TwoWayMapperBase<Au
     public override partial void Map(AutomationRun source, AutomationRunDto destination);
 
     [MapperIgnoreTarget(nameof(AutomationRun.AgentId))]
+    [MapperIgnoreTarget(nameof(AutomationRun.LastHeartbeatAtUtc))]
     public override partial AutomationRun ReverseMap(AutomationRunDto destination);
 
     [MapperIgnoreTarget(nameof(AutomationRun.AgentId))]
+    [MapperIgnoreTarget(nameof(AutomationRun.LastHeartbeatAtUtc))]
     public override partial void ReverseMap(AutomationRunDto destination, AutomationRun source);
 }
 

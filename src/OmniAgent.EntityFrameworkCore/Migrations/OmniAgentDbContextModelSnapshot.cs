@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219212729_AgentMemoryAndApprovalAnswers";
+    public override string LastMigrationId => "20261220132923_RunHeartbeat";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1377,6 +1377,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("IsDryRun")
                     .HasColumnType("boolean");
+
+                b.Property<DateTime?>("LastHeartbeatAtUtc")
+                    .HasColumnType("timestamp without time zone");
 
                 b.Property<int>("ModelRequestCount")
                     .HasColumnType("integer");

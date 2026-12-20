@@ -1512,6 +1512,7 @@
     "RunHistoryEmpty": "This automation has not run yet.",
     "RunHistorySubtitle": "Past runs with their steps and tool calls",
     "RunInterruptedNodeOffline": "The run was interrupted because its node went offline.",
+    "RunInterruptedWorkerUnresponsive": "The run was interrupted because its worker stopped responding.",
     "RunTokensFormat": "{0} tokens",
     "RunToolCallsFormat": "{0} tool calls",
     "SearchToolPolicies": "Search policies...",

@@ -159,6 +159,11 @@ public class AutomationRunAppService : OmniAgentAppService, IAutomationRunAppSer
         run.AgentId = agentId;
         run.AutomationName = automation.Name.Truncate(AutomationRunLimits.MaxNameLength)!;
 
+        if (run.Status == AutomationRunStatus.Running)
+        {
+            run.LastHeartbeatAtUtc = Clock.Now;
+        }
+
         if (isNew)
         {
             await _automationRunRepository.InsertAsync(run, autoSave: true);
@@ -171,6 +176,19 @@ public class AutomationRunAppService : OmniAgentAppService, IAutomationRunAppSer
         return input.Status is AutomationRunStatus.Failed or AutomationRunStatus.TimedOut or AutomationRunStatus.BudgetExceeded
             ? await PauseOnConsecutiveFailuresAsync(automation)
             : new AutomationRunReportResultDto();
+    }
+
+    [Authorize(OmniAgentPermissions.AgentApp.Default)]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemoteClientServiceName)]
+    [DisableAuditing]
+    public async Task HeartbeatRunForClientAsync(Guid id)
+    {
+        var agentId = GetCallerAgentId();
+        var now = Clock.Now;
+
+        await (await _automationRunRepository.GetQueryableAsync())
+            .Where(x => x.Id == id && x.AgentId == agentId && x.Status == AutomationRunStatus.Running)
+            .ExecuteUpdateAsync(b => b.SetProperty(x => x.LastHeartbeatAtUtc, now));
     }
 
     private async Task<AutomationRunReportResultDto> PauseOnConsecutiveFailuresAsync(Automation automation)

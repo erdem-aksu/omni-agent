@@ -16,4 +16,6 @@ public interface IAutomationRunAppService : IApplicationService
     Task CancelAllAsync(Guid agentId);
 
     Task<AutomationRunReportResultDto> ReportRunForClientAsync(AutomationRunDto input);
+
+    Task HeartbeatRunForClientAsync(Guid id);
 }

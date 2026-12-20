@@ -22,14 +22,15 @@ public class StaleAutomationRunJobTests : OmniAgentEntityFrameworkCoreTestBase
     private IStaleAutomationRunJob Job => ServiceProvider.GetRequiredService<IStaleAutomationRunJob>();
 
     [Fact]
-    public async Task Job_Should_Keep_Runs_On_Online_Nodes()
+    public async Task Job_Should_Keep_Runs_With_A_Fresh_Heartbeat_On_Online_Nodes()
     {
         var (agentId, automationId) = await SeedAsync(DateTime.UtcNow);
         var run = await InsertRunAsync(
             agentId,
             automationId,
             AutomationRunStatus.Running,
-            DateTime.UtcNow.AddMinutes(-30)
+            DateTime.UtcNow.AddMinutes(-30),
+            DateTime.UtcNow
         );
 
         await WithUnitOfWorkAsync(() => Job.ExecuteAsync());
@@ -71,7 +72,8 @@ public class StaleAutomationRunJobTests : OmniAgentEntityFrameworkCoreTestBase
         Guid agentId,
         Guid automationId,
         AutomationRunStatus status,
-        DateTime startTime) =>
+        DateTime startTime,
+        DateTime? lastHeartbeatAtUtc = null) =>
         WithUnitOfWorkAsync(async () =>
         {
             var run = new AutomationRun(Guid.NewGuid())
@@ -80,6 +82,7 @@ public class StaleAutomationRunJobTests : OmniAgentEntityFrameworkCoreTestBase
                 AutomationId = automationId,
                 AutomationName = "Nightly",
                 StartTime = startTime,
+                LastHeartbeatAtUtc = lastHeartbeatAtUtc,
                 Status = status
             };
 
