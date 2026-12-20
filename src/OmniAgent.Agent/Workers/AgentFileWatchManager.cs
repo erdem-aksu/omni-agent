@@ -11,14 +11,14 @@ using Volo.Abp.Timing;
 
 namespace OmniAgent.Workers;
 
-public class UniversalAgentWorkerFileWatchManager : ITransientDependency
+public class AgentFileWatchManager : ITransientDependency
 {
     private readonly IClock _clock;
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly Lock _pendingLock = new();
     private readonly Dictionary<string, CancellationTokenSource> _pendingTriggers = new();
 
-    public UniversalAgentWorkerFileWatchManager(IClock clock, IAbpLazyServiceProvider lazyServiceProvider)
+    public AgentFileWatchManager(IClock clock, IAbpLazyServiceProvider lazyServiceProvider)
     {
         _clock = clock;
         LazyServiceProvider = lazyServiceProvider;
@@ -26,7 +26,7 @@ public class UniversalAgentWorkerFileWatchManager : ITransientDependency
 
     public IAbpLazyServiceProvider LazyServiceProvider { get; set; } = null!;
 
-    private UniversalAgentWorker Worker => LazyServiceProvider.LazyGetRequiredService<UniversalAgentWorker>();
+    private AgentWorker Worker => LazyServiceProvider.LazyGetRequiredService<AgentWorker>();
 
     public List<AutomationDto> FileWatchAutomations { get; } = [];
 

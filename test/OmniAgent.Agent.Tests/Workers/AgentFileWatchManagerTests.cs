@@ -8,13 +8,13 @@ using Xunit;
 
 namespace OmniAgent.Workers;
 
-public class UniversalAgentWorkerFileWatchManagerTests
+public class AgentFileWatchManagerTests
 {
     private static readonly string WatchPath = Path.Combine(Path.GetTempPath(), "omniagent-watch");
 
-    private readonly UniversalAgentWorkerTestHost _host = new();
+    private readonly AgentWorkerTestHost _host = new();
 
-    public UniversalAgentWorkerFileWatchManagerTests() =>
+    public AgentFileWatchManagerTests() =>
         _host.FileWatchManager.DebounceDelay = TimeSpan.FromMilliseconds(100);
 
     [Fact]

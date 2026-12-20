@@ -15,9 +15,9 @@ using Volo.Abp.Timing;
 
 namespace OmniAgent.Workers;
 
-public class UniversalAgentWorkerTestHost
+public class AgentWorkerTestHost
 {
-    public UniversalAgentWorkerTestHost()
+    public AgentWorkerTestHost()
     {
         Configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(
@@ -30,19 +30,19 @@ public class UniversalAgentWorkerTestHost
             .Build();
 
         var lazyServiceProvider = Substitute.For<IAbpLazyServiceProvider>();
-        FileWatchManager = new UniversalAgentWorkerFileWatchManager(Clock, lazyServiceProvider);
-        Scheduler = new UniversalAgentWorkerAutomationScheduler(
+        FileWatchManager = new AgentFileWatchManager(Clock, lazyServiceProvider);
+        Scheduler = new AgentAutomationScheduler(
             Clock,
             Substitute.For<ITimezoneProvider>(),
             Configuration,
             lazyServiceProvider
         );
-        Worker = new RecordingUniversalAgentWorker(
+        Worker = new RecordingAgentWorker(
             Configuration,
             Clock,
-            new UniversalAgentWorkerResourceGuard(Configuration),
+            new AgentResourceGuard(Configuration),
             Scheduler,
-            new UniversalAgentWorkerRealTimeListenerManager(
+            new AgentRealTimeListenerManager(
                 Configuration,
                 Substitute.For<IIdentityModelAuthenticationService>(),
                 Options.Create(new AbpIdentityClientOptions()),
@@ -52,30 +52,30 @@ public class UniversalAgentWorkerTestHost
             FileWatchManager
         );
 
-        lazyServiceProvider.LazyGetRequiredService<UniversalAgentWorker>().Returns(Worker);
+        lazyServiceProvider.LazyGetRequiredService<AgentWorker>().Returns(Worker);
     }
 
     public IClock Clock { get; } = Substitute.For<IClock>();
 
     public IConfiguration Configuration { get; }
 
-    public UniversalAgentWorkerFileWatchManager FileWatchManager { get; }
+    public AgentFileWatchManager FileWatchManager { get; }
 
-    public UniversalAgentWorkerAutomationScheduler Scheduler { get; }
+    public AgentAutomationScheduler Scheduler { get; }
 
-    public RecordingUniversalAgentWorker Worker { get; }
+    public RecordingAgentWorker Worker { get; }
 
-    public sealed class RecordingUniversalAgentWorker : UniversalAgentWorker
+    public sealed class RecordingAgentWorker : AgentWorker
     {
         private readonly List<AutomationExecutionContext> _enqueued = [];
 
-        public RecordingUniversalAgentWorker(
+        public RecordingAgentWorker(
             IConfiguration configuration,
             IClock clock,
-            UniversalAgentWorkerResourceGuard resourceGuard,
-            UniversalAgentWorkerAutomationScheduler automationScheduler,
-            UniversalAgentWorkerRealTimeListenerManager realTimeListeners,
-            UniversalAgentWorkerFileWatchManager fileWatchManager)
+            AgentResourceGuard resourceGuard,
+            AgentAutomationScheduler automationScheduler,
+            AgentRealTimeListenerManager realTimeListeners,
+            AgentFileWatchManager fileWatchManager)
             : base(
                 Substitute.For<IAgentAppService>(),
                 Substitute.For<INodeAppService>(),

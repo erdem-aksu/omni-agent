@@ -14,7 +14,7 @@ using Volo.Abp.DependencyInjection;
 
 namespace OmniAgent.Workers;
 
-public class UniversalAgentWorkerAutomationScheduler : ITransientDependency
+public class AgentAutomationScheduler : ITransientDependency
 {
     public IAbpLazyServiceProvider LazyServiceProvider { get; set; }
 
@@ -25,7 +25,7 @@ public class UniversalAgentWorkerAutomationScheduler : ITransientDependency
     private readonly List<AutomationDto> _scheduledAutomations = [];
     private AbpAsyncTimer? _scheduledAutomationsTimer;
 
-    public UniversalAgentWorkerAutomationScheduler(
+    public AgentAutomationScheduler(
         IClock clock,
         ITimezoneProvider timezoneProvider,
         IConfiguration configuration,
@@ -37,7 +37,7 @@ public class UniversalAgentWorkerAutomationScheduler : ITransientDependency
         LazyServiceProvider = lazyServiceProvider;
     }
 
-    private UniversalAgentWorker Worker => LazyServiceProvider.LazyGetRequiredService<UniversalAgentWorker>();
+    private AgentWorker Worker => LazyServiceProvider.LazyGetRequiredService<AgentWorker>();
 
     public IReadOnlyList<AutomationDto> ScheduledAutomations => _scheduledAutomations;
 

@@ -8,9 +8,9 @@ using Xunit;
 
 namespace OmniAgent.Workers;
 
-public class UniversalAgentWorkerEnqueueTests
+public class AgentWorkerEnqueueTests
 {
-    private readonly UniversalAgentWorkerTestHost _host = new();
+    private readonly AgentWorkerTestHost _host = new();
 
     [Fact]
     public async Task Scheduled_automation_should_be_queued_only_once_while_it_is_pending()

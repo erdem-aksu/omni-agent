@@ -5,7 +5,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace OmniAgent.Workers;
 
-public class UniversalAgentWorkerResourceGuard : ITransientDependency
+public class AgentResourceGuard : ITransientDependency
 {
     private readonly Process _process;
     private readonly double _cpuThreshold;
@@ -18,7 +18,7 @@ public class UniversalAgentWorkerResourceGuard : ITransientDependency
     private double _lastGcMemoryUsagePercent;
     private bool _lastMemoryPressure;
 
-    public UniversalAgentWorkerResourceGuard(IConfiguration configuration)
+    public AgentResourceGuard(IConfiguration configuration)
     {
         _cpuThreshold = configuration.GetValue("Agent:CpuThreshold", 80.0);
         _memoryThreshold = configuration.GetValue("Agent:MemoryThreshold", 80.0);

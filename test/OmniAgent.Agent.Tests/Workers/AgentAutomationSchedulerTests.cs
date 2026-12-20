@@ -8,13 +8,13 @@ using Xunit;
 
 namespace OmniAgent.Workers;
 
-public class UniversalAgentWorkerAutomationSchedulerTests
+public class AgentAutomationSchedulerTests
 {
     private static readonly DateTime Start = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    private readonly UniversalAgentWorkerTestHost _host = new();
+    private readonly AgentWorkerTestHost _host = new();
 
-    public UniversalAgentWorkerAutomationSchedulerTests() => _host.Clock.Now.Returns(Start);
+    public AgentAutomationSchedulerTests() => _host.Clock.Now.Returns(Start);
 
     [Theory]
     [InlineData(10, true)]
@@ -89,7 +89,7 @@ public class UniversalAgentWorkerAutomationSchedulerTests
         var zone = TimeZoneInfo.CreateCustomTimeZone("Test", TimeSpan.FromHours(3), "Test", "Test");
         var timezoneProvider = Substitute.For<ITimezoneProvider>();
         timezoneProvider.GetTimeZoneInfo("Test").Returns(zone);
-        var scheduler = new UniversalAgentWorkerAutomationScheduler(
+        var scheduler = new AgentAutomationScheduler(
             _host.Clock,
             timezoneProvider,
             _host.Configuration,

@@ -163,7 +163,7 @@ public class OmniAgentAgentModule : AbpModule
         var agentId = Guid.TryParse(configuration["Agent:Id"], out var id) ? id : Guid.Empty;
         _ = await RetryStartupCallAsync(() => agentAppService.GetForClientAsync(agentId), logger);
 
-        await backgroundWorkerManager.AddAsync(context.ServiceProvider.GetRequiredService<UniversalAgentWorker>());
+        await backgroundWorkerManager.AddAsync(context.ServiceProvider.GetRequiredService<AgentWorker>());
     }
 
     private static async Task<T> RetryStartupCallAsync<T>(Func<Task<T>> call, ILogger logger)

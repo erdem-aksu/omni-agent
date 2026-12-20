@@ -23,7 +23,7 @@ using Volo.Abp.Timing;
 
 namespace OmniAgent.Workers;
 
-public class UniversalAgentWorker : BackgroundWorkerBase
+public class AgentWorker : BackgroundWorkerBase
 {
     private readonly IAgentAppService _agentAppService;
     private readonly INodeAppService _nodeAppService;
@@ -47,10 +47,10 @@ public class UniversalAgentWorker : BackgroundWorkerBase
 
     internal CancellationToken WorkerStoppingToken => StoppingToken;
 
-    private readonly UniversalAgentWorkerResourceGuard _resourceGuard;
-    private readonly UniversalAgentWorkerAutomationScheduler _automationScheduler;
-    private readonly UniversalAgentWorkerRealTimeListenerManager _realTimeListeners;
-    private readonly UniversalAgentWorkerFileWatchManager _fileWatchManager;
+    private readonly AgentResourceGuard _resourceGuard;
+    private readonly AgentAutomationScheduler _automationScheduler;
+    private readonly AgentRealTimeListenerManager _realTimeListeners;
+    private readonly AgentFileWatchManager _fileWatchManager;
 
     private readonly PriorityQueue<QueuedAutomation, int> _automationQueue = new();
     private readonly HashSet<Guid> _queuedAutomationIds = [];
@@ -72,7 +72,7 @@ public class UniversalAgentWorker : BackgroundWorkerBase
     private string? _nodeToken;
     private bool _heartbeatFailureLogged;
 
-    public UniversalAgentWorker(
+    public AgentWorker(
         IAgentAppService agentAppService,
         INodeAppService nodeAppService,
         NodeTokenProvider nodeTokenProvider,
@@ -86,10 +86,10 @@ public class UniversalAgentWorker : BackgroundWorkerBase
         AgentKernelBuilder kernelBuilder,
         IConfiguration configuration,
         IClock clock,
-        UniversalAgentWorkerResourceGuard resourceGuard,
-        UniversalAgentWorkerAutomationScheduler automationScheduler,
-        UniversalAgentWorkerRealTimeListenerManager realTimeListeners,
-        UniversalAgentWorkerFileWatchManager fileWatchManager)
+        AgentResourceGuard resourceGuard,
+        AgentAutomationScheduler automationScheduler,
+        AgentRealTimeListenerManager realTimeListeners,
+        AgentFileWatchManager fileWatchManager)
     {
         _agentAppService = agentAppService;
         _nodeAppService = nodeAppService;

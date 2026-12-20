@@ -19,7 +19,7 @@ using Volo.Abp.Timing;
 
 namespace OmniAgent.Workers;
 
-public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
+public class AgentRealTimeListenerManager : ITransientDependency
 {
     private static readonly JsonSerializerOptions EventDataJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -37,7 +37,7 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
     private readonly List<AutomationDto> _apiAutomations = [];
     private readonly List<IAgentEventSourcePlugin> _eventSourcePlugins = [];
 
-    public UniversalAgentWorkerRealTimeListenerManager(
+    public AgentRealTimeListenerManager(
         IConfiguration configuration,
         IIdentityModelAuthenticationService authenticationService,
         IOptions<AbpIdentityClientOptions> identityClientOptions,
@@ -53,7 +53,7 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
 
     internal CancellationToken StoppingToken { get; set; }
 
-    private UniversalAgentWorker Worker => LazyServiceProvider.LazyGetRequiredService<UniversalAgentWorker>();
+    private AgentWorker Worker => LazyServiceProvider.LazyGetRequiredService<AgentWorker>();
 
     public Dictionary<string, List<AutomationDto>> EventTriggeredAutomations => _eventTriggeredAutomations;
 

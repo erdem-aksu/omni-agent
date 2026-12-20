@@ -193,7 +193,7 @@ EventDefinitions =
 ]
 ```
 
-Notes taken from `UniversalAgentWorkerRealTimeListenerManager`:
+Notes taken from `AgentRealTimeListenerManager`:
 
 - The worker starts listeners only for agents that have at least one event-triggered automation (the `Messaging` and `OmniManager` plugins are always started).
 - A listener that throws in `StartListeningAsync` is logged and skipped; the others keep running.
