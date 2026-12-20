@@ -28,7 +28,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     private readonly IStringEncryptionService _stringEncryptionService;
     private readonly IAutomationPlanningService _agentAutomationPlanningService;
     private readonly ILocalEventBus _localEventBus;
-    private readonly AgentShareAccessChecker _agentShareAccessChecker;
+    private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly IAgentDelegationTargetResolver _agentDelegationTargetResolver;
 
     public AutomationAppService(
@@ -38,11 +38,11 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         IStringEncryptionService stringEncryptionService,
         IAutomationPlanningService agentAutomationPlanningService,
         ILocalEventBus localEventBus,
-        AgentShareAccessChecker agentShareAccessChecker,
+        AgentAccessPolicy agentAccessPolicy,
         IAgentDelegationTargetResolver agentDelegationTargetResolver)
     {
         _agentDelegationTargetResolver = agentDelegationTargetResolver;
-        _agentShareAccessChecker = agentShareAccessChecker;
+        _agentAccessPolicy = agentAccessPolicy;
         _agentRepository = agentRepository;
         _agentAutomationRepository = agentAutomationRepository;
         _automationRunRepository = automationRunRepository;
@@ -188,7 +188,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         var userId = CurrentUser.GetId();
 
         var sharedAgentIds = !includeAllUsers
-            ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId)
+            ? await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Use)
             : [];
 
         return (await _agentAutomationRepository.WithDetailsAsync(x => x.Agent))
@@ -282,7 +282,11 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task ApprovePlanAsync(Guid id)
     {
-        var automation = await GetAccessibleAutomationAsync(id, forWrite: true);
+        var access = await GetTriggerAccessAsync();
+        var automation = await _agentAutomationRepository.GetAsync(
+            x => x.Id == id
+                 && (access.CanAccessAll || x.Agent.UserId == access.UserId || access.SharedAgentIds.Contains(x.AgentId))
+        );
 
         if (automation.Status != AutomationStatus.AwaitingPlanApproval)
         {
@@ -311,7 +315,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 
-        var automation = await PrepareTriggerAsync(input.AutomationId, manualOnly: true);
+        var automation = await PrepareTriggerAsync(await GetTriggerAccessAsync(), input.AutomationId, manualOnly: true);
 
         await _localEventBus.PublishAsync(
             new AutomationManualTriggerEventData
@@ -328,11 +332,12 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task RerunAsync(Guid runId)
     {
-        var run = await _automationRunRepository.GetAsync(runId);
+        var access = await GetTriggerAccessAsync();
+        var run = await GetTriggerableRunAsync(access, runId);
 
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 
-        var automation = await PrepareTriggerAsync(run.AutomationId, manualOnly: false);
+        var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
 
         await _localEventBus.PublishAsync(
             new AutomationRerunEventData
@@ -351,7 +356,8 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task ResumeAsync(Guid runId)
     {
-        var run = await _automationRunRepository.GetAsync(x => x.Id == runId, q => q.Include(x => x.Steps));
+        var access = await GetTriggerAccessAsync();
+        var run = await GetTriggerableRunAsync(access, runId, includeSteps: true);
 
         if (!run.Status.IsResumable())
         {
@@ -382,7 +388,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 
-        var automation = await PrepareTriggerAsync(run.AutomationId, manualOnly: false);
+        var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
 
         // The resumed run keeps the parent's trigger input but starts with a fresh timeout and budget,
         // because it only performs the remaining steps and the parent's consumed time and tokens are not tracked per step.
@@ -407,16 +413,41 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
             .Where(x => x.Value == null || !x.Value.Contains("[REDACTED:", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(x => x.Key, x => x.Value);
 
-    private async Task<Automation> PrepareTriggerAsync(Guid automationId, bool manualOnly)
+    private async Task<TriggerAccess> GetTriggerAccessAsync()
     {
-        var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
+        var canAccessAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
         var userId = CurrentUser.GetId();
-        var canTriggerShared = !hasPermission && await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.TriggerShared);
-        var sharedAgentIds = canTriggerShared ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId) : [];
+        var sharedAgentIds = canAccessAll
+            ? []
+            : await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Operate);
 
+        return new TriggerAccess(canAccessAll, userId, sharedAgentIds);
+    }
+
+    // Runs are owner-only, so the run's agent must be accessible before its stored trigger data is replayed.
+    private async Task<AutomationRun> GetTriggerableRunAsync(TriggerAccess access, Guid runId, bool includeSteps = false)
+    {
+        var query =
+            from run in await _automationRunRepository.GetQueryableAsync()
+            join agent in await _agentRepository.GetQueryableAsync() on run.AgentId equals agent.Id
+            where run.Id == runId
+                  && (access.CanAccessAll || agent.UserId == access.UserId || access.SharedAgentIds.Contains(agent.Id))
+            select run;
+
+        if (includeSteps)
+        {
+            query = query.Include(x => x.Steps);
+        }
+
+        return await AsyncExecuter.FirstOrDefaultAsync(query)
+               ?? throw new EntityNotFoundException(typeof(AutomationRun), runId);
+    }
+
+    private async Task<Automation> PrepareTriggerAsync(TriggerAccess access, Guid automationId, bool manualOnly)
+    {
         var automation = await _agentAutomationRepository.GetAsync(
             x => x.Id == automationId
-                 && (hasPermission || x.Agent.UserId == userId || sharedAgentIds.Contains(x.AgentId))
+                 && (access.CanAccessAll || x.Agent.UserId == access.UserId || access.SharedAgentIds.Contains(x.AgentId))
                  && (!manualOnly || x.Type == AutomationType.Manual)
                  && x.IsActive
         );
@@ -548,4 +579,6 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         IsSystem = automation.IsSystem,
         Automation = ObjectMapper.Map<Automation, AutomationUpsertDto>(automation)
     };
+
+    private sealed record TriggerAccess(bool CanAccessAll, Guid UserId, List<Guid> SharedAgentIds);
 }

@@ -23,7 +23,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
     private readonly IRepository<ChatSessionParticipant, Guid> _chatSessionParticipantRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<AgentPlugin, Guid> _agentPluginRepository;
-    private readonly AgentShareAccessChecker _agentShareAccessChecker;
+    private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly ChatSessionAgentAccessChecker _chatSessionAgentAccessChecker;
 
     public ChatSessionAppService(
@@ -32,10 +32,10 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         IRepository<ChatSessionParticipant, Guid> chatSessionParticipantRepository,
         IRepository<Agent, Guid> agentRepository,
         IRepository<AgentPlugin, Guid> agentPluginRepository,
-        AgentShareAccessChecker agentShareAccessChecker,
+        AgentAccessPolicy agentAccessPolicy,
         ChatSessionAgentAccessChecker chatSessionAgentAccessChecker)
     {
-        _agentShareAccessChecker = agentShareAccessChecker;
+        _agentAccessPolicy = agentAccessPolicy;
         _chatSessionAgentAccessChecker = chatSessionAgentAccessChecker;
         _chatSessionRepository = chatSessionRepository;
         _chatSessionMessageRepository = chatSessionMessageRepository;
@@ -120,7 +120,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         var canViewAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
         var userId = CurrentUser.GetId();
 
-        var sharedAgentIds = canViewAll ? [] : await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId);
+        var sharedAgentIds = canViewAll ? [] : await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Use);
 
         var agents = await AsyncExecuter.ToListAsync(
             (await _agentRepository.GetQueryableAsync())
@@ -144,7 +144,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         var canViewAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
         var userId = CurrentUser.GetId();
 
-        var sharedAgentIds = canViewAll ? [] : await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId);
+        var sharedAgentIds = canViewAll ? [] : await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Use);
 
         var agent = await _agentRepository.GetAsync(
             x => x.Id == input.AgentId && (canViewAll || x.UserId == userId || sharedAgentIds.Contains(x.Id))

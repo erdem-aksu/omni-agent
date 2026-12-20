@@ -1,14 +1,22 @@
 using System;
+using System.Collections.Generic;
+using System.Security.Claims;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using OmniAgent.Agents.Approvals;
 using OmniAgent.Chats;
 using OmniAgent.Data;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
+using OmniAgent.Permissions;
 using Shouldly;
 using Volo.Abp;
+using Volo.Abp.Authorization;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Identity;
+using Volo.Abp.Security.Claims;
 using Volo.Abp.Timing;
 using Xunit;
 
@@ -19,7 +27,15 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private static readonly Guid CurrentUserId = Guid.Parse("2e701e62-0953-4dd3-910b-dc6cc93ccb0d");
 
+    private ApprovalPermissionGrant? _grant;
+
     private IApprovalAppService ApprovalService => ServiceProvider.GetRequiredService<IApprovalAppService>();
+
+    protected override void AfterAddApplication(IServiceCollection services)
+    {
+        var grant = _grant = new ApprovalPermissionGrant();
+        services.Replace(ServiceDescriptor.Singleton<IAuthorizationService>(provider => new PermissionAuthorizationService(provider, grant)));
+    }
 
     [Fact]
     public async Task GetPendingGridPagedList_Should_Page_Pending_Requests_With_Names()
@@ -219,13 +235,110 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         );
     }
 
-    private async Task<(Agent Agent, Node Node)> CreateAgentAsync()
+    [Fact]
+    public async Task Approver_Should_Decide_When_Only_AgentApprover()
     {
+        _grant!.Approve = false;
+        var requestId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var now = ServiceProvider.GetRequiredService<IClock>().Now;
+                var (agent, node) = await CreateAgentAsync(Guid.NewGuid());
+                await InsertApproverAsync(agent.Id, CurrentUserId.ToString());
+                requestId = (await InsertRequestAsync(agent.Id, node.Id, ApprovalRequestStatus.Pending, now, now.AddMinutes(5))).Id;
+            }
+        );
+
+        await WithUnitOfWorkAsync(() => ApprovalService.DecideAsync(new ApprovalDecideDto { Id = requestId, Approved = true }));
+
+        await WithUnitOfWorkAsync(
+            async () => (await ServiceProvider.GetRequiredService<IRepository<ApprovalRequest, Guid>>().GetAsync(requestId))
+                .Status.ShouldBe(ApprovalRequestStatus.Approved)
+        );
+    }
+
+    [Fact]
+    public async Task Non_Approver_Should_Not_Decide_Another_Users_Request()
+    {
+        _grant!.Approve = false;
+        var requestId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var now = ServiceProvider.GetRequiredService<IClock>().Now;
+                var (agent, node) = await CreateAgentAsync(Guid.NewGuid());
+                requestId = (await InsertRequestAsync(agent.Id, node.Id, ApprovalRequestStatus.Pending, now, now.AddMinutes(5))).Id;
+            }
+        );
+
+        await WithUnitOfWorkAsync(
+            () => Should.ThrowAsync<UserFriendlyException>(
+                () => ApprovalService.DecideAsync(new ApprovalDecideDto { Id = requestId, Approved = true })
+            )
+        );
+
+        await WithUnitOfWorkAsync(
+            async () => (await ServiceProvider.GetRequiredService<IRepository<ApprovalRequest, Guid>>().GetAsync(requestId))
+                .Status.ShouldBe(ApprovalRequestStatus.Pending)
+        );
+    }
+
+    [Fact]
+    public async Task Approve_Permission_Should_Decide_Another_Users_Request()
+    {
+        _grant!.Approve = true;
+        var requestId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var now = ServiceProvider.GetRequiredService<IClock>().Now;
+                var (agent, node) = await CreateAgentAsync(Guid.NewGuid());
+                requestId = (await InsertRequestAsync(agent.Id, node.Id, ApprovalRequestStatus.Pending, now, now.AddMinutes(5))).Id;
+            }
+        );
+
+        await WithUnitOfWorkAsync(() => ApprovalService.DecideAsync(new ApprovalDecideDto { Id = requestId, Approved = true }));
+
+        await WithUnitOfWorkAsync(
+            async () => (await ServiceProvider.GetRequiredService<IRepository<ApprovalRequest, Guid>>().GetAsync(requestId))
+                .Status.ShouldBe(ApprovalRequestStatus.Approved)
+        );
+    }
+
+    [Fact]
+    public async Task Pending_List_Should_Include_Requests_Of_Agents_Approved_By_The_User()
+    {
+        _grant!.Approve = false;
+        var requestId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var now = ServiceProvider.GetRequiredService<IClock>().Now;
+                var (agent, node) = await CreateAgentAsync(Guid.NewGuid());
+                await InsertApproverAsync(agent.Id, CurrentUserId.ToString());
+                requestId = (await InsertRequestAsync(agent.Id, node.Id, ApprovalRequestStatus.Pending, now, now.AddMinutes(5))).Id;
+            }
+        );
+
+        await WithUnitOfWorkAsync(
+            async () => (await ApprovalService.GetPendingGridPagedListAsync(new GridPagedResultRequestDto()))
+                .Data.ShouldHaveSingleItem().Id.ShouldBe(requestId)
+        );
+    }
+
+    private async Task<(Agent Agent, Node Node)> CreateAgentAsync(Guid? ownerId = null)
+    {
+        var userId = ownerId ?? CurrentUserId;
         var userRepository = ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>();
 
-        if (!await userRepository.AnyAsync(x => x.Id == CurrentUserId))
+        if (!await userRepository.AnyAsync(x => x.Id == userId))
         {
-            await userRepository.InsertAsync(new IdentityUser(CurrentUserId, $"user-{CurrentUserId:N}", $"{CurrentUserId:N}@test.local"), autoSave: true);
+            await userRepository.InsertAsync(new IdentityUser(userId, $"user-{userId:N}", $"{userId:N}@test.local"), autoSave: true);
         }
 
         var node = new Node { Name = $"node-{Guid.NewGuid():N}", Host = "localhost", Config = "{}", MaxAgents = 10 };
@@ -233,7 +346,7 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 
         var agent = new Agent(Guid.NewGuid())
         {
-            UserId = CurrentUserId,
+            UserId = userId,
             NodeId = node.Id,
             Name = $"agent-{Guid.NewGuid():N}",
             Version = "1.0.0",
@@ -243,6 +356,18 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 
         return (agent, node);
     }
+
+    private Task<AgentApprover> InsertApproverAsync(Guid agentId, string userId) =>
+        ServiceProvider.GetRequiredService<IRepository<AgentApprover, Guid>>().InsertAsync(
+            new AgentApprover(Guid.NewGuid())
+            {
+                AgentId = agentId,
+                Channel = TelegramApprovalChannel.ChannelName,
+                UserId = userId,
+                RecipientId = "42"
+            },
+            autoSave: true
+        );
 
     private Task<ApprovalRequest> InsertRequestAsync(
         Guid agentId,
@@ -268,4 +393,37 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             },
             autoSave: true
         );
+
+    private sealed class ApprovalPermissionGrant
+    {
+        public bool Approve { get; set; }
+    }
+
+    private sealed class PermissionAuthorizationService : IAbpAuthorizationService
+    {
+        private readonly ApprovalPermissionGrant _grant;
+
+        public PermissionAuthorizationService(IServiceProvider serviceProvider, ApprovalPermissionGrant grant)
+        {
+            ServiceProvider = serviceProvider;
+            _grant = grant;
+        }
+
+        public IServiceProvider ServiceProvider { get; }
+
+        public ClaimsPrincipal CurrentPrincipal => ServiceProvider.GetRequiredService<ICurrentPrincipalAccessor>().Principal;
+
+        public Task<AuthorizationResult> AuthorizeAsync(
+            ClaimsPrincipal user,
+            object? resource,
+            IEnumerable<IAuthorizationRequirement> requirements) =>
+            Task.FromResult(AuthorizationResult.Success());
+
+        public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object? resource, string policyName) =>
+            Task.FromResult(
+                policyName == OmniAgentPermissions.Agents.Approve && !_grant.Approve
+                    ? AuthorizationResult.Failed()
+                    : AuthorizationResult.Success()
+            );
+    }
 }

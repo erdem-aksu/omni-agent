@@ -18,20 +18,20 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
 
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<Automation, Guid> _automationRepository;
-    private readonly AgentShareAccessChecker _agentShareAccessChecker;
+    private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly IAuthorizationService _authorizationService;
     private readonly IStringLocalizer<OmniAgentResource> _localizer;
 
     public AgentDelegationTargetResolver(
         IRepository<Agent, Guid> agentRepository,
         IRepository<Automation, Guid> automationRepository,
-        AgentShareAccessChecker agentShareAccessChecker,
+        AgentAccessPolicy agentAccessPolicy,
         IAuthorizationService authorizationService,
         IStringLocalizer<OmniAgentResource> localizer)
     {
         _agentRepository = agentRepository;
         _automationRepository = automationRepository;
-        _agentShareAccessChecker = agentShareAccessChecker;
+        _agentAccessPolicy = agentAccessPolicy;
         _authorizationService = authorizationService;
         _localizer = localizer;
     }
@@ -47,8 +47,7 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
             return target;
         }
 
-        var canRunShared = await _authorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.TriggerShared);
-        var sharedAgentIds = canRunShared ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId) : [];
+        var sharedAgentIds = await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Operate);
 
         return sharedAgentIds.Contains(target.Id)
             ? target
@@ -88,12 +87,9 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
             (await _agentRepository.GetQueryableAsync()).Where(x => x.UserId == userId).Select(x => x.Id)
         );
 
-        if (!await _authorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.TriggerShared))
-        {
-            return allowedAgentIds;
-        }
-
-        allowedAgentIds.AddRange((await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId)).Except(allowedAgentIds));
+        allowedAgentIds.AddRange(
+            (await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Operate)).Except(allowedAgentIds)
+        );
 
         return allowedAgentIds;
     }

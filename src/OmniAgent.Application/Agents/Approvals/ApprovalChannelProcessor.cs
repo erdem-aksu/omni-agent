@@ -33,6 +33,7 @@ public class ApprovalChannelProcessor : ITransientDependency
     private readonly IRepository<ApprovalNotification, Guid> _notificationRepository;
     private readonly IRepository<AgentApprover, Guid> _approverRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
+    private readonly AgentApprovalAccessPolicy _approvalAccessPolicy;
     private readonly ApprovalDecisionManager _decisionManager;
     private readonly ApprovalChannelSettingManager _settingManager;
     private readonly AgentPluginManager _agentPluginManager;
@@ -49,6 +50,7 @@ public class ApprovalChannelProcessor : ITransientDependency
         IRepository<ApprovalNotification, Guid> notificationRepository,
         IRepository<AgentApprover, Guid> approverRepository,
         IRepository<Agent, Guid> agentRepository,
+        AgentApprovalAccessPolicy approvalAccessPolicy,
         ApprovalDecisionManager decisionManager,
         ApprovalChannelSettingManager settingManager,
         AgentPluginManager agentPluginManager,
@@ -64,6 +66,7 @@ public class ApprovalChannelProcessor : ITransientDependency
         _notificationRepository = notificationRepository;
         _approverRepository = approverRepository;
         _agentRepository = agentRepository;
+        _approvalAccessPolicy = approvalAccessPolicy;
         _decisionManager = decisionManager;
         _settingManager = settingManager;
         _agentPluginManager = agentPluginManager;
@@ -234,12 +237,11 @@ public class ApprovalChannelProcessor : ITransientDependency
         var request = await _decisionManager.FindAsync(x => x.Id == notification.ApprovalRequestId);
 
         if (request == null
-            || !await _agentRepository.AnyAsync(x => x.Id == notification.AgentId)
-            || !await _approverRepository.AnyAsync(
-                x => x.AgentId == notification.AgentId
-                     && x.Channel == channel.Name
-                     && x.UserId == response.UserId
-                     && x.RecipientId == response.RecipientId
+            || !await _approvalAccessPolicy.CanDecideOnChannelAsync(
+                notification.AgentId,
+                channel.Name,
+                response.UserId,
+                response.RecipientId
             ))
         {
             _logger.LogWarning("Refused an approval on {Channel} from user {UserId}", channel.Name, response.UserId);

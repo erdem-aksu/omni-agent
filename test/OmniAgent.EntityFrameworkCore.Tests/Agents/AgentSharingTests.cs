@@ -120,6 +120,40 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Shared_Chat_Should_Need_Only_The_Share_While_Triggering_Needs_The_Trigger_Permission()
+    {
+        Scenario scenario = null!;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                scenario = await CreateScenarioAsync();
+
+                using (SignIn(scenario.Member))
+                {
+                    var session = await ChatService.CreateAsync(new CreateChatSessionDto { AgentId = scenario.Agent.Id });
+                    await ChatService.AppendMessageAsync(UserMessage(session.Id));
+                    await Should.ThrowAsync<EntityNotFoundException>(() => TriggerAsync(scenario));
+                }
+            }
+        );
+
+        await GrantPermissionAsync(OmniAgentPermissions.Agents.TriggerShared, scenario.Member);
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                using (SignIn(scenario.Member))
+                {
+                    var session = await ChatService.CreateAsync(new CreateChatSessionDto { AgentId = scenario.Agent.Id });
+                    await ChatService.AppendMessageAsync(UserMessage(session.Id));
+                    await TriggerAsync(scenario);
+                }
+            }
+        );
+    }
+
+    [Fact]
     public async Task Appended_Messages_Should_Always_Be_User_Messages()
     {
         await WithUnitOfWorkAsync(

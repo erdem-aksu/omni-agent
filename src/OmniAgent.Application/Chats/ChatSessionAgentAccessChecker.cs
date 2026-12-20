@@ -13,18 +13,18 @@ public class ChatSessionAgentAccessChecker : ITransientDependency
 {
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<ChatSession, Guid> _chatSessionRepository;
-    private readonly AgentShareAccessChecker _agentShareAccessChecker;
+    private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
 
     public ChatSessionAgentAccessChecker(
         IRepository<Agent, Guid> agentRepository,
         IRepository<ChatSession, Guid> chatSessionRepository,
-        AgentShareAccessChecker agentShareAccessChecker,
+        AgentAccessPolicy agentAccessPolicy,
         IUnitOfWorkManager unitOfWorkManager)
     {
         _agentRepository = agentRepository;
         _chatSessionRepository = chatSessionRepository;
-        _agentShareAccessChecker = agentShareAccessChecker;
+        _agentAccessPolicy = agentAccessPolicy;
         _unitOfWorkManager = unitOfWorkManager;
     }
 
@@ -41,7 +41,7 @@ public class ChatSessionAgentAccessChecker : ITransientDependency
             return [];
         }
 
-        var sharedAgentIds = await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId);
+        var sharedAgentIds = await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Use);
 
         return foreignAgents.Select(x => x.Id).Except(sharedAgentIds).ToHashSet();
     }

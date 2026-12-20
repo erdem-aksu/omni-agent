@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
+using OmniAgent.Agents.Approvals;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Chats;
 using OmniAgent.Data;
@@ -25,6 +26,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
     private readonly IRepository<ChatSession, Guid> _chatSessionRepository;
     private readonly IRepository<AgentLog, Guid> _agentLogRepository;
     private readonly ApprovalDecisionManager _approvalDecisionManager;
+    private readonly AgentApprovalAccessPolicy _approvalAccessPolicy;
     private readonly NodeTokenResolver _nodeTokenResolver;
     private readonly AgentPluginManager _agentPluginManager;
 
@@ -36,6 +38,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
         IRepository<ChatSession, Guid> chatSessionRepository,
         IRepository<AgentLog, Guid> agentLogRepository,
         ApprovalDecisionManager approvalDecisionManager,
+        AgentApprovalAccessPolicy approvalAccessPolicy,
         NodeTokenResolver nodeTokenResolver,
         AgentPluginManager agentPluginManager)
     {
@@ -46,6 +49,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
         _chatSessionRepository = chatSessionRepository;
         _agentLogRepository = agentLogRepository;
         _approvalDecisionManager = approvalDecisionManager;
+        _approvalAccessPolicy = approvalAccessPolicy;
         _nodeTokenResolver = nodeTokenResolver;
         _agentPluginManager = agentPluginManager;
     }
@@ -229,6 +233,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
     {
         var canDecideForAll = await CanDecideForAllAsync();
         var userId = CurrentUser.GetId();
+        var approverAgentIds = canDecideForAll ? [] : await _approvalAccessPolicy.GetApproverAgentIdsAsync(userId);
         var now = Clock.Now;
 
         return
@@ -240,7 +245,8 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
             where request.Status == ApprovalRequestStatus.Pending
                   && request.ExpiresAtUtc > now
                   && (chatSessionId == null || request.ChatSessionId == chatSessionId)
-                  && (canDecideForAll || (agent != null && agent.UserId == userId))
+                  && (canDecideForAll
+                      || (agent != null && (agent.UserId == userId || approverAgentIds.Contains(agent.Id))))
             select new ApprovalRequestDto
             {
                 Id = request.Id,
@@ -256,17 +262,10 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
 
     private Task<bool> CanDecideForAllAsync() => AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Approve);
 
-    private async Task<bool> CanDecideForAgentAsync(Guid? agentId)
-    {
-        if (await CanDecideForAllAsync())
-        {
-            return true;
-        }
-
-        var userId = CurrentUser.GetId();
-
-        return agentId.HasValue && await _agentRepository.AnyAsync(x => x.Id == agentId && x.UserId == userId);
-    }
+    private Task<bool> CanDecideForAgentAsync(Guid? agentId) =>
+        agentId.HasValue
+            ? _approvalAccessPolicy.CanDecideForWebUserAsync(agentId.Value, CurrentUser.Id)
+            : Task.FromResult(false);
 
     private async Task<ApprovalRequestStatus> GetStatusAsync(ApprovalRequest entity)
     {

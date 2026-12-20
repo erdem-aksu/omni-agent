@@ -22,17 +22,20 @@ public class AutomationRunAppService : OmniAgentAppService, IAutomationRunAppSer
     private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
     private readonly IRepository<Automation, Guid> _automationRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
+    private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly ILocalEventBus _localEventBus;
 
     public AutomationRunAppService(
         IRepository<AutomationRun, Guid> automationRunRepository,
         IRepository<Automation, Guid> automationRepository,
         IRepository<Agent, Guid> agentRepository,
+        AgentAccessPolicy agentAccessPolicy,
         ILocalEventBus localEventBus)
     {
         _automationRunRepository = automationRunRepository;
         _automationRepository = automationRepository;
         _agentRepository = agentRepository;
+        _agentAccessPolicy = agentAccessPolicy;
         _localEventBus = localEventBus;
     }
 
@@ -299,7 +302,11 @@ public class AutomationRunAppService : OmniAgentAppService, IAutomationRunAppSer
             forWrite ? OmniAgentPermissions.Agents.Upsert : OmniAgentPermissions.Agents.Default
         );
         var userId = CurrentUser.GetId();
+        var sharedAgentIds = forWrite
+            ? await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Operate)
+            : [];
 
-        return (await _agentRepository.GetQueryableAsync()).Where(x => canAccessAllUsers || x.UserId == userId);
+        return (await _agentRepository.GetQueryableAsync())
+            .Where(x => canAccessAllUsers || x.UserId == userId || sharedAgentIds.Contains(x.Id));
     }
 }
