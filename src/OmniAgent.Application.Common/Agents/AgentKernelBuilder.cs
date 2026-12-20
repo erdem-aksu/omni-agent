@@ -115,7 +115,7 @@ public class AgentKernelBuilder : ITransientDependency
             kernel.FunctionInvocationFilters.Add(new AutomationRunRecorderFilter());
             kernel.FunctionInvocationFilters.Add(
                 new ToolApprovalFilter(
-                    LazyServiceProvider.LazyGetService<IAgentApprovalGate>() ?? FileAgentApprovalGate.Instance,
+                    LazyServiceProvider.LazyGetRequiredService<IAgentApprovalGate>(),
                     LazyServiceProvider.LazyGetService<IToolPolicyAuditor>()
                 )
             );

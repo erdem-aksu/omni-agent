@@ -1,10 +1,11 @@
 using System;
 using System.Threading.Tasks;
 using OmniAgent.Agents.ToolPolicies;
+using Volo.Abp.DependencyInjection;
 
 namespace OmniAgent.Agents;
 
-public class ToolPolicyAuditor : IToolPolicyAuditor
+public class ToolPolicyAuditor : IToolPolicyAuditor, ITransientDependency
 {
     private readonly IAgentLogAppService _agentLogAppService;
 

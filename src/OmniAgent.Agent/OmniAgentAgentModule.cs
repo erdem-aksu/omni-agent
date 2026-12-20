@@ -96,9 +96,6 @@ public class OmniAgentAgentModule : AbpModule
         ConfigureAuthentication(context);
         ConfigureVirtualFileSystem(hostingEnvironment);
         ConfigureBackgroundJobs();
-
-        context.Services.AddTransient<IAgentApprovalGate, RemoteApprovalGate>();
-        context.Services.AddTransient<IToolPolicyAuditor, ToolPolicyAuditor>();
     }
 
     private void ConfigureAuthentication(ServiceConfigurationContext context)

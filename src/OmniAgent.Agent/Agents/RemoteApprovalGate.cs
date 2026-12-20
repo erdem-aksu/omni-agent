@@ -2,25 +2,32 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using OmniAgent.Agents.Plugins;
+using Volo.Abp.DependencyInjection;
 
 namespace OmniAgent.Agents;
 
-public class RemoteApprovalGate : IAgentApprovalGate
+[Dependency(ReplaceServices = true)]
+public class RemoteApprovalGate : IAgentApprovalGate, ITransientDependency
 {
     private readonly IApprovalAppService _approvalAppService;
     private readonly IConfiguration _configuration;
+    private readonly LocalAgentApprovalGate _localApprovalGate;
 
-    public RemoteApprovalGate(IApprovalAppService approvalAppService, IConfiguration configuration)
+    public RemoteApprovalGate(
+        IApprovalAppService approvalAppService,
+        IConfiguration configuration,
+        LocalAgentApprovalGate localApprovalGate)
     {
         _approvalAppService = approvalAppService;
         _configuration = configuration;
+        _localApprovalGate = localApprovalGate;
     }
 
     public async Task EnsureApprovedAsync(AgentPluginConfigurationDictionary configuration, string action, string? pluginName)
     {
         if (string.IsNullOrWhiteSpace(_configuration["Agent:NodeToken"]))
         {
-            await FileAgentApprovalGate.Instance.EnsureApprovedAsync(configuration, action, pluginName);
+            await _localApprovalGate.EnsureApprovedAsync(configuration, action, pluginName);
             return;
         }
 
@@ -33,7 +40,7 @@ public class RemoteApprovalGate : IAgentApprovalGate
 
         if (string.IsNullOrWhiteSpace(token))
         {
-            await FileAgentApprovalGate.Instance.EnsureApprovedAsync(action, pluginName, timeoutSeconds);
+            await _localApprovalGate.EnsureApprovedAsync(action, pluginName, timeoutSeconds);
             return;
         }
 
@@ -58,7 +65,7 @@ public class RemoteApprovalGate : IAgentApprovalGate
 
         if (string.IsNullOrWhiteSpace(token))
         {
-            return await FileAgentApprovalGate.Instance.EnsureAnsweredAsync(action, pluginName, timeoutSeconds);
+            return await _localApprovalGate.EnsureAnsweredAsync(action, pluginName, timeoutSeconds);
         }
 
         timeoutSeconds = Math.Clamp(timeoutSeconds, 1, 1800);

@@ -244,6 +244,7 @@ public class RemoteApprovalGateTests : IDisposable
                         ["Agent:Id"] = (agentId ?? Guid.NewGuid()).ToString()
                     }
                 )
-                .Build()
+                .Build(),
+            new LocalAgentApprovalGate()
         );
 }
