@@ -267,6 +267,7 @@ package-lock.json
 .env
 appsettings.secrets.json
 certificates/
+backups/
 *.pem
 *.key
 src/OmniAgent.Blazor/Logs/*

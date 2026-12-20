@@ -272,6 +272,8 @@ See [`etc/docker/`](etc/docker/). Start the infrastructure with `docker compose 
 
 Traefik reads Docker through a read-only socket proxy. Set your email for Let's Encrypt in [`etc/traefik/traefik.toml`](etc/traefik/traefik.toml). If a CDN or load balancer sits in front of it, enable the `forwardedHeaders.trustedIPs` example there. The web app trusts forwarded headers only from `KnownProxies` in `appsettings.json`; add your proxy network if it differs, for example `KnownProxies__100=172.20.0.0/16`.
 
+Backups and restores: [`docs/backup-restore.md`](docs/backup-restore.md).
+
 </details>
 
 ## Roadmap
