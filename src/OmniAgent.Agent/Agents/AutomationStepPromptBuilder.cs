@@ -4,6 +4,7 @@ using Microsoft.SemanticKernel.PromptTemplates.Handlebars;
 using Volo.Abp.DependencyInjection;
 using System;
 using System.Collections.Generic;
+using System.Dynamic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -21,6 +22,8 @@ namespace OmniAgent.Agents;
 
 public class AutomationStepPromptBuilder : ITransientDependency
 {
+    private const int MaxTemplateJsonDepth = 32;
+
     private readonly Lazy<IHandlebars> _handlebars = new(
         () =>
         {
@@ -287,7 +290,7 @@ public class AutomationStepPromptBuilder : ITransientDependency
             r => (object?)new Dictionary<string, object?>
             {
                 ["Success"] = r.Value.Success,
-                ["Result"] = r.Value.Result,
+                ["Result"] = CreateTemplateResult(r.Value.Result),
                 ["ErrorMessage"] = r.Value.ErrorMessage,
                 ["Duration"] = r.Value.Duration.TotalMilliseconds
             }
@@ -321,6 +324,43 @@ public class AutomationStepPromptBuilder : ITransientDependency
 
         return data;
     }
+
+    // JSON results are additionally addressable by field, nested field and array index
+    // ({{Step1.Result.invoiceId}}, {{Step1.Result.customer.name}}, {{Step1.Result.items.0.sku}}),
+    // while {{Step1.Result}} keeps rendering the raw text. Missing fields, wrong value kinds and
+    // out-of-range indexes render empty like any missing Handlebars value, and keys are
+    // case-sensitive. Results above the tool result limit are never parsed.
+    private static object? CreateTemplateResult(string? result)
+    {
+        if (string.IsNullOrEmpty(result) || result.Length > ToolResultLimitFilter.MaxResultLength)
+        {
+            return result;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(result, new JsonDocumentOptions { MaxDepth = MaxTemplateJsonDepth });
+
+            return document.RootElement.ValueKind is JsonValueKind.Object or JsonValueKind.Array
+                ? new TemplateJsonValue(document.RootElement, result)
+                : result;
+        }
+        catch (JsonException)
+        {
+            return result;
+        }
+    }
+
+    private static object? ConvertTemplateJsonValue(JsonElement element) =>
+        element.ValueKind switch
+        {
+            JsonValueKind.Object or JsonValueKind.Array => new TemplateJsonValue(element),
+            JsonValueKind.String => element.GetString(),
+            JsonValueKind.Number => element.TryGetInt64(out var number) ? number : element.GetDouble(),
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null
+        };
 
     public KernelArguments PrepareFunctionArguments(
         AutomationStepDto step,
@@ -389,5 +429,41 @@ public class AutomationStepPromptBuilder : ITransientDependency
         }
 
         return arguments;
+    }
+
+    internal sealed class TemplateJsonValue : DynamicObject
+    {
+        private readonly JsonElement _element;
+        private readonly string _rawText;
+
+        internal TemplateJsonValue(JsonElement element, string? rawText = null)
+        {
+            _element = element.Clone();
+            _rawText = rawText ?? element.GetRawText();
+        }
+
+        public override bool TryGetMember(GetMemberBinder binder, out object? result)
+        {
+            result = null;
+
+            if (_element.ValueKind == JsonValueKind.Object && _element.TryGetProperty(binder.Name, out var property))
+            {
+                result = ConvertTemplateJsonValue(property);
+                return true;
+            }
+
+            if (_element.ValueKind == JsonValueKind.Array
+                && int.TryParse(binder.Name, out var index)
+                && index >= 0
+                && index < _element.GetArrayLength())
+            {
+                result = ConvertTemplateJsonValue(_element[index]);
+                return true;
+            }
+
+            return false;
+        }
+
+        public override string ToString() => _rawText;
     }
 }

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agent.Agents;
 using OmniAgent.Agents.Execution;
+using OmniAgent.SemanticKernel;
 using Shouldly;
 using Xunit;
 
@@ -9,7 +10,79 @@ namespace OmniAgent.Agents;
 
 public class AutomationStepPromptBuilderTests
 {
+    private const string JsonResult = """{"invoiceId":"INV-1","customer":{"name":"ACME"},"items":[{"sku":"SKU-9"}]}""";
+
     private readonly AutomationStepPromptBuilder _builder = new();
+
+    [Theory]
+    [InlineData("{{Step1.Result.invoiceId}}", "INV-1")]
+    [InlineData("{{Step1.Result.customer.name}}", "ACME")]
+    [InlineData("{{Step1.Result.items.0.sku}}", "SKU-9")]
+    [InlineData("{{Step1.Result.missing}}", "")]
+    [InlineData("{{Step1.Result.invoiceId.other}}", "")]
+    [InlineData("{{Step1.Result.items.5.sku}}", "")]
+    [InlineData("{{Step1.Result.InvoiceId}}", "")]
+    public void Json_step_result_fields_should_be_available_in_templates(string template, string expected)
+    {
+        var context = CreateContext([]);
+        context.StepResults[1] = StepExecutionResult.CreateSuccess(JsonResult);
+
+        _builder.RenderText(template, context).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Json_step_result_should_still_render_raw_text()
+    {
+        var context = CreateContext([]);
+        context.StepResults[1] = StepExecutionResult.CreateSuccess(JsonResult);
+
+        _builder.RenderText("{{Step1.Result}}", context).ShouldBe(JsonResult);
+    }
+
+    [Fact]
+    public void Non_json_step_result_should_render_unchanged()
+    {
+        var context = CreateContext([]);
+        context.StepResults[1] = StepExecutionResult.CreateSuccess("plain result");
+
+        _builder.RenderText("[{{Step1.Result}}] [{{Step1.Result.field}}]", context).ShouldBe("[plain result] []");
+    }
+
+    [Fact]
+    public void Task_prompt_should_contain_json_step_result_fields()
+    {
+        var context = CreateContext([]);
+        context.StepResults[1] = StepExecutionResult.CreateSuccess(JsonResult);
+        context.Automation.Steps = [new AutomationStepDto { Order = 1, Name = "First" }];
+        var step = new AutomationStepDto
+        {
+            Order = 2,
+            Name = "Next",
+            Dependencies = [1],
+            Parameters =
+            [
+                new AutomationStepParameterDto { Name = "invoice", Value = "Invoice {{Step1.Result.invoiceId}}", IsTemplate = true }
+            ]
+        };
+
+        var prompt = _builder.CreateTaskPrompt(step, context, new AutomationStepIteration(0, 1, null, "item"));
+
+        prompt.ShouldContain("- invoice: Invoice INV-1");
+    }
+
+    [Fact]
+    public void Huge_or_deep_json_step_result_should_not_break_rendering()
+    {
+        var context = CreateContext([]);
+        var deepJson = new string('[', 200) + new string(']', 200);
+        var hugeJson = $$"""{"data":"{{new string('a', ToolResultLimitFilter.MaxResultLength)}}"}""";
+        context.StepResults[1] = StepExecutionResult.CreateSuccess(deepJson);
+        context.StepResults[2] = StepExecutionResult.CreateSuccess(hugeJson);
+
+        _builder.RenderText("{{Step1.Result}}|{{Step1.Result.0}}", context).ShouldBe($"{deepJson}|");
+        _builder.RenderText("{{Step2.Result.data}}", context).ShouldBeEmpty();
+        _builder.RenderText("{{Step2.Result}}", context).ShouldBe(hugeJson);
+    }
 
     [Fact]
     public void Event_data_should_be_inside_an_untrusted_block()
