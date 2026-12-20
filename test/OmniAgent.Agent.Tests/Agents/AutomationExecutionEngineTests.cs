@@ -131,6 +131,43 @@ public class AutomationExecutionEngineTests
     }
 
     [Fact]
+    public async Task Step_should_be_retried_and_reuse_the_tool_call_that_already_changed_something()
+    {
+        var sends = 0;
+        var kernel = CreateIdempotentKernel(
+            Tool(
+                "Send",
+                () =>
+                {
+                    sends++;
+
+                    return "sent";
+                },
+                hasSideEffects: true
+            ),
+            Tool(
+                "SendThenFail",
+                async Task<string> (Kernel kernel) =>
+                {
+                    await kernel.Plugins["Local"]["Send"].InvokeAsync(kernel);
+                    Record("SendThenFail");
+
+                    throw new InvalidOperationException("boom");
+                }
+            )
+        );
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "SendThenFail"));
+        automation.MaxRetries = 1;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        sends.ShouldBe(1);
+        _calls.ShouldBe(["SendThenFail", "SendThenFail"]);
+        result.StepResults.ShouldHaveSingleItem().RetryCount.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Read_only_tool_should_not_mark_a_side_effect()
     {
         var kernel = CreateKernel(Tool("Read", () => "data"));
@@ -839,11 +876,21 @@ public class AutomationExecutionEngineTests
             }
         );
 
-    private static Kernel CreateKernel(params KernelFunction[] functions)
+    private static Kernel CreateKernel(params KernelFunction[] functions) => CreateKernel(false, functions);
+
+    private static Kernel CreateIdempotentKernel(params KernelFunction[] functions) => CreateKernel(true, functions);
+
+    private static Kernel CreateKernel(bool withIdempotency, params KernelFunction[] functions)
     {
         var kernel = new Kernel();
         kernel.ImportPluginFromFunctions("Local", functions);
         kernel.FunctionInvocationFilters.Add(new AutomationRunRecorderFilter());
+
+        if (withIdempotency)
+        {
+            kernel.FunctionInvocationFilters.Add(new ToolIdempotencyFilter());
+        }
+
         kernel.FunctionInvocationFilters.Add(new SideEffectTrackingFilter());
 
         return kernel;

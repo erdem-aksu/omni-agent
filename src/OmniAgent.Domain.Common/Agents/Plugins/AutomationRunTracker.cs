@@ -2,12 +2,16 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.SemanticKernel;
 
 namespace OmniAgent.Agents.Plugins;
 
 public sealed class AutomationRunTracker
 {
     private readonly ConcurrentQueue<AutomationToolCallRecord> _toolCalls = new();
+    private readonly ConcurrentDictionary<string, Task<FunctionResult>> _sideEffectCalls =
+        new(StringComparer.Ordinal);
     private readonly Action<string>? _onBudgetExceeded;
 
     private long _tokens;
@@ -69,6 +73,52 @@ public sealed class AutomationRunTracker
         }
 
         ThrowIfExceeded();
+    }
+
+    // Runs an identical side-effecting call once per run and replays its result afterwards,
+    // so a retried step cannot repeat a side effect that already happened. A failed call is
+    // forgotten and may run again.
+    public async Task<(FunctionResult Result, bool Reused, bool Remembered)> ExecuteSideEffectOnceAsync(
+        string key,
+        Func<Task<FunctionResult>> execute,
+        CancellationToken cancellationToken = default)
+    {
+        if (_sideEffectCalls.TryGetValue(key, out var existing))
+        {
+            return (await existing.WaitAsync(cancellationToken), true, true);
+        }
+
+        if (_sideEffectCalls.Count >= AutomationRunLimits.MaxRememberedToolCalls)
+        {
+            return (await execute(), false, false);
+        }
+
+        var completion = new TaskCompletionSource<FunctionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        if (!_sideEffectCalls.TryAdd(key, completion.Task))
+        {
+            var running = await _sideEffectCalls[key].WaitAsync(cancellationToken);
+
+            return (running, true, true);
+        }
+
+        try
+        {
+            var result = await execute();
+            completion.SetResult(result);
+
+            return (result, false, true);
+        }
+        catch (Exception exception)
+        {
+            _sideEffectCalls.TryRemove(
+                new KeyValuePair<string, Task<FunctionResult>>(key, completion.Task)
+            );
+            completion.SetException(exception);
+            _ = completion.Task.Exception;
+
+            throw;
+        }
     }
 
     public void ThrowIfExceeded()

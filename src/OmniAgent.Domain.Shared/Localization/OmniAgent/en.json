@@ -490,6 +490,7 @@
     "Enum:AutomationToolCallDecision.DeniedByPolicy": "Denied by policy",
     "Enum:AutomationToolCallDecision.None": "None",
     "Enum:AutomationToolCallDecision.Rejected": "Rejected",
+    "Enum:AutomationToolCallDecision.Reused": "Reused",
     "Enum:AutomationType.Api": "API",
     "Enum:AutomationType.EventTriggered": "Event Triggered",
     "Enum:AutomationType.FileWatcher": "File Watcher",

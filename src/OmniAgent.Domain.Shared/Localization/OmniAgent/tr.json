@@ -490,6 +490,7 @@
     "Enum:AutomationToolCallDecision.DeniedByPolicy": "Politika engelledi",
     "Enum:AutomationToolCallDecision.None": "Yok",
     "Enum:AutomationToolCallDecision.Rejected": "Reddedildi",
+    "Enum:AutomationToolCallDecision.Reused": "Yeniden kullanıldı",
     "Enum:AutomationType.Api": "API",
     "Enum:AutomationType.EventTriggered": "Etkinlik Tetiklendi",
     "Enum:AutomationType.FileWatcher": "Dosya İzleyici",

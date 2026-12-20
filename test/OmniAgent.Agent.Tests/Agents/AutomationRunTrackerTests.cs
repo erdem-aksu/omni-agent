@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
+using Microsoft.SemanticKernel;
 using OmniAgent.Agents.Plugins;
 using Shouldly;
 using Xunit;
@@ -7,6 +10,50 @@ namespace OmniAgent.Agents;
 
 public class AutomationRunTrackerTests
 {
+    [Fact]
+    public async Task Repeated_side_effect_call_should_reuse_the_result()
+    {
+        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
+        var executions = 0;
+        var function = KernelFunctionFactory.CreateFromMethod(() => "sent");
+
+        Task<FunctionResult> Execute()
+        {
+            executions++;
+
+            return Task.FromResult(new FunctionResult(function));
+        }
+
+        var first = await tracker.ExecuteSideEffectOnceAsync("key", Execute);
+        var second = await tracker.ExecuteSideEffectOnceAsync("key", Execute);
+
+        executions.ShouldBe(1);
+        first.Reused.ShouldBeFalse();
+        first.Remembered.ShouldBeTrue();
+        second.Reused.ShouldBeTrue();
+        second.Remembered.ShouldBeTrue();
+        second.Result.ShouldBeSameAs(first.Result);
+    }
+
+    [Fact]
+    public async Task Failed_side_effect_call_should_run_again()
+    {
+        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
+        var executions = 0;
+
+        Task<FunctionResult> Fail()
+        {
+            executions++;
+
+            return Task.FromException<FunctionResult>(new InvalidOperationException("boom"));
+        }
+
+        await Should.ThrowAsync<InvalidOperationException>(() => tracker.ExecuteSideEffectOnceAsync("key", Fail));
+        await Should.ThrowAsync<InvalidOperationException>(() => tracker.ExecuteSideEffectOnceAsync("key", Fail));
+
+        executions.ShouldBe(2);
+    }
+
     [Fact]
     public void Exceeding_the_token_limit_should_raise_the_callback_once()
     {

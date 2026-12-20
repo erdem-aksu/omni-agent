@@ -28,7 +28,17 @@ public static class AutomationRunContext
     {
         for (var scope = Current.Value; scope != null; scope = scope.Previous)
         {
-            scope.SideEffectOccurred = true;
+            scope.MarkSideEffect();
+        }
+    }
+
+    public static void MarkSideEffectReplayable()
+    {
+        var automationId = Current.Value?.AutomationId;
+
+        for (var scope = Current.Value; scope != null && scope.AutomationId == automationId; scope = scope.Previous)
+        {
+            scope.MarkSideEffectReplayable();
         }
     }
 

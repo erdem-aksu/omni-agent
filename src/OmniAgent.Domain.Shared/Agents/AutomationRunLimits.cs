@@ -18,6 +18,8 @@ public static class AutomationRunLimits
 
     public const int MaxToolCallsPerRun = 500;
 
+    public const int MaxRememberedToolCalls = 500;
+
     public const int MaxTriggerEntries = 50;
 
     public const int MaxTriggerValueLength = 4000;

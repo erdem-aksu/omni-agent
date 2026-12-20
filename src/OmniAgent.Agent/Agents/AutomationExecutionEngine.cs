@@ -336,6 +336,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             stopwatch.Stop();
             result.Duration = stopwatch.Elapsed;
             result.SideEffectCompleted = runScope.SideEffectOccurred;
+            result.SideEffectsReplayable = runScope.SideEffectsReplayable;
 
             step.Status = result.Success ? AutomationStepStatus.Completed : AutomationStepStatus.Failed;
             step.EndTime = DateTime.UtcNow;
@@ -369,6 +370,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
             var failureResult = StepExecutionResult.CreateFailure(message, stopwatch.Elapsed);
             failureResult.SideEffectCompleted = runScope.SideEffectOccurred;
+            failureResult.SideEffectsReplayable = runScope.SideEffectsReplayable;
             context.StepResults[step.Order] = failureResult;
 
             return failureResult;
@@ -525,7 +527,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
                 return result;
             }
 
-            if (result.SideEffectCompleted)
+            if (result.SideEffectCompleted && !result.SideEffectsReplayable)
             {
                 result.ErrorMessage += " The step is not retried because a tool had already changed something outside the agent.";
                 step.ErrorMessage = result.ErrorMessage;

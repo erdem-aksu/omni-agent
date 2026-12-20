@@ -17,5 +17,8 @@ public enum AutomationToolCallDecision
     DeniedByPolicy = 3,
 
     [Display(Description = $"Enum:{nameof(AutomationToolCallDecision)}.{nameof(Rejected)}")]
-    Rejected = 4
+    Rejected = 4,
+
+    [Display(Description = $"Enum:{nameof(AutomationToolCallDecision)}.{nameof(Reused)}")]
+    Reused = 5
 }
