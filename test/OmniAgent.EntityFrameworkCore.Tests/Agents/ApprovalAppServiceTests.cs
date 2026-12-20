@@ -176,6 +176,49 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         );
     }
 
+    [Fact]
+    public async Task Decide_Should_Record_The_Decider_And_The_Utc_Decision_Time()
+    {
+        var requestId = Guid.Empty;
+        var agentId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var now = ServiceProvider.GetRequiredService<IClock>().Now;
+                var (agent, node) = await CreateAgentAsync();
+                agentId = agent.Id;
+                requestId = (await InsertRequestAsync(agent.Id, node.Id, ApprovalRequestStatus.Pending, now, now.AddMinutes(5))).Id;
+            }
+        );
+
+        var before = ServiceProvider.GetRequiredService<IClock>().Now;
+
+        await WithUnitOfWorkAsync(() => ApprovalService.DecideAsync(new ApprovalDecideDto { Id = requestId, Approved = true }));
+
+        var after = ServiceProvider.GetRequiredService<IClock>().Now;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var request = await ServiceProvider.GetRequiredService<IRepository<ApprovalRequest, Guid>>().GetAsync(requestId);
+
+                request.Status.ShouldBe(ApprovalRequestStatus.Approved);
+                request.DecidedById.ShouldBe(CurrentUserId);
+                request.DecidedAtUtc.ShouldNotBeNull();
+                var decidedAt = request.DecidedAtUtc.Value;
+                decidedAt.Kind.ShouldBe(DateTimeKind.Utc);
+                decidedAt.ShouldBeGreaterThanOrEqualTo(before);
+                decidedAt.ShouldBeLessThanOrEqualTo(after);
+
+                var log = (await ServiceProvider.GetRequiredService<IRepository<AgentLog, Guid>>()
+                        .GetListAsync(x => x.AgentId == agentId))
+                    .ShouldHaveSingleItem();
+                log.Message.ShouldBe($"{AgentLogAuditPrefix.Value} admin approved: Delete 'file'");
+            }
+        );
+    }
+
     private async Task<(Agent Agent, Node Node)> CreateAgentAsync()
     {
         var userRepository = ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>();

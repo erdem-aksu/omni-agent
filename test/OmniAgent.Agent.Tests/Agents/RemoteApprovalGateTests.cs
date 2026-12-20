@@ -74,6 +74,7 @@ public class RemoteApprovalGateTests : IDisposable
         created.AgentId.ShouldBe(agentId);
         created.Action.ShouldBe("Delete file");
         created.PluginName.ShouldBe("FileSystem");
+        created.AnswerRequired.ShouldBeFalse();
         created.ExternalId.ShouldNotBeNullOrWhiteSpace();
         created.ExpiresAtUtc.ShouldBeInRange(before.AddSeconds(59), DateTimeOffset.UtcNow.AddSeconds(61));
         await _approvalAppService.Received(1).GetDecisionForClientAsync(
@@ -191,6 +192,42 @@ public class RemoteApprovalGateTests : IDisposable
 
         answer.ShouldBe("the answer");
         created.ShouldNotBeNull().AnswerRequired.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Answered_request_should_stop_when_rejected()
+    {
+        var gate = CreateGate(Token);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>())
+            .Returns(Decision(ApprovalRequestStatus.Rejected));
+
+        var exception = await Should.ThrowAsync<ArgumentException>(() => gate.EnsureAnsweredAsync("What is the name?", "Automation", 60));
+
+        exception.Message.ShouldBe("The request was rejected by the approver: What is the name?");
+    }
+
+    [Fact]
+    public async Task Answered_request_should_time_out_when_expired()
+    {
+        var gate = CreateGate(Token);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>())
+            .Returns(Decision(ApprovalRequestStatus.Expired));
+
+        var exception = await Should.ThrowAsync<ArgumentException>(() => gate.EnsureAnsweredAsync("What is the name?", "Automation", 60));
+
+        exception.Message.ShouldBe("Approval timed out after 60s: What is the name?");
+    }
+
+    [Fact]
+    public async Task Answered_request_should_return_null_when_approved_without_an_answer()
+    {
+        var gate = CreateGate(Token);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>())
+            .Returns(Decision(ApprovalRequestStatus.Approved));
+
+        var answer = await gate.EnsureAnsweredAsync("What is the name?", "Automation", 60);
+
+        answer.ShouldBeNull();
     }
 
     private static ApprovalClientDecisionDto Decision(ApprovalRequestStatus status, string? answer = null) =>
