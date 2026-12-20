@@ -30,5 +30,7 @@ public interface IAutomationAppService : IApplicationService
 
     Task RerunAsync(Guid runId);
 
+    Task ResumeAsync(Guid runId);
+
     Task<AutomationGenerateStepsResultDto> GenerateStepsWithAiAsync(AutomationGenerateStepsDto input);
 }

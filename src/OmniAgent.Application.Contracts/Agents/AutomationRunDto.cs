@@ -32,6 +32,8 @@ public class AutomationRunDto
 
     public AutomationRunStatus Status { get; set; }
 
+    public bool CanResume { get; set; }
+
     [DisableAuditing]
     public string? ErrorMessage { get; set; }
 

@@ -22,6 +22,10 @@
                     {
                         <span class="oa-badge oa-badge-warning">@L["DryRun"]</span>
                     }
+                    @if (AutomationRunDisplay.GetParentRunId(_run!) is { } parentRunId)
+                    {
+                        <span class="oa-badge oa-badge-light">@L["ResumedFromRun", parentRunId]</span>
+                    }
                 </div>
 
                 <dl class="m-0 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">

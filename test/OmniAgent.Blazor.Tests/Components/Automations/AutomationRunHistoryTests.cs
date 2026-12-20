@@ -61,15 +61,38 @@ public class AutomationRunHistoryTests : AutomationComponentTestBase
         var run = CreateRun(AutomationRunStatus.Completed);
         _runService.GetPagedListAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(Page(run));
 
-        RenderHistory(canRerun: false).FindAll("button").Any(x => x.TextContent.Contains("RunAgain")).ShouldBeFalse();
+        RenderHistory(canTrigger: false).FindAll("button").Any(x => x.TextContent.Contains("RunAgain")).ShouldBeFalse();
 
         _runService.ClearReceivedCalls();
-        var cut = RenderHistory(canRerun: true);
+        var cut = RenderHistory(canTrigger: true);
         await cut.InvokeAsync(() => cut.FindAll("button").Single(x => x.TextContent.Contains("RunAgain")).Click());
 
         await _automationService.Received(1).RerunAsync(run.Id);
         await _runService.Received(2).GetPagedListAsync(Arg.Any<AutomationRunListRequestDto>());
         await Notify.Received(1).Success("AutomationTriggeredSuccessfully", null, null);
+    }
+
+    [Fact]
+    public async Task A_Resumable_Run_Should_Offer_Resume_And_Resuming_Should_Reload_The_History()
+    {
+        var run = CreateRun(AutomationRunStatus.Failed, canResume: true);
+        _runService.GetPagedListAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(Page(run));
+
+        var cut = RenderHistory();
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(x => x.TextContent.Contains("ResumeRun")).Click());
+
+        await _automationService.Received(1).ResumeAsync(run.Id);
+        await _runService.Received(2).GetPagedListAsync(Arg.Any<AutomationRunListRequestDto>());
+        await Notify.Received(1).Success("ResumeTriggeredSuccessfully", null, null);
+    }
+
+    [Fact]
+    public void Resume_Should_Not_Be_Offered_When_The_Run_Cannot_Be_Resumed()
+    {
+        var run = CreateRun(AutomationRunStatus.Failed);
+        _runService.GetPagedListAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(Page(run));
+
+        RenderHistory().FindAll("button").Any(x => x.TextContent.Contains("ResumeRun")).ShouldBeFalse();
     }
 
     [Fact]
@@ -110,18 +133,18 @@ public class AutomationRunHistoryTests : AutomationComponentTestBase
         );
     }
 
-    private IRenderedComponent<AutomationRunHistory> RenderHistory(bool canRerun = true) =>
+    private IRenderedComponent<AutomationRunHistory> RenderHistory(bool canTrigger = true) =>
         Render<AutomationRunHistory>(
             parameters => parameters
                 .Add(x => x.AutomationId, AutomationId)
                 .Add(x => x.AgentId, AgentId)
-                .Add(x => x.CanRerun, canRerun)
+                .Add(x => x.CanTrigger, canTrigger)
         );
 
     private static PagedListDto<AutomationRunDto> Page(params AutomationRunDto[] runs) =>
         new(runs, runs.Length, 5);
 
-    private static AutomationRunDto CreateRun(AutomationRunStatus status) =>
+    private static AutomationRunDto CreateRun(AutomationRunStatus status, bool canResume = false) =>
         new()
         {
             Id = Guid.NewGuid(),
@@ -130,6 +153,7 @@ public class AutomationRunHistoryTests : AutomationComponentTestBase
             AutomationName = "Nightly",
             TriggerType = AutomationType.Manual,
             StartTime = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc),
-            Status = status
+            Status = status,
+            CanResume = canResume
         };
 }

@@ -28,6 +28,10 @@
                 {
                     <li @key="run.Id" class="flex flex-wrap items-center gap-3 py-3">
                         <span class="@($"oa-badge {AutomationRunDisplay.GetBadgeClass(run.Status)}")">@run.Status.GetLocalizedName(L)</span>
+                        @if (AutomationRunDisplay.GetParentRunId(run) is { } parentRunId)
+                        {
+                            <span class="oa-badge oa-badge-light" title="@parentRunId">@L["ResumedRun"]</span>
+                        }
                         <span class="min-w-0 flex-1">
                             <span class="block text-sm font-medium">@FormatDateTime(run.StartTime, "G")</span>
                             <span class="block text-xs text-muted">
@@ -50,8 +54,12 @@
                             {
                                 <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Cancel" OnClick="@(() => CancelAsync(run))">@L["CancelRun"]</MudButton>
                             }
-                            else if (CanRerun)
+                            else if (CanTrigger)
                             {
+                                @if (run.CanResume)
+                                {
+                                    <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@(() => ResumeAsync(run))">@L["ResumeRun"]</MudButton>
+                                }
                                 <MudButton Variant="Variant.Text" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.Replay" OnClick="@(() => RerunAsync(run))">@L["RunAgain"]</MudButton>
                             }
                         </div>

@@ -12,6 +12,7 @@ public class AgentEventHandler :
     ILocalEventHandler<AutomationManualTriggerEventData>,
     ILocalEventHandler<AutomationRunCancelEventData>,
     ILocalEventHandler<AutomationRerunEventData>,
+    ILocalEventHandler<AutomationResumeEventData>,
     ITransientDependency
 {
     private IHubContext<AgentHub> HubContext { get; }
@@ -37,6 +38,18 @@ public class AgentEventHandler :
             eventData.TriggerEventName,
             eventData.EventData,
             eventData.Parameters
+        );
+
+    public Task HandleEventAsync(AutomationResumeEventData eventData) =>
+        SendAsync(
+            eventData.AgentId,
+            "ResumeAutomation",
+            eventData.AutomationId,
+            eventData.TriggerEventName,
+            eventData.EventData,
+            eventData.Parameters,
+            eventData.ParentRunId,
+            eventData.Steps
         );
 
     private async Task SendAsync(Guid agentId, string method, params object?[] arguments)

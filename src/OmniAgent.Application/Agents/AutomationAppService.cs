@@ -347,6 +347,60 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         );
     }
 
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task ResumeAsync(Guid runId)
+    {
+        var run = await _automationRunRepository.GetAsync(x => x.Id == runId, q => q.Include(x => x.Steps));
+
+        if (!run.Status.IsResumable())
+        {
+            throw new UserFriendlyException(L["RunCannotBeResumed"]);
+        }
+
+        var steps = run.Steps
+            .Where(x => x.Status == AutomationStepStatus.Completed || x.SideEffectCompleted)
+            .OrderBy(x => x.Order)
+            .Select(
+                x => new AutomationStepResumeData
+                {
+                    Order = x.Order,
+                    Success = x.Status == AutomationStepStatus.Completed,
+                    Result = x.OutputSummary,
+                    ErrorMessage = x.ErrorMessage,
+                    Duration = x.Duration ?? TimeSpan.Zero,
+                    RetryCount = x.RetryCount,
+                    SideEffectCompleted = x.SideEffectCompleted
+                }
+            )
+            .ToList();
+
+        if (!steps.Any(x => x.Success))
+        {
+            throw new UserFriendlyException(L["RunHasNoCompletedStep"]);
+        }
+
+        using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
+
+        var automation = await PrepareTriggerAsync(run.AutomationId, manualOnly: false);
+
+        // The resumed run keeps the parent's trigger input but starts with a fresh timeout and budget,
+        // because it only performs the remaining steps and the parent's consumed time and tokens are not tracked per step.
+        await _localEventBus.PublishAsync(
+            new AutomationResumeEventData
+            {
+                AgentId = automation.AgentId,
+                AutomationId = automation.Id,
+                ParentRunId = run.Id,
+                TriggerEventName = run.TriggerEventName,
+                EventData = WithoutMaskedValues(run.TriggerEventData),
+                Parameters = WithoutMaskedValues(run.TriggerParameters),
+                Steps = steps
+            },
+            false
+        );
+    }
+
     // Runs stored before trigger values were kept intact hold masked placeholders, which must not be replayed as if they were real input.
     private static Dictionary<string, string?> WithoutMaskedValues(Dictionary<string, string?> values) =>
         values

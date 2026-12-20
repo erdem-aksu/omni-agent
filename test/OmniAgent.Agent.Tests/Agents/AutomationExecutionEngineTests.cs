@@ -251,6 +251,93 @@ public class AutomationExecutionEngineTests
         _calls.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(StepExecutionMode.Sequential)]
+    [InlineData(StepExecutionMode.Parallel)]
+    public async Task Resume_should_skip_seeded_steps_and_only_run_the_remaining_ones(StepExecutionMode mode)
+    {
+        var kernel = CreateKernel(Recorder("A"), Recorder("B"), Recorder("C"));
+        var automation = CreateAutomation(mode, Step(1, "A"), Step(2, "B"), Step(3, "C"));
+        var context = CreateContext(kernel, automation);
+        context.AddResumedStepResult(1, StepExecutionResult.CreateSuccess("done"));
+
+        var result = await _engine.ExecuteAutomationAsync(context);
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["B", "C"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Resume_should_not_run_a_step_that_already_completed_a_side_effect()
+    {
+        var kernel = CreateKernel(Recorder("Send"), Recorder("After"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Send"), Step(2, "After"));
+        var context = CreateContext(kernel, automation);
+        var failed = StepExecutionResult.CreateFailure("boom");
+        failed.SideEffectCompleted = true;
+        context.AddResumedStepResult(1, failed);
+
+        var result = await _engine.ExecuteAutomationAsync(context);
+
+        result.Success.ShouldBeFalse();
+        _calls.ShouldBeEmpty();
+        result.StepResults.First().ErrorMessage.ShouldNotBeNull().ShouldContain("not run again");
+    }
+
+    [Fact]
+    public async Task Resume_should_expose_seeded_results_to_for_each()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            Step(1, "List"),
+            new AutomationStepDto
+            {
+                Order = 2,
+                Name = "Echo",
+                Action = "Local-Echo",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                Dependencies = [1],
+                ForEachItems = "{{Step1.Result}}",
+                Parameters = [new AutomationStepParameterDto { Name = "text", Value = "{{Item}}", IsTemplate = true }]
+            }
+        );
+        var context = CreateContext(kernel, automation);
+        context.AddResumedStepResult(1, StepExecutionResult.CreateSuccess("[\"x\",\"y\"]"));
+
+        var result = await _engine.ExecuteAutomationAsync(context);
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["x", "y"]);
+    }
+
+    [Fact]
+    public async Task Resume_should_expose_seeded_results_to_conditions_and_templates()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            Step(1, "Seed"),
+            new AutomationStepDto
+            {
+                Order = 2,
+                Name = "Echo",
+                Action = "Local-Echo",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                Dependencies = [1],
+                Condition = "StepResults.Step1.Success",
+                Parameters = [new AutomationStepParameterDto { Name = "text", Value = "{{Step1.Result}}", IsTemplate = true }]
+            }
+        );
+        var context = CreateContext(kernel, automation);
+        context.AddResumedStepResult(1, StepExecutionResult.CreateSuccess("hello"));
+
+        var result = await _engine.ExecuteAutomationAsync(context);
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["hello"]);
+    }
+
     [Fact]
     public async Task Sequential_mode_should_follow_step_order_instead_of_list_position()
     {

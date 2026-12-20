@@ -50,12 +50,24 @@ public class AutomationRunAppService : OmniAgentAppService, IAutomationRunAppSer
                 query: q => q.OrderByDescending(x => x.StartTime).ThenByDescending(x => x.Id)
             );
 
-        return new PagedListDto<AutomationRunDto>(
-            page.Items.Select(ObjectMapper.Map<AutomationRun, AutomationRunDto>).ToList(),
-            page.TotalCount,
-            page.PageSize,
-            page.PageIndex
-        );
+        var items = page.Items.Select(ObjectMapper.Map<AutomationRun, AutomationRunDto>).ToList();
+        var candidateRunIds = items.Where(x => x.Status.IsResumable()).Select(x => x.Id).ToList();
+
+        if (candidateRunIds.Count > 0)
+        {
+            var runIdsWithCompletedStep = (await AsyncExecuter.ToListAsync(
+                (await _automationRunRepository.GetQueryableAsync())
+                .Where(x => candidateRunIds.Contains(x.Id) && x.Steps.Any(s => s.Status == AutomationStepStatus.Completed))
+                .Select(x => x.Id)
+            )).ToHashSet();
+
+            foreach (var item in items.Where(x => runIdsWithCompletedStep.Contains(x.Id)))
+            {
+                item.CanResume = true;
+            }
+        }
+
+        return new PagedListDto<AutomationRunDto>(items, page.TotalCount, page.PageSize, page.PageIndex);
     }
 
     [Authorize]
@@ -71,6 +83,7 @@ public class AutomationRunAppService : OmniAgentAppService, IAutomationRunAppSer
 
         var dto = ObjectMapper.Map<AutomationRun, AutomationRunDto>(run);
         dto.Steps = dto.Steps.OrderBy(x => x.Order).ToList();
+        dto.CanResume = dto.Status.IsResumable() && dto.Steps.Any(x => x.Status == AutomationStepStatus.Completed);
 
         foreach (var step in dto.Steps)
         {

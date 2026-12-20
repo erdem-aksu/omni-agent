@@ -736,7 +736,7 @@
 
         @if (!IsNew)
         {
-            <AutomationRunHistory AutomationId="@Id!.Value" AgentId="@ExistingAgentId" CanRerun="@(EditingEntity.IsActive)"/>
+            <AutomationRunHistory AutomationId="@Id!.Value" AgentId="@ExistingAgentId" CanTrigger="@(EditingEntity.IsActive)"/>
         }
     </div>
 

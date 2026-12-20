@@ -20,6 +20,8 @@ public class AutomationExecutionContext
 
     public ConcurrentDictionary<int, StepExecutionResult> StepResults { get; set; } = new();
 
+    public HashSet<int> ResumedStepOrders { get; } = [];
+
     public Dictionary<string, object?> GlobalContext { get; set; } = new();
 
     public Dictionary<string, object?> UserContext { get; set; } = new();
@@ -35,4 +37,10 @@ public class AutomationExecutionContext
     public int TotalAIInteractions { get; set; }
 
     public int TotalToolCalls { get; set; }
+
+    public void AddResumedStepResult(int order, StepExecutionResult result)
+    {
+        StepResults[order] = result;
+        ResumedStepOrders.Add(order);
+    }
 }

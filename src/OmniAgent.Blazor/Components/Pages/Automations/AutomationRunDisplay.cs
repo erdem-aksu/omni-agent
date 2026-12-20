@@ -5,6 +5,11 @@ namespace OmniAgent.Blazor.Components.Pages.Automations;
 
 public static class AutomationRunDisplay
 {
+    public static Guid? GetParentRunId(AutomationRunDto run) =>
+        run.TriggerEventData.TryGetValue(AutomationRunTriggerKeys.ParentRunId, out var value) && Guid.TryParse(value, out var parentRunId)
+            ? parentRunId
+            : null;
+
     public static string FormatDuration(TimeSpan? value) =>
         value switch
         {

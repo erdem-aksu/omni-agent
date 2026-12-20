@@ -23,7 +23,7 @@ public partial class AutomationRunHistory
     public Guid AgentId { get; set; }
 
     [Parameter]
-    public bool CanRerun { get; set; }
+    public bool CanTrigger { get; set; }
 
     private PagedListDto<AutomationRunDto> Items { get; set; } = new();
 
@@ -92,6 +92,21 @@ public partial class AutomationRunHistory
             await AutomationAppService.RerunAsync(run.Id);
 
             await Notify.Success(L["AutomationTriggeredSuccessfully"]);
+            await LoadAsync(0);
+        }
+        catch (Exception ex)
+        {
+            await HandleErrorAsync(ex);
+        }
+    }
+
+    private async Task ResumeAsync(AutomationRunDto run)
+    {
+        try
+        {
+            await AutomationAppService.ResumeAsync(run.Id);
+
+            await Notify.Success(L["ResumeTriggeredSuccessfully"]);
             await LoadAsync(0);
         }
         catch (Exception ex)

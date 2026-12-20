@@ -183,6 +183,18 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
             StepExecutionResult stepResult;
 
+            if (context.ResumedStepOrders.Contains(step.Order))
+            {
+                stepResult = GetResumedResult(context, step);
+
+                if (!stepResult.Success && !ShouldContinueAfterStep(step, context))
+                {
+                    break;
+                }
+
+                continue;
+            }
+
             if (await TryBlockStepAsync(step, context) is { } blockedResult)
             {
                 stepResult = blockedResult;
@@ -230,7 +242,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         {
             var stepResult = await stepTasks[step.Order];
 
-            if (!stepResult.Success && !stepResult.Skipped)
+            if (!stepResult.Success && !stepResult.Skipped && !context.ResumedStepOrders.Contains(step.Order))
             {
                 await ApplyStepErrorPolicyAsync(step, stepResult, context, cancellationToken);
             }
@@ -243,6 +255,11 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         Dictionary<int, Task<StepExecutionResult>> stepTasks,
         CancellationToken cancellationToken)
     {
+        if (context.ResumedStepOrders.Contains(step.Order))
+        {
+            return GetResumedResult(context, step);
+        }
+
         var dependencyTasks = step.Dependencies.Select(dep => stepTasks[dep]).ToArray();
         if (dependencyTasks.Length > 0)
         {
@@ -592,6 +609,13 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             return;
         }
 
+        if (context.ResumedStepOrders.Contains(compensationStep.Order))
+        {
+            AppendPolicyNote(step, stepResult, $" The compensation step {compensateOrder} was not run again because it already ran in the original run.");
+
+            return;
+        }
+
         var compensationResult = await ExecuteStepWithRetryAsync(compensationStep, context, cancellationToken);
 
         AppendPolicyNote(
@@ -601,6 +625,22 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
                 ? $" Compensation step {compensateOrder} ('{compensationStep.Name}') completed."
                 : $" Compensation step {compensateOrder} ('{compensationStep.Name}') failed: {compensationResult.ErrorMessage ?? "Unknown error"}"
         );
+    }
+
+    private static StepExecutionResult GetResumedResult(AutomationExecutionContext context, AutomationStepDto step)
+    {
+        var result = context.StepResults[step.Order];
+
+        step.Status = result.Success ? AutomationStepStatus.Completed : AutomationStepStatus.Failed;
+        step.ErrorMessage = result.ErrorMessage;
+
+        if (!result.Success && result.SideEffectCompleted)
+        {
+            result.ErrorMessage += " The step was not run again because it had already changed something outside the agent.";
+            step.ErrorMessage = result.ErrorMessage;
+        }
+
+        return result;
     }
 
     private static void AppendPolicyNote(AutomationStepDto step, StepExecutionResult stepResult, string note)

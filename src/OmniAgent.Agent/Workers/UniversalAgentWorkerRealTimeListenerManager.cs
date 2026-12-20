@@ -453,6 +453,80 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
                 }
             );
 
+            _hubConnection.On<Guid, string?, Dictionary<string, string?>, Dictionary<string, string?>, Guid, List<AutomationStepResumeData>>(
+                "ResumeAutomation",
+                (automationId, eventName, eventData, parameters, parentRunId, steps) =>
+                {
+                    Task.Run(
+                        async () =>
+                        {
+                            var automation = Worker.Agent.Automations.FirstOrDefault(g => g.Id == automationId && g.IsActive);
+
+                            try
+                            {
+                                if (automation == null)
+                                {
+                                    await Worker.CreateAgentLogAsync(
+                                        L("AgentLog.ManualAutomationNotFound"),
+                                        p => p.AddProperty("AutomationId", automationId)
+                                    );
+                                    return;
+                                }
+
+                                var context = CreateContext(automation);
+
+                                // The parent run is linked through the stored trigger data, which is an existing JSON field.
+                                // It is added first so a run with the maximum number of trigger entries cannot truncate it.
+                                var triggerData = new Dictionary<string, string?> { [AutomationRunTriggerKeys.ParentRunId] = parentRunId.ToString() };
+                                foreach (var entry in eventData)
+                                {
+                                    triggerData[entry.Key] = entry.Value;
+                                }
+
+                                if (!string.IsNullOrEmpty(eventName))
+                                {
+                                    context.GlobalContext["EventName"] = eventName;
+                                }
+
+                                context.GlobalContext["EventData"] = triggerData;
+
+                                foreach (var param in parameters)
+                                {
+                                    context.UserContext[param.Key] = param.Value;
+                                }
+
+                                foreach (var step in steps)
+                                {
+                                    context.AddResumedStepResult(
+                                        step.Order,
+                                        new StepExecutionResult
+                                        {
+                                            Success = step.Success,
+                                            Result = step.Result,
+                                            ErrorMessage = step.ErrorMessage,
+                                            Duration = step.Duration,
+                                            RetryCount = step.RetryCount,
+                                            SideEffectCompleted = step.SideEffectCompleted
+                                        }
+                                    );
+                                }
+
+                                await Worker.EnqueueAutomationAsync(context, StoppingToken);
+                            }
+                            catch (Exception ex)
+                            {
+                                await Worker.CreateAgentLogAsync(
+                                    L("AgentLog.ErrorProcessingManualAutomation"),
+                                    p => p.AddProperty("AutomationName", automation?.Name ?? automationId.ToString())
+                                        .AddProperty("Exception", ex.Message)
+                                );
+                            }
+                        },
+                        StoppingToken
+                    );
+                }
+            );
+
             _hubConnection.On<Guid?>("CancelAutomationRuns", runId => Worker.CancelRuns(runId));
 
             _hubConnection.On<McpStdioTestDto, McpServerTestResultDto>(
