@@ -89,6 +89,14 @@ public class StaleAutomationRunJob : IStaleAutomationRunJob, ITransientDependenc
             }
         }
 
+        var runningSteps = await _automationRunRepository.AsyncExecuter.ToListAsync(
+            (await _automationRunRepository.GetQueryableAsync())
+                .Where(x => failedRunIds.Contains(x.Id))
+                .SelectMany(x => x.Steps)
+                .Where(x => x.Status == AutomationStepStatus.InProgress)
+                .Select(x => new { x.Id, x.StartTime })
+        );
+
         await (await _automationRunRepository.GetQueryableAsync())
             .Where(x => failedRunIds.Contains(x.Id))
             .SelectMany(x => x.Steps)
@@ -97,6 +105,22 @@ public class StaleAutomationRunJob : IStaleAutomationRunJob, ITransientDependenc
                 .SetProperty(x => x.Status, AutomationStepStatus.Failed)
                 .SetProperty(x => x.EndTime, now)
                 .SetProperty(x => x.ErrorMessage, message));
+
+        foreach (var step in runningSteps)
+        {
+            if (step.StartTime is not { } startTime)
+            {
+                continue;
+            }
+
+            var stepDuration = now - startTime;
+
+            await (await _automationRunRepository.GetQueryableAsync())
+                .Where(x => failedRunIds.Contains(x.Id))
+                .SelectMany(x => x.Steps)
+                .Where(x => x.Id == step.Id && x.Status == AutomationStepStatus.Failed && x.Duration == null)
+                .ExecuteUpdateAsync(b => b.SetProperty(x => x.Duration, stepDuration));
+        }
 
         await unitOfWork.CompleteAsync();
 

@@ -61,6 +61,9 @@ public class StaleAutomationRunJobTests : OmniAgentEntityFrameworkCoreTestBase
         var storedRunningStep = stored.Steps.Single(x => x.Id == runningStep.Id);
         storedRunningStep.Status.ShouldBe(AutomationStepStatus.Failed);
         storedRunningStep.EndTime.ShouldNotBeNull();
+        storedRunningStep.Duration.ShouldNotBeNull();
+        storedRunningStep.Duration.Value.TotalMinutes.ShouldBeGreaterThan(24);
+        storedRunningStep.Duration.Value.TotalMinutes.ShouldBeLessThan(26);
         storedRunningStep.ErrorMessage.ShouldNotBeNullOrEmpty();
 
         var storedFinishedStep = stored.Steps.Single(x => x.Id == finishedStep.Id);
