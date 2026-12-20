@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.ChatCompletion;
 using NSubstitute;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Plugins;
@@ -620,6 +621,163 @@ public class AutomationExecutionEngineTests
             .DelegateAutomationStepAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Step_timeout_should_cancel_a_long_step()
+    {
+        var kernel = CreateKernel(
+            Tool(
+                "Hang",
+                async (CancellationToken token) =>
+                {
+                    await Task.Delay(Timeout.Infinite, token);
+
+                    return "never";
+                }
+            ),
+            Recorder("B")
+        );
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Hang"), Step(2, "B"));
+        automation.Steps[0].TimeoutSeconds = 1;
+        var context = CreateContext(kernel, automation);
+
+        var result = await _engine.ExecuteAutomationAsync(context);
+
+        result.Success.ShouldBeFalse();
+        result.Message.ShouldNotBeNull().ShouldContain("The step 'Step 1' timed out after 1 seconds");
+        context.TimedOut.ShouldBeFalse();
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Continue_policy_should_keep_the_run_going()
+    {
+        var kernel = CreateKernel(Tool("Fail", string () => throw new InvalidOperationException("boom")), Recorder("B"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Fail"), Step(2, "B"));
+        automation.Steps[0].ErrorPolicy = AutomationStepErrorPolicy.Continue;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        _calls.ShouldBe(["B"]);
+        result.Message.ShouldNotBeNull().ShouldContain("Step 2: Completed");
+        result.StepResults.First().ErrorMessage.ShouldNotBeNull().ShouldContain("Continue error policy");
+    }
+
+    [Fact]
+    public async Task Compensate_policy_should_run_the_compensation_step_when_the_step_fails()
+    {
+        var kernel = CreateKernel(Tool("Fail", string () => throw new InvalidOperationException("boom")), Recorder("Cleanup"), Recorder("After"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Fail"), Step(2, "Cleanup"), Step(3, "After"));
+        automation.Steps[0].ErrorPolicy = AutomationStepErrorPolicy.Compensate;
+        automation.Steps[0].CompensateStepOrder = 2;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        _calls.ShouldBe(["Cleanup"]);
+        result.StepResults.First().ErrorMessage.ShouldNotBeNull().ShouldContain("Compensation step 2 ('Step 2') completed");
+    }
+
+    [Fact]
+    public async Task Compensate_policy_should_not_run_the_compensation_step_when_the_step_succeeds()
+    {
+        var kernel = CreateKernel(Recorder("A"), Recorder("Cleanup"), Recorder("After"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "A"), Step(2, "Cleanup"), Step(3, "After"));
+        automation.Steps[0].ErrorPolicy = AutomationStepErrorPolicy.Compensate;
+        automation.Steps[0].CompensateStepOrder = 2;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["A", "Cleanup", "After"]);
+        result.StepResults.First().ErrorMessage.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Compensate_policy_should_report_a_failed_compensation_step()
+    {
+        var kernel = CreateKernel(
+            Tool("Fail", string () => throw new InvalidOperationException("boom")),
+            Tool("Cleanup", string () => throw new InvalidOperationException("cleanup failed"))
+        );
+        var automation = CreateAutomation(StepExecutionMode.Sequential, Step(1, "Fail"), Step(2, "Cleanup"));
+        automation.Steps[0].ErrorPolicy = AutomationStepErrorPolicy.Compensate;
+        automation.Steps[0].CompensateStepOrder = 2;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        var errorMessage = result.StepResults.First().ErrorMessage.ShouldNotBeNull();
+        errorMessage.ShouldContain("Compensation step 2 ('Step 2') failed");
+        errorMessage.ShouldContain("cleanup failed");
+    }
+
+    [Fact]
+    public async Task Retry_prompt_should_contain_the_previous_error()
+    {
+        var histories = new List<List<string>>();
+        var kernel = CreateKernelWithChat(new FlakyChat(histories));
+        var automation = CreateAutomation(
+            StepExecutionMode.Sequential,
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "AI",
+                Description = "Do it",
+                ExecutionType = AutomationStepExecutionType.AIAssisted
+            }
+        );
+        automation.MaxRetries = 1;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        histories.Count.ShouldBe(2);
+        histories[0].ShouldNotContain(x => x.Contains("first attempt fails"));
+        histories[1].Last().ShouldContain("first attempt fails");
+    }
+
+    private static Kernel CreateKernelWithChat(IChatCompletionService chat)
+    {
+        var builder = Kernel.CreateBuilder();
+        builder.Services.AddSingleton(chat);
+        var kernel = builder.Build();
+        kernel.FunctionInvocationFilters.Add(new AutomationRunRecorderFilter());
+        kernel.FunctionInvocationFilters.Add(new SideEffectTrackingFilter());
+
+        return kernel;
+    }
+
+    private sealed class FlakyChat(List<List<string>> histories) : IChatCompletionService
+    {
+        private int _calls;
+
+        public IReadOnlyDictionary<string, object?> Attributes { get; } = new Dictionary<string, object?>();
+
+        public Task<IReadOnlyList<ChatMessageContent>> GetChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default)
+        {
+            histories.Add(chatHistory.Select(x => x.Content ?? string.Empty).ToList());
+
+            if (++_calls == 1)
+            {
+                throw new InvalidOperationException("first attempt fails");
+            }
+
+            return Task.FromResult<IReadOnlyList<ChatMessageContent>>([new ChatMessageContent(AuthorRole.Assistant, "done")]);
+        }
+
+        public IAsyncEnumerable<StreamingChatMessageContent> GetStreamingChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
     private static AutomationStepDto DelegateStep() =>
         new()
         {
@@ -718,6 +876,6 @@ public class AutomationExecutionEngineTests
         {
             Kernel = kernel,
             Automation = automation,
-            Agent = new AgentDto { Name = "Bot", Description = "Bot" }
+            Agent = new AgentDto { Name = "Bot", Description = "Bot", ModelConfig = new AgentModelConfigDto() }
         };
 }

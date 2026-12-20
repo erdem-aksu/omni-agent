@@ -103,5 +103,42 @@ public class AutomationUpsertDtoValidator : FluentValidatorBase<AutomationUpsert
             .WithMessage(L["Validation:ListCountExceedsLimit", 100])
             .WithName(L["AutomationSteps"])
             .ForEach(x => x.SetValidator(new AutomationStepUpsertDtoValidator(LazyServiceProvider)));
+        RuleForEach(t => t.Steps)
+            .Custom(
+                (step, ruleContext) =>
+                {
+                    if (step.CompensateStepOrder is not { } compensateOrder)
+                    {
+                        return;
+                    }
+
+                    if (ruleContext.InstanceToValidate.Steps.Any(s => s.Order == compensateOrder && !ReferenceEquals(s, step)))
+                    {
+                        return;
+                    }
+
+                    ruleContext.AddFailure(
+                        nameof(AutomationStepUpsertDto.CompensateStepOrder),
+                        L["Validation:CompensateStepMustExist"]
+                    );
+                }
+            );
+        RuleForEach(t => t.Steps)
+            .Custom(
+                (step, ruleContext) =>
+                {
+                    var automationTimeout = ruleContext.InstanceToValidate.Timeout;
+
+                    if (step.TimeoutSeconds is not { } seconds || automationTimeout is not { } timeout || seconds <= timeout.TotalSeconds)
+                    {
+                        return;
+                    }
+
+                    ruleContext.AddFailure(
+                        nameof(AutomationStepUpsertDto.TimeoutSeconds),
+                        L["Validation:StepTimeoutExceedsAutomationTimeout", (int) timeout.TotalSeconds]
+                    );
+                }
+            );
     }
 }

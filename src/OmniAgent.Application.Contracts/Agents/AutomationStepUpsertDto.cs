@@ -23,4 +23,10 @@ public class AutomationStepUpsertDto
     public string? Condition { get; set; }
 
     public bool IsConditionAIAssisted { get; set; }
+
+    public int? TimeoutSeconds { get; set; }
+
+    public AutomationStepErrorPolicy ErrorPolicy { get; set; }
+
+    public int? CompensateStepOrder { get; set; }
 }

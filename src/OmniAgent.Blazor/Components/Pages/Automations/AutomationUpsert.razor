@@ -486,6 +486,37 @@
                                             <MudTextField T="string" @bind-Value="step.ForEachItems" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@L["StepForEachItemsPlaceholder"]"/>
                                             <p class="mt-1 block text-xs text-muted">@L["StepForEachItemsHelp"]</p>
                                         </div>
+                                        <div class="col-span-12 sm:col-span-4">
+                                            <label class="mb-1 block text-sm font-medium">@L["StepTimeoutSeconds"]</label>
+                                            <MudNumericField T="int?" @bind-Value="step.TimeoutSeconds" Min="1" Max="@GetMaxStepTimeoutSeconds()" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                            <p class="mt-1 block text-xs text-muted">@L["StepTimeoutSecondsHelp"]</p>
+                                            <ValidationMessage For="@(() => step.TimeoutSeconds)" class="oa-field-error"/>
+                                        </div>
+                                        <div class="col-span-12 sm:col-span-8">
+                                            <label class="mb-1 block text-sm font-medium">@L["StepErrorPolicy"]</label>
+                                            <div class="flex divide-x divide-slate-300 overflow-hidden rounded-lg border border-slate-300 dark:divide-white/15 dark:border-white/15" role="radiogroup" aria-label="@L["StepErrorPolicy"]">
+                                                @foreach (var errorPolicy in GetEnumSelectList<AutomationStepErrorPolicy>())
+                                                {
+                                                    var selected = step.ErrorPolicy == errorPolicy.Value;
+                                                    <button type="button" role="radio" aria-checked="@selected" class="flex-1 border-0 px-2 py-2.5 text-center text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => step.ErrorPolicy = errorPolicy.Value)">@errorPolicy.Name</button>
+                                                }
+                                            </div>
+                                            <p class="mt-1 block text-xs text-muted">@L["StepErrorPolicyHelp"]</p>
+                                        </div>
+                                        @if (step.ErrorPolicy == AutomationStepErrorPolicy.Compensate)
+                                        {
+                                            <div class="col-span-12">
+                                                <label class="mb-1 block text-sm font-medium">@L["CompensateStep"]</label>
+                                                <MudSelect T="int?" @bind-Value="step.CompensateStepOrder" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                    @foreach (var candidate in EditingEntity.Steps.Where(s => s.Order != step.Order).OrderBy(s => s.Order))
+                                                    {
+                                                        <MudSelectItem T="int?" Value="@((int?) candidate.Order)">@GetStepTitle(candidate)</MudSelectItem>
+                                                    }
+                                                </MudSelect>
+                                                <p class="mt-1 block text-xs text-muted">@L["CompensateStepHelp"]</p>
+                                                <ValidationMessage For="@(() => step.CompensateStepOrder)" class="oa-field-error"/>
+                                            </div>
+                                        }
                                     </div>
 
                                     <div>

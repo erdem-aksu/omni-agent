@@ -28,6 +28,12 @@ public class AutomationStepDto
 
     public bool IsConditionAIAssisted { get; set; }
 
+    public int? TimeoutSeconds { get; set; }
+
+    public AutomationStepErrorPolicy ErrorPolicy { get; set; }
+
+    public int? CompensateStepOrder { get; set; }
+
     public string? Result { get; set; }
 
     public string? ErrorMessage { get; set; }
@@ -64,6 +70,9 @@ public class AutomationStepDto
             ErrorMessage = ErrorMessage,
             StartTime = StartTime,
             EndTime = EndTime,
-            RetryCount = RetryCount
+            RetryCount = RetryCount,
+            TimeoutSeconds = TimeoutSeconds,
+            ErrorPolicy = ErrorPolicy,
+            CompensateStepOrder = CompensateStepOrder
         };
 }

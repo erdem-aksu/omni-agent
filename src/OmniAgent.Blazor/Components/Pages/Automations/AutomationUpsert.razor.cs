@@ -669,7 +669,8 @@ public partial class AutomationUpsert
         || (step.ExecutionType == AutomationStepExecutionType.Direct && string.IsNullOrWhiteSpace(step.Action))
         || (step.ExecutionType is AutomationStepExecutionType.AIAssisted or AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput && string.IsNullOrWhiteSpace(step.Description))
         || (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent
-            && (string.IsNullOrWhiteSpace(step.Description) || GetDelegateTargetAgentId(step) == null));
+            && (string.IsNullOrWhiteSpace(step.Description) || GetDelegateTargetAgentId(step) == null))
+        || (step.ErrorPolicy == AutomationStepErrorPolicy.Compensate && step.CompensateStepOrder == null);
 
     private string GetSummary()
     {
@@ -850,6 +851,11 @@ public partial class AutomationUpsert
         set => EditingEntity.Timeout = value.HasValue ? TimeSpan.FromSeconds(value.Value) : null;
     }
 
+    private int GetMaxStepTimeoutSeconds() =>
+        EditingEntity.Timeout is { TotalSeconds: >= 1 } timeout
+            ? Math.Min(AutomationRunLimits.MaxStepTimeoutSeconds, (int) timeout.TotalSeconds)
+            : AutomationRunLimits.MaxStepTimeoutSeconds;
+
     private EventCallback<bool> BoolParamSwitchChanged(AutomationStepParameterDto param) =>
         EventCallback.Factory.Create<bool>(this, o => param.Value = TypeConversionHelper.ChangeType<string>(o));
 
@@ -913,6 +919,12 @@ public partial class AutomationUpsert
     private void RemoveStep(AutomationStepUpsertDto step)
     {
         EditingEntity.Steps.Remove(step);
+
+        foreach (var remaining in EditingEntity.Steps.Where(s => s.CompensateStepOrder == step.Order))
+        {
+            remaining.CompensateStepOrder = null;
+        }
+
         _expandedSteps.Remove(step);
         ReorderSteps();
     }
@@ -956,6 +968,9 @@ public partial class AutomationUpsert
             ForEachItems = step.ForEachItems,
             Condition = step.Condition,
             IsConditionAIAssisted = step.IsConditionAIAssisted,
+            TimeoutSeconds = step.TimeoutSeconds,
+            ErrorPolicy = step.ErrorPolicy,
+            CompensateStepOrder = step.CompensateStepOrder,
             Order = step.Order,
         };
 
@@ -982,17 +997,22 @@ public partial class AutomationUpsert
         }
 
         var newDependencies = new Dictionary<AutomationStepUpsertDto, List<int>>();
+        var newCompensations = new Dictionary<AutomationStepUpsertDto, int?>();
         foreach (var s in orderedSteps)
         {
             newDependencies[s] = [.. s.Dependencies
                 .Where(d => stepByOldOrder.TryGetValue(d, out var target) && newOrderByStep[target] < newOrderByStep[s])
                 .Select(d => newOrderByStep[stepByOldOrder[d]])
                 .Distinct()];
+            newCompensations[s] = s.CompensateStepOrder is { } compensateOrder && stepByOldOrder.TryGetValue(compensateOrder, out var compensationTarget)
+                ? newOrderByStep[compensationTarget]
+                : null;
         }
 
         foreach (var s in orderedSteps)
         {
             s.Dependencies = newDependencies[s];
+            s.CompensateStepOrder = newCompensations[s];
             s.Order = newOrderByStep[s];
         }
     }

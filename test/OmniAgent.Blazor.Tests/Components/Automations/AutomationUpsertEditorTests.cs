@@ -121,6 +121,19 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
             .ShouldBeTrue();
     }
 
+    [Fact]
+    public void Compensate_error_policy_should_show_the_compensation_step_picker()
+    {
+        var cut = RenderEditor();
+
+        var policyButtons = cut.FindAll("[role=radiogroup]")
+            .Single(x => x.GetAttribute("aria-label") == "StepErrorPolicy")
+            .QuerySelectorAll("button");
+        policyButtons[(int) AutomationStepErrorPolicy.Compensate].Click();
+
+        cut.FindComponents<MudSelect<int?>>().ShouldHaveSingleItem();
+    }
+
     private IRenderedComponent<AutomationUpsert> RenderEditor()
     {
         var cut = Render<AutomationUpsert>(parameters => parameters.Add(p => p.Id, _automationId));

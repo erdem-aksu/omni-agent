@@ -27,4 +27,6 @@ public static class AutomationRunLimits
     public const int MaxModelRequestsPerStepLimit = 200;
 
     public const int MaxConsecutiveFailuresLimit = 1000;
+
+    public const int MaxStepTimeoutSeconds = 3600;
 }

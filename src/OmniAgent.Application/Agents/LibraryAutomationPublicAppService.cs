@@ -503,7 +503,10 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
             ExecutionType = step.ExecutionType,
             ForEachItems = step.ForEachItems,
             Condition = step.Condition,
-            IsConditionAIAssisted = step.IsConditionAIAssisted
+            IsConditionAIAssisted = step.IsConditionAIAssisted,
+            TimeoutSeconds = step.TimeoutSeconds,
+            ErrorPolicy = step.ErrorPolicy,
+            CompensateStepOrder = step.CompensateStepOrder
         };
     }
 }

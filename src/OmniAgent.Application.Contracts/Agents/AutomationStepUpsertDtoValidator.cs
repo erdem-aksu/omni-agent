@@ -23,6 +23,16 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
         RuleFor(t => t.Order).GreaterThan(0).WithName(L["StepOrder"]);
         RuleFor(t => t.ExecutionType).IsInEnum().WithName(L["StepExecutionType"]);
         RuleFor(t => t.ForEachItems).MaximumLength(4000).WithName(L["StepForEachItems"]);
+        RuleFor(t => t.TimeoutSeconds)
+            .InclusiveBetween(1, AutomationRunLimits.MaxStepTimeoutSeconds)
+            .When(t => t.TimeoutSeconds.HasValue)
+            .WithName(L["StepTimeoutSeconds"]);
+        RuleFor(t => t.ErrorPolicy).IsInEnum().WithName(L["StepErrorPolicy"]);
+        RuleFor(t => t.CompensateStepOrder)
+            .Must(order => order is > 0)
+            .When(t => t.ErrorPolicy == AutomationStepErrorPolicy.Compensate)
+            .WithMessage(L["Validation:Required", L["CompensateStep"]])
+            .WithName(L["CompensateStep"]);
         RuleFor(t => t.Condition)
             .MaximumLength(500)
             .WithName(L["Condition"])

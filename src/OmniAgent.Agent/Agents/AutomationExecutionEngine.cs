@@ -181,21 +181,26 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            StepExecutionResult stepResult;
+
             if (await TryBlockStepAsync(step, context) is { } blockedResult)
             {
-                if (!blockedResult.Skipped && !context.Automation.ContinueOnStepFailure)
-                {
-                    break;
-                }
+                stepResult = blockedResult;
+            }
+            else
+            {
+                context.CurrentStepIndex = step.Order;
+                stepResult = await ExecuteStepWithRetryAsync(step, context, cancellationToken);
+            }
 
+            if (stepResult.Skipped)
+            {
                 continue;
             }
 
-            context.CurrentStepIndex = step.Order;
+            await ApplyStepErrorPolicyAsync(step, stepResult, context, cancellationToken);
 
-            var stepResult = await ExecuteStepWithRetryAsync(step, context, cancellationToken);
-
-            if (!stepResult.Success && !context.Automation.ContinueOnStepFailure)
+            if (!stepResult.Success && !ShouldContinueAfterStep(step, context))
             {
                 break;
             }
@@ -220,6 +225,16 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         }
 
         await Task.WhenAll(stepTasks.Values);
+
+        foreach (var step in context.Automation.Steps.OrderBy(s => s.Order))
+        {
+            var stepResult = await stepTasks[step.Order];
+
+            if (!stepResult.Success && !stepResult.Skipped)
+            {
+                await ApplyStepErrorPolicyAsync(step, stepResult, context, cancellationToken);
+            }
+        }
     }
 
     private async Task<StepExecutionResult> ExecuteParallelStepAsync(
@@ -280,7 +295,14 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     public async Task<StepExecutionResult> ExecuteStepAsync(
         AutomationExecutionContext context,
         AutomationStepDto step,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        await ExecuteStepAttemptAsync(context, step, null, cancellationToken);
+
+    private async Task<StepExecutionResult> ExecuteStepAttemptAsync(
+        AutomationExecutionContext context,
+        AutomationStepDto step,
+        string? previousError,
+        CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
 
@@ -290,12 +312,26 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         activity?.SetTag("automation.step.name", step.Name);
         activity?.SetTag("automation.step.type", step.ExecutionType.ToString());
 
+        var stepTimeout = ResolveStepTimeout(step, context);
+        using var stepTimeoutSource = stepTimeout is { } timeout ? new CancellationTokenSource(timeout) : null;
+        using var stepSource = stepTimeoutSource == null
+            ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stepTimeoutSource.Token);
+        var stepToken = stepSource?.Token ?? cancellationToken;
+
         try
         {
             step.Status = AutomationStepStatus.InProgress;
             step.StartTime = DateTime.UtcNow;
 
-            var result = await ExecuteStepIterationsAsync(context, step, cancellationToken);
+            var result = await ExecuteStepIterationsAsync(context, step, previousError, stepToken);
+
+            if (stepTimeout is { } timeoutLimit && IsStepTimeout(stepTimeoutSource, cancellationToken))
+            {
+                result.Success = false;
+                result.Skipped = false;
+                result.ErrorMessage = CreateStepTimeoutMessage(step, timeoutLimit);
+            }
 
             stopwatch.Stop();
             result.Duration = stopwatch.Elapsed;
@@ -319,7 +355,11 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         {
             stopwatch.Stop();
 
-            var message = context.TimedOut ? CreateTimeoutMessage(context) : ex.Message;
+            var message = context.TimedOut
+                ? CreateTimeoutMessage(context)
+                : stepTimeout is { } timeoutLimit && IsStepTimeout(stepTimeoutSource, cancellationToken)
+                    ? CreateStepTimeoutMessage(step, timeoutLimit)
+                    : ex.Message;
 
             activity?.SetStatus(ActivityStatusCode.Error, message);
 
@@ -338,13 +378,14 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     private async Task<StepExecutionResult> ExecuteStepIterationsAsync(
         AutomationExecutionContext context,
         AutomationStepDto step,
+        string? previousError,
         CancellationToken cancellationToken)
     {
         var items = _promptBuilder.ResolveForEachItems(step, context);
 
         if (items == null)
         {
-            return await ExecuteStepBodyAsync(context, step, null, cancellationToken);
+            return await ExecuteStepBodyAsync(context, step, null, previousError, cancellationToken);
         }
 
         if (items.Count > AutomationRunLimits.MaxStepIterations)
@@ -360,7 +401,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var result = await ExecuteStepBodyAsync(context, step, iteration, cancellationToken);
+            var result = await ExecuteStepBodyAsync(context, step, iteration, previousError, cancellationToken);
             results.Add(result);
 
             if (!result.Success && !result.Skipped)
@@ -376,11 +417,12 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         AutomationExecutionContext context,
         AutomationStepDto step,
         AutomationStepIteration? iteration,
+        string? previousError,
         CancellationToken cancellationToken)
     {
         var execution = step.ExecutionType switch
         {
-            AutomationStepExecutionType.AIAssisted => _stepExecutor.ExecuteAIAssistedStepAsync(step, context, cancellationToken, iteration),
+            AutomationStepExecutionType.AIAssisted => _stepExecutor.ExecuteAIAssistedStepAsync(step, context, cancellationToken, iteration, previousError),
             AutomationStepExecutionType.Escalation => _escalationService.ExecuteStepAsync(step, context, cancellationToken, iteration),
             AutomationStepExecutionType.HumanInput => _humanInputService.ExecuteStepAsync(step, context, cancellationToken, iteration),
             AutomationStepExecutionType.DelegateToAgent => _delegateService.ExecuteStepAsync(step, context, cancellationToken, iteration),
@@ -471,10 +513,11 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     {
         var maxRetries = context.Automation.MaxRetries;
         var retryCount = 0;
+        string? previousError = null;
 
         while (true)
         {
-            var result = await ExecuteStepAsync(context, step, cancellationToken);
+            var result = await ExecuteStepAttemptAsync(context, step, previousError, cancellationToken);
             result.RetryCount = retryCount;
 
             if (result.Success || retryCount >= maxRetries || cancellationToken.IsCancellationRequested)
@@ -491,6 +534,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             }
 
             retryCount++;
+            previousError = result.ErrorMessage;
 
             try
             {
@@ -502,6 +546,93 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             }
         }
     }
+
+    private async Task ApplyStepErrorPolicyAsync(
+        AutomationStepDto step,
+        StepExecutionResult stepResult,
+        AutomationExecutionContext context,
+        CancellationToken cancellationToken)
+    {
+        if (stepResult.Success || stepResult.Skipped)
+        {
+            return;
+        }
+
+        switch (step.ErrorPolicy)
+        {
+            case AutomationStepErrorPolicy.Continue:
+                AppendPolicyNote(step, stepResult, " The run continued because of the step's Continue error policy.");
+                break;
+            case AutomationStepErrorPolicy.Compensate:
+                await RunCompensationAsync(step, stepResult, context, cancellationToken);
+                break;
+        }
+    }
+
+    private async Task RunCompensationAsync(
+        AutomationStepDto step,
+        StepExecutionResult stepResult,
+        AutomationExecutionContext context,
+        CancellationToken cancellationToken)
+    {
+        if (step.CompensateStepOrder is not { } compensateOrder
+            || context.Automation.Steps.FirstOrDefault(s => s.Order == compensateOrder && s.Order != step.Order) is not { } compensationStep)
+        {
+            AppendPolicyNote(step, stepResult, " The step has no valid compensation step, so nothing was compensated.");
+
+            return;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            AppendPolicyNote(step, stepResult, $" The compensation step {compensateOrder} was not run because the run was cancelled.");
+
+            return;
+        }
+
+        var compensationResult = await ExecuteStepWithRetryAsync(compensationStep, context, cancellationToken);
+
+        AppendPolicyNote(
+            step,
+            stepResult,
+            compensationResult.Success
+                ? $" Compensation step {compensateOrder} ('{compensationStep.Name}') completed."
+                : $" Compensation step {compensateOrder} ('{compensationStep.Name}') failed: {compensationResult.ErrorMessage ?? "Unknown error"}"
+        );
+    }
+
+    private static void AppendPolicyNote(AutomationStepDto step, StepExecutionResult stepResult, string note)
+    {
+        stepResult.ErrorMessage = $"{stepResult.ErrorMessage}{note}";
+        step.ErrorMessage = stepResult.ErrorMessage;
+    }
+
+    private static bool ShouldContinueAfterStep(AutomationStepDto step, AutomationExecutionContext context) =>
+        step.ErrorPolicy switch
+        {
+            AutomationStepErrorPolicy.Continue => true,
+            AutomationStepErrorPolicy.Compensate => false,
+            _ => context.Automation.ContinueOnStepFailure
+        };
+
+    private static TimeSpan? ResolveStepTimeout(AutomationStepDto step, AutomationExecutionContext context)
+    {
+        if (step.TimeoutSeconds is not { } seconds || seconds <= 0)
+        {
+            return null;
+        }
+
+        var timeout = TimeSpan.FromSeconds(Math.Min(seconds, AutomationRunLimits.MaxStepTimeoutSeconds));
+        var automationTimeout = context.Automation.Timeout;
+
+        return automationTimeout is { } limit && limit > TimeSpan.Zero && limit < timeout ? limit : timeout;
+    }
+
+    private static bool IsStepTimeout(CancellationTokenSource? stepTimeoutSource, CancellationToken cancellationToken) =>
+        stepTimeoutSource is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested;
+
+    private static string CreateStepTimeoutMessage(AutomationStepDto step, TimeSpan timeout) =>
+        $"The step '{step.Name}' timed out after {timeout.TotalSeconds:0} seconds";
 
     private bool CheckStepDependencies(AutomationStepDto step, AutomationExecutionContext context, out int? unsatisfiedStep)
     {

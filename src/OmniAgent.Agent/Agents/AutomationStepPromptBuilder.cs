@@ -12,6 +12,7 @@ using HandlebarsDotNet;
 using HandlebarsDotNet.Helpers.Utils;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents.Execution;
+using OmniAgent.DataMasking;
 using OmniAgent.Extensions;
 using OmniAgent.Helpers;
 using Volo.Abp.Reflection;
@@ -125,6 +126,24 @@ public class AutomationStepPromptBuilder : ITransientDependency
                 {userContext}
 
                 Execute this task now:
+                """;
+    }
+
+    public string? CreateRetryPrompt(string? previousError)
+    {
+        var error = SensitiveDataMasker.MaskDefault(previousError).Truncate(AutomationRunLimits.MaxErrorLength);
+
+        if (string.IsNullOrWhiteSpace(error))
+        {
+            return null;
+        }
+
+        return $"""
+                **Previous Attempt Failed:**
+                <previous_error>
+                {HttpUtility.HtmlEncode(error)}
+                </previous_error>
+                The previous attempt at this task failed with the error above. Change your approach instead of repeating the same actions.
                 """;
     }
 

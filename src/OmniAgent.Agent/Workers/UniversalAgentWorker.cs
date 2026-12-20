@@ -864,7 +864,10 @@ public class UniversalAgentWorker : BackgroundWorkerBase
                 ExecutionType = s.ExecutionType,
                 ForEachItems = s.ForEachItems,
                 Condition = s.Condition,
-                IsConditionAIAssisted = s.IsConditionAIAssisted
+                IsConditionAIAssisted = s.IsConditionAIAssisted,
+                TimeoutSeconds = s.TimeoutSeconds,
+                ErrorPolicy = s.ErrorPolicy,
+                CompensateStepOrder = s.CompensateStepOrder
             }
         )
     ];
