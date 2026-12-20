@@ -1495,6 +1495,7 @@
     "RunHistory": "Çalıştırma geçmişi",
     "RunHistoryEmpty": "Bu otomasyon henüz çalışmadı.",
     "RunHistorySubtitle": "Adımları ve araç çağrılarıyla geçmiş çalıştırmalar",
+    "RunInterruptedNodeOffline": "Düğümü çevrimdışı olduğu için çalıştırma kesildi.",
     "RunTokensFormat": "{0} token",
     "RunToolCallsFormat": "{0} araç çağrısı",
     "SearchToolPolicies": "Politika ara...",

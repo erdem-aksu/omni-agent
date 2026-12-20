@@ -67,7 +67,7 @@ The browser plugin needs the Playwright browsers on the agent's machine and tell
 
 ### Run control
 
-- **Run history:** every automation run is kept with a timeline of its steps, tool calls, tokens and status.
+- **Run history:** every automation run is kept with a timeline of its steps, tool calls, tokens and status. A run left behind by a node that goes offline is closed as failed instead of staying "running" forever.
 - **Cancel and re-run:** cancel a running automation, stop all runs of an agent at once, or re-run a past run.
 - **Run limits:** cap the tokens, tool calls and model requests per step. A run that reaches a limit stops, and an agent that fails several runs in a row is paused.
 - **Tool policies:** per-agent rules that allow, deny or require approval for a tool. Rules match on plugin and function name, argument values, time of day or what the run has already used. Only users who may approve can change them.

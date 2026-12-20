@@ -16,6 +16,14 @@
 - No trailing newlines at the end of .cs files; ensure the last line of code is the last line of the file
 - Do not use terminal command tools if it is not fully necessary(eg file actions), use other provided tools instead if exists
 
+#### Running tests fast
+Build once, then run the five test projects in parallel without rebuilding (about 54 s instead of about 84 s; the EntityFrameworkCore tests are the slowest at about 52 s). Rebuild first whenever code changed, because `--no-build` runs the existing DLLs:
+```bash
+dotnet build
+for p in Domain Agent Application EntityFrameworkCore Blazor; do (dotnet test test/OmniAgent.$p.Tests/OmniAgent.$p.Tests.csproj --no-build -nologo -v q 2>&1 | grep -E "Passed!|Failed!|error" | sed "s/^/$p: /") & done; wait
+```
+While iterating, run only the affected projects, or one class with `--filter "FullyQualifiedName~ClassName"`.
+
 #### Optimize imports (Rider MCP)
 Rider MCP has no `optimize_imports` tool and `reformat_file` does not remove unused usings. Emulate it after editing or creating `.cs` files (only the files changed in the current task, unless asked for a wider scope):
 1. Run `lint_files` with `min_severity: "warning"` (single file: `get_file_problems`) and collect findings described as "Using directive is not required by the code and can be safely removed"
