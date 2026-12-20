@@ -1,0 +1,393 @@
+using System;
+using System.Collections.Generic;
+using System.Security.Claims;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using OmniAgent.EntityFrameworkCore;
+using OmniAgent.Nodes;
+using OmniAgent.Permissions;
+using Shouldly;
+using Volo.Abp;
+using Volo.Abp.Authorization;
+using Volo.Abp.Authorization.Permissions;
+using Volo.Abp.Domain.Entities;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Identity;
+using Volo.Abp.PermissionManagement;
+using Volo.Abp.Security.Claims;
+using Xunit;
+
+namespace OmniAgent.Agents;
+
+[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
+public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTestBase
+{
+    private IAgentDelegationTargetResolver Resolver => GetRequiredService<IAgentDelegationTargetResolver>();
+
+    private IAutomationAppService AutomationService => GetRequiredService<IAutomationAppService>();
+
+    // The test base allows everything; these tests need the real permission checks.
+    protected override void AfterAddApplication(IServiceCollection services)
+    {
+        services.Replace(ServiceDescriptor.Transient<IPermissionChecker, PermissionChecker>());
+        services.Replace(ServiceDescriptor.Transient<IAuthorizationService, AbpAuthorizationService>());
+        services.Replace(ServiceDescriptor.Transient<IAbpAuthorizationService, AbpAuthorizationService>());
+        services.Replace(ServiceDescriptor.Transient<IMethodInvocationAuthorizationService, MethodInvocationAuthorizationService>());
+    }
+
+    [Fact]
+    public async Task Own_agent_should_be_a_valid_target()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync();
+
+                using (SignIn(scenario.Owner))
+                {
+                    (await Resolver.ResolveTargetAsync(scenario.Owner.Id, scenario.Target.Id)).Id.ShouldBe(scenario.Target.Id);
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Outsider_should_not_use_the_target()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync();
+
+                using (SignIn(scenario.Outsider))
+                {
+                    await Should.ThrowAsync<UserFriendlyException>(
+                        () => Resolver.ResolveTargetAsync(scenario.Outsider.Id, scenario.Target.Id)
+                    );
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Shared_agent_should_require_the_trigger_permission()
+    {
+        Scenario scenario = null!;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                scenario = await CreateScenarioAsync();
+
+                using (SignIn(scenario.Member))
+                {
+                    await Should.ThrowAsync<UserFriendlyException>(
+                        () => Resolver.ResolveTargetAsync(scenario.Member.Id, scenario.Target.Id)
+                    );
+                }
+            }
+        );
+
+        await GrantPermissionAsync(OmniAgentPermissions.Agents.TriggerShared, scenario.Member);
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                using (SignIn(scenario.Member))
+                {
+                    (await Resolver.ResolveTargetAsync(scenario.Member.Id, scenario.Target.Id)).Id.ShouldBe(scenario.Target.Id);
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Revoked_share_should_invalidate_the_target()
+    {
+        Scenario scenario = null!;
+
+        await WithUnitOfWorkAsync(async () => scenario = await CreateScenarioAsync());
+        await GrantPermissionAsync(OmniAgentPermissions.Agents.TriggerShared, scenario.Member);
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                using (SignIn(scenario.Member))
+                {
+                    (await Resolver.ResolveTargetAsync(scenario.Member.Id, scenario.Target.Id)).Id.ShouldBe(scenario.Target.Id);
+                }
+
+                await GetRequiredService<IRepository<AgentShare, Guid>>().DeleteAsync(x => x.AgentId == scenario.Target.Id);
+            }
+        );
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                using (SignIn(scenario.Member))
+                {
+                    await Should.ThrowAsync<UserFriendlyException>(
+                        () => Resolver.ResolveTargetAsync(scenario.Member.Id, scenario.Target.Id)
+                    );
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Target_without_a_task_received_automation_should_be_rejected()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync();
+
+                using (SignIn(scenario.Owner))
+                {
+                    await Should.ThrowAsync<UserFriendlyException>(
+                        () => Resolver.EnsureCanDelegateAsync(scenario.Owner.Id, scenario.Target.Id)
+                    );
+                }
+
+                await InsertAsync(
+                    new Automation(Guid.NewGuid())
+                    {
+                        AgentId = scenario.Target.Id,
+                        Name = "Agent task",
+                        Description = "Runs tasks from other agents.",
+                        Type = AutomationType.EventTriggered,
+                        TriggerEventName = "AgentTaskReceived",
+                        IsActive = true
+                    }
+                );
+
+                using (SignIn(scenario.Owner))
+                {
+                    (await Resolver.EnsureCanDelegateAsync(scenario.Owner.Id, scenario.Target.Id)).Id.ShouldBe(scenario.Target.Id);
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Delegation_target_list_should_include_shared_agents_with_the_trigger_permission()
+    {
+        Scenario scenario = null!;
+
+        await WithUnitOfWorkAsync(async () => scenario = await CreateScenarioAsync());
+        await GrantPermissionAsync(OmniAgentPermissions.Agents.TriggerShared, scenario.Member);
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                using (SignIn(scenario.Member))
+                {
+                    (await AutomationService.GetDelegationTargetAgentsAsync()).ShouldBeEmpty();
+                }
+
+                await InsertAsync(
+                    new Automation(Guid.NewGuid())
+                    {
+                        AgentId = scenario.Target.Id,
+                        Name = "Agent task",
+                        Description = "Runs tasks from other agents.",
+                        Type = AutomationType.EventTriggered,
+                        TriggerEventName = "AgentTaskReceived",
+                        IsActive = true
+                    }
+                );
+
+                using (SignIn(scenario.Member))
+                {
+                    (await AutomationService.GetDelegationTargetAgentsAsync()).ShouldHaveSingleItem().Value.ShouldBe(scenario.Target.Id);
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Saving_a_delegate_step_to_an_agent_without_a_task_automation_should_be_rejected()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync();
+                var automationAgent = await CreateAgentAsync(scenario.Owner.Id, scenario.Target.NodeId);
+
+                using (SignIn(scenario.Owner))
+                {
+                    await Should.ThrowAsync<UserFriendlyException>(
+                        () => AutomationService.SaveAsync(
+                            new AutomationSaveDto
+                            {
+                                AgentId = automationAgent.Id,
+                                Automation = DelegatingAutomation(scenario.Target.Id)
+                            }
+                        )
+                    );
+                }
+
+                await InsertAsync(
+                    new Automation(Guid.NewGuid())
+                    {
+                        AgentId = scenario.Target.Id,
+                        Name = "Agent task",
+                        Description = "Runs tasks from other agents.",
+                        Type = AutomationType.EventTriggered,
+                        TriggerEventName = "AgentTaskReceived",
+                        IsActive = true
+                    }
+                );
+
+                using (SignIn(scenario.Owner))
+                {
+                    (await AutomationService.SaveAsync(
+                        new AutomationSaveDto
+                        {
+                            AgentId = automationAgent.Id,
+                            Automation = DelegatingAutomation(scenario.Target.Id)
+                        }
+                    )).Automation.Steps.ShouldHaveSingleItem();
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Deleted_target_should_be_rejected()
+    {
+        Scenario scenario = null!;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                scenario = await CreateScenarioAsync();
+                await GetRequiredService<IRepository<Agent, Guid>>().DeleteAsync(scenario.Target.Id);
+            }
+        );
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                using (SignIn(scenario.Owner))
+                {
+                    await Should.ThrowAsync<UserFriendlyException>(
+                        () => Resolver.ResolveTargetAsync(scenario.Owner.Id, scenario.Target.Id)
+                    );
+                }
+            }
+        );
+    }
+
+    private Task GrantPermissionAsync(string permission, IdentityUser user) =>
+        WithUnitOfWorkAsync(
+            () => ServiceProvider.GetRequiredService<IPermissionManager>().SetAsync(
+                permission,
+                UserPermissionValueProvider.ProviderName,
+                user.Id.ToString(),
+                true
+            )
+        );
+
+    private IDisposable SignIn(IdentityUser user)
+    {
+        var claims = new List<Claim>
+        {
+            new(AbpClaimTypes.UserId, user.Id.ToString()),
+            new(AbpClaimTypes.UserName, user.UserName)
+        };
+
+        return GetRequiredService<ICurrentPrincipalAccessor>()
+            .Change(new ClaimsPrincipal(new ClaimsIdentity(claims, "Test")));
+    }
+
+    private Task<TEntity> InsertAsync<TEntity>(TEntity entity) where TEntity : class, IEntity<Guid> =>
+        ServiceProvider.GetRequiredService<IRepository<TEntity, Guid>>().InsertAsync(entity, autoSave: true);
+
+    private Task<IdentityUser> CreateUserAsync(Guid? roleId = null)
+    {
+        var id = Guid.NewGuid();
+        var user = new IdentityUser(id, $"user-{id:N}", $"{id:N}@test.local");
+
+        if (roleId.HasValue)
+        {
+            user.AddRole(roleId.Value);
+        }
+
+        return InsertAsync(user);
+    }
+
+    private async Task<Agent> CreateAgentAsync(Guid userId, Guid nodeId)
+    {
+        var agent = await InsertAsync(
+            new Agent
+            {
+                Name = $"agent-{Guid.NewGuid():N}",
+                Version = "latest",
+                Status = AgentStatus.Running,
+                UserId = userId,
+                NodeId = nodeId,
+                ModelConfig = new AgentModelConfig { Type = AgentModelProviderIds.OpenAI, Model = "gpt-test" }
+            }
+        );
+
+        return agent;
+    }
+
+    private async Task<Scenario> CreateScenarioAsync()
+    {
+        var role = await InsertAsync(new IdentityRole(Guid.NewGuid(), $"team-{Guid.NewGuid():N}"));
+        var owner = await CreateUserAsync();
+        var member = await CreateUserAsync(role.Id);
+        var outsider = await CreateUserAsync();
+
+        var node = await InsertAsync(
+            new Node
+            {
+                Name = $"node-{Guid.NewGuid():N}",
+                Host = "localhost",
+                Config = "{}",
+                MaxAgents = 10
+            }
+        );
+
+        var target = await CreateAgentAsync(owner.Id, node.Id);
+
+        await InsertAsync(new AgentShare(Guid.NewGuid()) { AgentId = target.Id, RoleId = role.Id });
+
+        return new Scenario(owner, member, outsider, target);
+    }
+
+    private static AutomationUpsertDto DelegatingAutomation(Guid targetAgentId) =>
+        new()
+        {
+            Name = "Delegating automation",
+            Description = "Delegates a task.",
+            Type = AutomationType.Manual,
+            Priority = AutomationPriority.Normal,
+            Status = AutomationStatus.Pending,
+            StepMode = StepExecutionMode.Sequential,
+            IsActive = true,
+            Steps =
+            [
+                new AutomationStepUpsertDto
+                {
+                    Order = 1,
+                    Name = "Delegate",
+                    Description = "Do the thing",
+                    ExecutionType = AutomationStepExecutionType.DelegateToAgent,
+                    Parameters =
+                    [
+                        new AutomationStepParameterDto
+                        {
+                            Name = AutomationStepParameterNames.DelegateTargetAgentId,
+                            Value = targetAgentId.ToString()
+                        }
+                    ]
+                }
+            ]
+        };
+
+    private sealed record Scenario(IdentityUser Owner, IdentityUser Member, IdentityUser Outsider, Agent Target);}

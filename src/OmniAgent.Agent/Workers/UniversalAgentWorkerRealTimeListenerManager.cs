@@ -21,6 +21,8 @@ namespace OmniAgent.Workers;
 
 public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
 {
+    private static readonly JsonSerializerOptions EventDataJsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     public IAbpLazyServiceProvider LazyServiceProvider { get; set; } = null!;
 
     private readonly IConfiguration _configuration;
@@ -334,13 +336,21 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
                                     }
                                 }
 
+                                var delegatedRunIds = ParseDelegatedRunIds(eventData);
+
                                 var tasks = automationsForEvent
+                                    .Where(automation => delegatedRunIds.Count == 0 || delegatedRunIds.ContainsKey(automation.Id))
                                     .Select(
                                         automation =>
                                         {
                                             var context = CreateContext(automation);
                                             context.GlobalContext["EventName"] = eventName;
                                             context.GlobalContext["EventData"] = eventData;
+
+                                            if (delegatedRunIds.TryGetValue(automation.Id, out var delegatedRunId))
+                                            {
+                                                context.RunId = delegatedRunId;
+                                            }
 
                                             return Worker.EnqueueAutomationAsync(context, StoppingToken);
                                         }
@@ -470,6 +480,27 @@ public class UniversalAgentWorkerRealTimeListenerManager : ITransientDependency
             IsDryRun = automation.DryRun,
             ExecutionStartTime = _clock.Now
         };
+
+    private static Dictionary<Guid, Guid> ParseDelegatedRunIds(Dictionary<string, string?> eventData)
+    {
+        if (!eventData.TryGetValue("RunIds", out var runIdsJson) || string.IsNullOrWhiteSpace(runIdsJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            var runs = JsonSerializer.Deserialize<List<AutomationDelegationRun>>(runIdsJson, EventDataJsonOptions);
+
+            return runs?
+                .GroupBy(x => x.AutomationId)
+                .ToDictionary(x => x.Key, x => x.First().RunId) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 
     public async Task ReportActivityAsync(AgentActivityDto activity)
     {

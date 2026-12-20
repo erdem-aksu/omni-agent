@@ -10,9 +10,11 @@ using Microsoft.SemanticKernel;
 using NSubstitute;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Localization;
 using OmniAgent.SemanticKernel;
 using Shouldly;
 using Volo.Abp.Security.Encryption;
+using Volo.Abp.Timing;
 using Xunit;
 
 namespace OmniAgent.Agents;
@@ -39,6 +41,7 @@ public class AutomationExecutionEngineTests
             ),
             new AutomationEscalationService(_approvalGate, _promptBuilder),
             new AutomationHumanInputService(_approvalGate, _promptBuilder),
+            new AutomationDelegateService(_promptBuilder, new TestStringLocalizer<OmniAgentResource>(), Substitute.For<IClock>()),
             _promptBuilder
         );
     }
@@ -577,6 +580,79 @@ public class AutomationExecutionEngineTests
             Arg.Any<string?>(),
             Arg.Any<int>()
         );
+    }
+
+    [Fact]
+    public async Task Delegate_step_should_return_the_target_result_and_run_ids()
+    {
+        var run = new AutomationDelegationRun { AutomationId = Guid.NewGuid(), RunId = Guid.NewGuid() };
+        var messaging = CreateMessaging(
+            new AutomationDelegationResult { Success = true, Result = "the target output", Runs = [run] }
+        );
+        var automation = CreateAutomation(StepExecutionMode.Sequential, DelegateStep());
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(CreateKernelWith(messaging), automation));
+
+        result.Success.ShouldBeTrue();
+        var stepResult = result.StepResults.Single();
+        stepResult.Result.ShouldBe("the target output");
+        stepResult.ChildRunIds.ShouldBe([run.RunId]);
+    }
+
+    [Fact]
+    public async Task Delegate_step_should_fail_with_the_target_error_and_not_be_retried()
+    {
+        var run = new AutomationDelegationRun { AutomationId = Guid.NewGuid(), RunId = Guid.NewGuid() };
+        var messaging = CreateMessaging(
+            new AutomationDelegationResult { ErrorMessage = "the target failed", TargetAgentName = "Target", Runs = [run] }
+        );
+        var automation = CreateAutomation(StepExecutionMode.Sequential, DelegateStep());
+        automation.MaxRetries = 3;
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(CreateKernelWith(messaging), automation));
+
+        result.Success.ShouldBeFalse();
+        var stepResult = result.StepResults.Single();
+        stepResult.ErrorMessage.ShouldNotBeNull().ShouldContain("the target failed");
+        stepResult.SideEffectCompleted.ShouldBeTrue();
+        await messaging
+            .Received(1)
+            .DelegateAutomationStepAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    private static AutomationStepDto DelegateStep() =>
+        new()
+        {
+            Order = 1,
+            Name = "Delegate",
+            Description = "Do it",
+            ExecutionType = AutomationStepExecutionType.DelegateToAgent,
+            Parameters =
+            [
+                new AutomationStepParameterDto
+                {
+                    Name = AutomationStepParameterNames.DelegateTargetAgentId,
+                    Value = Guid.NewGuid().ToString()
+                }
+            ]
+        };
+
+    private static IAgentMessagingPlugin CreateMessaging(AutomationDelegationResult result)
+    {
+        var messaging = Substitute.For<IAgentMessagingPlugin, IAgentKernelPlugin>();
+        messaging
+            .DelegateAutomationStepAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(result);
+
+        return messaging;
+    }
+
+    private static Kernel CreateKernelWith(IAgentMessagingPlugin messaging)
+    {
+        var kernel = CreateKernel();
+        kernel.Data["Plugins"] = new List<IAgentKernelPlugin> { (IAgentKernelPlugin) messaging };
+
+        return kernel;
     }
 
     private string Record(string name)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using OmniAgent.Data;
 using Volo.Abp.Application.Services;
@@ -12,6 +13,8 @@ public interface IAutomationAppService : IApplicationService
     Task<GridPagedResultDto<NameValueDto<Guid>>> GetAgentSelectListAsync(AutomationAgentSelectRequestDto input);
 
     Task<GridPagedResultDto<NameValueDto<Guid>>> GetTargetAgentSelectListAsync(GridPagedResultRequestDto input);
+
+    Task<List<NameValueDto<Guid>>> GetDelegationTargetAgentsAsync();
 
     Task<AutomationEditDto> GetForEditAsync(Guid id);
 

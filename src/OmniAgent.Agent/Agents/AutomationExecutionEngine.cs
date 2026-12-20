@@ -18,6 +18,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     private readonly AutomationStepExecutor _stepExecutor;
     private readonly AutomationEscalationService _escalationService;
     private readonly AutomationHumanInputService _humanInputService;
+    private readonly AutomationDelegateService _delegateService;
     private readonly AutomationStepPromptBuilder _promptBuilder;
 
     public AutomationExecutionEngine(
@@ -25,12 +26,14 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         AutomationStepExecutor stepExecutor,
         AutomationEscalationService escalationService,
         AutomationHumanInputService humanInputService,
+        AutomationDelegateService delegateService,
         AutomationStepPromptBuilder promptBuilder)
     {
         _conditionEvaluator = conditionEvaluator;
         _stepExecutor = stepExecutor;
         _escalationService = escalationService;
         _humanInputService = humanInputService;
+        _delegateService = delegateService;
         _promptBuilder = promptBuilder;
     }
 
@@ -380,6 +383,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             AutomationStepExecutionType.AIAssisted => _stepExecutor.ExecuteAIAssistedStepAsync(step, context, cancellationToken, iteration),
             AutomationStepExecutionType.Escalation => _escalationService.ExecuteStepAsync(step, context, cancellationToken, iteration),
             AutomationStepExecutionType.HumanInput => _humanInputService.ExecuteStepAsync(step, context, cancellationToken, iteration),
+            AutomationStepExecutionType.DelegateToAgent => _delegateService.ExecuteStepAsync(step, context, cancellationToken, iteration),
             _ => _stepExecutor.ExecuteDirectToolAsync(step, context, cancellationToken, iteration)
         };
 
@@ -415,6 +419,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         aggregate.ToolsUsed = results.SelectMany(r => r.ToolsUsed).Distinct().ToList();
         aggregate.RetryCount = results.Max(r => r.RetryCount);
         aggregate.SideEffectCompleted = results.Any(r => r.SideEffectCompleted);
+        aggregate.ChildRunIds = results.SelectMany(r => r.ChildRunIds).Distinct().ToList();
 
         return aggregate;
     }

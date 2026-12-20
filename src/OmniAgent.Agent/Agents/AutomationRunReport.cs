@@ -60,7 +60,7 @@ public static partial class AutomationRunReport
                         ErrorMessage = SensitiveDataMasker.MaskDefault(stepResult?.ErrorMessage).Truncate(AutomationRunLimits.MaxErrorLength),
                         RetryCount = stepResult?.RetryCount ?? 0,
                         SideEffectCompleted = stepResult?.SideEffectCompleted ?? false,
-                        OutputSummary = SensitiveDataMasker.MaskDefault(stepResult?.Result).Truncate(AutomationRunLimits.MaxOutputSummaryLength),
+                        OutputSummary = CreateOutputSummary(stepResult),
                         ToolCalls = toolCalls?[step.Order]
                             .Select(
                                 call => new AutomationToolCallDto
@@ -92,6 +92,28 @@ public static partial class AutomationRunReport
         { Success: true } => AutomationStepStatus.Completed,
         _ => AutomationStepStatus.Failed
     };
+
+    private static string? CreateOutputSummary(StepExecutionResult? stepResult)
+    {
+        if (stepResult == null)
+        {
+            return null;
+        }
+
+        var summary = SensitiveDataMasker.MaskDefault(stepResult.Result);
+
+        if (stepResult.ChildRunIds.Count == 0)
+        {
+            return summary.Truncate(AutomationRunLimits.MaxOutputSummaryLength);
+        }
+
+        var runIds = $"Target run(s): {string.Join(", ", stepResult.ChildRunIds)}"
+            .Truncate(AutomationRunLimits.MaxOutputSummaryLength)!;
+        var prefixLength = Math.Max(AutomationRunLimits.MaxOutputSummaryLength - runIds.Length - 1, 0);
+        var prefix = prefixLength == 0 ? null : summary.Truncate(prefixLength);
+
+        return string.IsNullOrWhiteSpace(prefix) ? runIds : $"{prefix}\n{runIds}";
+    }
 
     // A re-run replays the stored trigger, so an entry is either kept intact or left out:
     // secret-like keys and values that contain a credential are dropped instead of being masked.

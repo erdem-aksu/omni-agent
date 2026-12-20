@@ -219,7 +219,7 @@ public class ChatControlCenterAppServiceTests : OmniAgentEntityFrameworkCoreTest
             var current = task;
             var (sender, receiver) = (from, to);
 
-            for (var depth = 2; depth <= OmniAgent.Agents.AgentTaskAppService.MaxDepth; depth++)
+            for (var depth = 2; depth <= AgentDelegationLimits.MaxDepth; depth++)
             {
                 (sender, receiver) = (receiver, sender);
                 current = await CreateChildTaskAsync(current, sender.Id, receiver.Id);

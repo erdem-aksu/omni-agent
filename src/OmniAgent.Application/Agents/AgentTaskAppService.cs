@@ -9,8 +9,6 @@ namespace OmniAgent.Agents;
 
 public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
 {
-    public const int MaxDepth = 5;
-
     private readonly IRepository<AgentTask, Guid> _agentTaskRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
 
@@ -39,9 +37,9 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
 
         var depth = await ResolveDepthAsync(input);
 
-        if (depth > MaxDepth)
+        if (depth > AgentDelegationLimits.MaxDepth)
         {
-            throw new UserFriendlyException(L["AgentTaskMaxDepthExceeded", MaxDepth]);
+            throw new UserFriendlyException(L["AgentTaskMaxDepthExceeded", AgentDelegationLimits.MaxDepth]);
         }
 
         var entity = new AgentTask(GuidGenerator.Create())

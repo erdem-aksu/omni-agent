@@ -24,6 +24,8 @@ public class StepExecutionResult
 
     public bool SideEffectCompleted { get; set; }
 
+    public List<Guid> ChildRunIds { get; set; } = [];
+
     public ChatHistory? ChatHistory { get; set; }
 
     public List<string> ToolsUsed { get; set; } = [];

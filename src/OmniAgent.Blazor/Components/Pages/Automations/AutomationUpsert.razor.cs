@@ -86,6 +86,10 @@ public partial class AutomationUpsert
 
     private string[] UniversalAutomationTokens { get; set; } = [];
 
+    private List<NameValueDto<Guid>> DelegationTargets { get; set; } = [];
+
+    private bool _delegationTargetsLoaded;
+
     private const long MaxFileLength = 5242880; // 5MB
 
     private static readonly (AutomationType Type, string HintKey)[] TriggerOptions =
@@ -141,6 +145,8 @@ public partial class AutomationUpsert
         {
             AvailableFunctions = [];
             AvailableEvents = [];
+            DelegationTargets = [];
+            _delegationTargetsLoaded = false;
             _expandedSteps.Clear();
 
             if (Id.HasValue)
@@ -212,6 +218,11 @@ public partial class AutomationUpsert
                 _expandedSteps.UnionWith(EditingEntity.Steps);
             }
 
+            if (EditingEntity.Steps.Any(x => x.ExecutionType == AutomationStepExecutionType.DelegateToAgent))
+            {
+                await EnsureDelegationTargetsAsync();
+            }
+
             UniversalAutomationTokens = IAgentPromptTokenProvider.GetListOfAllowedTokensForAutomation();
 
             _editContext = new EditContext(EditingEntity);
@@ -273,6 +284,68 @@ public partial class AutomationUpsert
 
         return new VirtualizedAutocompleteResult<NameValueDto<Guid>>([], 0);
     }
+
+    private async Task EnsureDelegationTargetsAsync()
+    {
+        if (_delegationTargetsLoaded)
+        {
+            return;
+        }
+
+        try
+        {
+            DelegationTargets = await AutomationAppService.GetDelegationTargetAgentsAsync();
+            _delegationTargetsLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            await HandleErrorAsync(ex);
+        }
+    }
+
+    private static Guid? GetDelegateTargetAgentId(AutomationStepUpsertDto step)
+    {
+        var value = step.Parameters
+            .FirstOrDefault(x => x.Name == AutomationStepParameterNames.DelegateTargetAgentId)
+            ?.Value;
+
+        return Guid.TryParse(value, out var agentId) ? agentId : null;
+    }
+
+    private static void SetDelegateTargetAgentId(AutomationStepUpsertDto step, Guid? agentId)
+    {
+        var parameter = step.Parameters.FirstOrDefault(x => x.Name == AutomationStepParameterNames.DelegateTargetAgentId);
+
+        if (!agentId.HasValue)
+        {
+            if (parameter != null)
+            {
+                step.Parameters.Remove(parameter);
+            }
+
+            return;
+        }
+
+        if (parameter == null)
+        {
+            step.Parameters.Add(
+                new AutomationStepParameterDto
+                {
+                    Name = AutomationStepParameterNames.DelegateTargetAgentId,
+                    Value = agentId.Value.ToString()
+                }
+            );
+        }
+        else
+        {
+            parameter.Value = agentId.Value.ToString();
+        }
+    }
+
+    private string? GetDelegateTargetName(AutomationStepUpsertDto step) =>
+        GetDelegateTargetAgentId(step) is { } agentId
+            ? DelegationTargets.FirstOrDefault(x => x.Value == agentId)?.Name
+            : null;
 
     private async Task OnAgentChanged(NameValueDto<Guid>? agent)
     {
@@ -390,6 +463,11 @@ public partial class AutomationUpsert
 
     private void UpdateStepParameters(AutomationStepUpsertDto step, string? selectedAction, bool useExistingValues = false)
     {
+        if (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent)
+        {
+            return;
+        }
+
         step.Action = selectedAction;
         var existingParameters = step.Parameters;
         step.Parameters = [];
@@ -559,8 +637,9 @@ public partial class AutomationUpsert
 
     private string GetStepSummary(AutomationStepUpsertDto step)
     {
-        var summary = GetSelectedStepAction(step)?.FullyQualifiedDisplayName
-            ?? step.ExecutionType.GetLocalizedName(L);
+        var summary = step.ExecutionType == AutomationStepExecutionType.DelegateToAgent
+            ? GetDelegateTargetName(step) ?? step.ExecutionType.GetLocalizedName(L)
+            : GetSelectedStepAction(step)?.FullyQualifiedDisplayName ?? step.ExecutionType.GetLocalizedName(L);
 
         var dependencies = GetDependencies(step);
         if (dependencies.Count > 0)
@@ -585,10 +664,12 @@ public partial class AutomationUpsert
     private string GetDependenciesDisplayText(IEnumerable<string> values) =>
         string.Join(", ", values.Select(v => int.TryParse(v, out var order) ? GetDependencyStepTitle(order) : v));
 
-    private static bool HasStepValidationIssue(AutomationStepUpsertDto step) =>
+    private bool HasStepValidationIssue(AutomationStepUpsertDto step) =>
         string.IsNullOrWhiteSpace(step.Name)
         || (step.ExecutionType == AutomationStepExecutionType.Direct && string.IsNullOrWhiteSpace(step.Action))
-        || (step.ExecutionType is AutomationStepExecutionType.AIAssisted or AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput && string.IsNullOrWhiteSpace(step.Description));
+        || (step.ExecutionType is AutomationStepExecutionType.AIAssisted or AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput && string.IsNullOrWhiteSpace(step.Description))
+        || (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent
+            && (string.IsNullOrWhiteSpace(step.Description) || GetDelegateTargetAgentId(step) == null));
 
     private string GetSummary()
     {
@@ -1071,18 +1152,28 @@ public partial class AutomationUpsert
         }
     }
 
-    private void StepExecutionTypeChanged(AutomationStepUpsertDto step, AutomationStepExecutionType type)
+    private async Task StepExecutionTypeChangedAsync(AutomationStepUpsertDto step, AutomationStepExecutionType type)
     {
-        if (step.ExecutionType != type)
+        if (step.ExecutionType == type)
         {
-            UpdateStepParameters(step, step.Action);
+            return;
         }
 
         step.ExecutionType = type;
 
-        if (type is AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput)
+        switch (type)
         {
-            UpdateStepParameters(step, null);
+            case AutomationStepExecutionType.DelegateToAgent:
+                step.Action = null;
+                step.Parameters = [];
+                await EnsureDelegationTargetsAsync();
+                break;
+            case AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput:
+                UpdateStepParameters(step, null);
+                break;
+            default:
+                UpdateStepParameters(step, step.Action);
+                break;
         }
     }
 

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using FluentValidation;
 using OmniAgent.Validation;
@@ -10,8 +12,14 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
     public AutomationStepUpsertDtoValidator(IAbpLazyServiceProvider lazyServiceProvider) : base(lazyServiceProvider)
     {
         RuleFor(t => t.Name).NotEmpty().WithName(L["StepName"]);
-        RuleFor(t => t.Description).NotEmpty().When(t => t.ExecutionType is AutomationStepExecutionType.AIAssisted or AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput).WithName(L["StepDescription"]);
+        RuleFor(t => t.Description).NotEmpty().When(t => t.ExecutionType is AutomationStepExecutionType.AIAssisted or AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput or AutomationStepExecutionType.DelegateToAgent).WithName(L["StepDescription"]);
         RuleFor(t => t.Action).NotEmpty().When(t => t.ExecutionType == AutomationStepExecutionType.Direct).WithName(L["StepAction"]);
+        RuleFor(t => t.Parameters)
+            .Must(HasDelegateTarget)
+            .When(t => t.ExecutionType == AutomationStepExecutionType.DelegateToAgent)
+            .WithMessage(L["Validation:Required", L["DelegateTargetAgent"]])
+            .WithName(L["ActionParameters"]);
+
         RuleFor(t => t.Order).GreaterThan(0).WithName(L["StepOrder"]);
         RuleFor(t => t.ExecutionType).IsInEnum().WithName(L["StepExecutionType"]);
         RuleFor(t => t.ForEachItems).MaximumLength(4000).WithName(L["StepForEachItems"]);
@@ -38,4 +46,7 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
                 )
             );
     }
+
+    private static bool HasDelegateTarget(List<AutomationStepParameterDto> parameters) =>
+        parameters.Any(x => x.Name == AutomationStepParameterNames.DelegateTargetAgentId && Guid.TryParse(x.Value, out _));
 }

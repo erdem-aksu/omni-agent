@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
@@ -8,6 +10,8 @@ namespace OmniAgent.Agents.Plugins;
 
 public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAgentEventSourcePlugin
 {
+    private static readonly JsonSerializerOptions DelegationJsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     private IAgentHubBridge? _hubBridge;
 
     public Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)
@@ -65,6 +69,122 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
     [Description("Fire-and-forget message to another agent. The target agent must have an enabled EventTriggered automation for event 'AgentMessageReceived'.")]
     public Task<string> SendMessageToAgentAsync(string targetAgentReference, string message, string? contextJson = null) =>
         SendTaskAsync(targetAgentReference, message, contextJson, waitForResponse: false, timeoutSeconds: 120, "AgentMessageReceived");
+
+    public async Task<AutomationDelegationResult> DelegateAutomationStepAsync(
+        Guid targetAgentId,
+        string taskText,
+        int depth,
+        int timeoutSeconds,
+        CancellationToken cancellationToken = default)
+    {
+        if (_hubBridge == null)
+        {
+            return new AutomationDelegationResult
+            {
+                ErrorMessage = "Error: AgentMessaging hub bridge is not available. The agent event listeners are not running."
+            };
+        }
+
+        AutomationDelegationResult prepared;
+
+        try
+        {
+            var preparedJson = await _hubBridge.InvokeAsync("PrepareAutomationDelegation", targetAgentId, depth);
+            prepared = JsonSerializer.Deserialize<AutomationDelegationResult>(preparedJson, DelegationJsonOptions)
+                       ?? new AutomationDelegationResult { ErrorMessage = "Error: The delegation preparation returned no result." };
+            prepared.ErrorMessage ??= ReadError(preparedJson);
+        }
+        catch (Exception ex)
+        {
+            return new AutomationDelegationResult { ErrorMessage = $"Error: {ex.Message}" };
+        }
+
+        if (!prepared.Success || prepared.Runs.Count == 0)
+        {
+            return prepared;
+        }
+
+        try
+        {
+            var responseJson = await _hubBridge
+                .InvokeAsync(
+                    "DelegateAutomationStepTask",
+                    targetAgentId,
+                    taskText,
+                    JsonSerializer.Serialize(prepared.Runs),
+                    depth,
+                    timeoutSeconds
+                )
+                .WaitAsync(cancellationToken);
+
+            var response = JsonSerializer.Deserialize<AutomationDelegationResult>(responseJson, DelegationJsonOptions)
+                           ?? new AutomationDelegationResult { ErrorMessage = "Error: The delegation returned no result." };
+            response.ErrorMessage ??= ReadError(responseJson);
+
+            response.TargetAgentId = prepared.TargetAgentId;
+            response.TargetAgentName ??= prepared.TargetAgentName;
+            response.Runs = prepared.Runs;
+
+            return response;
+        }
+        catch (OperationCanceledException)
+        {
+            await CancelAutomationRunsAsync(targetAgentId, prepared.Runs);
+
+            return new AutomationDelegationResult
+            {
+                Cancelled = true,
+                ErrorMessage = "The delegation was cancelled.",
+                TargetAgentId = prepared.TargetAgentId,
+                TargetAgentName = prepared.TargetAgentName,
+                Runs = prepared.Runs
+            };
+        }
+        catch (Exception ex)
+        {
+            return new AutomationDelegationResult
+            {
+                ErrorMessage = $"Error: {ex.Message}",
+                TargetAgentId = prepared.TargetAgentId,
+                TargetAgentName = prepared.TargetAgentName,
+                Runs = prepared.Runs
+            };
+        }
+    }
+
+    private async Task CancelAutomationRunsAsync(Guid targetAgentId, List<AutomationDelegationRun> runs)
+    {
+        if (_hubBridge == null || runs.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await _hubBridge.InvokeAsync("CancelAutomationRuns", targetAgentId, JsonSerializer.Serialize(runs));
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    private static string? ReadError(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                   && document.RootElement.TryGetProperty("error", out var error)
+                ? error.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private async Task<string> SendTaskAsync(
         string targetAgentReference,

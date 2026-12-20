@@ -451,18 +451,18 @@
                                     <div class="flex min-w-0 flex-col gap-3">
 
                                     <div class="grid grid-cols-12 gap-x-4 gap-y-3">
-                                        <div class="col-span-12 sm:col-span-7">
+                                        <div class="col-span-12 sm:col-span-5">
                                             <label class="mb-1 block text-sm font-medium">@L["StepName"]</label>
                                             <MudTextField T="string" @bind-Value="step.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                                             <ValidationMessage For="@(() => step.Name)" class="oa-field-error"/>
                                         </div>
-                                        <div class="col-span-12 sm:col-span-5">
+                                        <div class="col-span-12 sm:col-span-7">
                                             <label class="mb-1 block text-sm font-medium">@L["StepExecutionType"]</label>
                                             <div class="flex divide-x divide-slate-300 overflow-hidden rounded-lg border border-slate-300 dark:divide-white/15 dark:border-white/15" role="radiogroup" aria-label="@L["StepExecutionType"]">
                                                 @foreach (var executionType in GetEnumSelectList<AutomationStepExecutionType>())
                                                 {
                                                     var selected = step.ExecutionType == executionType.Value;
-                                                    <button type="button" role="radio" aria-checked="@selected" class="flex-1 border-0 px-2 py-2.5 text-center text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => StepExecutionTypeChanged(step, executionType.Value))">@executionType.Name</button>
+                                                    <button type="button" role="radio" aria-checked="@selected" class="flex-1 border-0 px-2 py-2.5 text-center text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => StepExecutionTypeChangedAsync(step, executionType.Value))">@executionType.Name</button>
                                                 }
                                             </div>
                                             <ValidationMessage For="@(() => step.ExecutionType)" class="oa-field-error"/>
@@ -496,10 +496,32 @@
                                         {
                                             <p class="mt-1 block text-xs text-muted">@L["HumanInputDescriptionHelp"]</p>
                                         }
-                                    </div>
+                                        else if (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent)
+                                        {
+                                            <p class="mt-1 block text-xs text-muted">@L["DelegateTaskDescriptionHelp"]</p>
+                                        }
                                     </div>
 
-                                    @if (step.ExecutionType is not (AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput))
+                                    @if (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent)
+                                    {
+                                        <div>
+                                            <label class="mb-1 block text-sm font-medium">@L["DelegateTargetAgent"]</label>
+                                            <MudSelect T="Guid?" Value="@GetDelegateTargetAgentId(step)" ValueChanged="@(agentId => SetDelegateTargetAgentId(step, agentId))" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                @foreach (var target in DelegationTargets)
+                                                {
+                                                    <MudSelectItem T="Guid?" Value="@((Guid?)target.Value)">@target.Name</MudSelectItem>
+                                                }
+                                            </MudSelect>
+                                            @if (GetDelegateTargetAgentId(step) is { } selectedTarget && DelegationTargets.All(x => x.Value != selectedTarget))
+                                            {
+                                                <p class="mt-1 block text-xs text-amber-600 dark:text-amber-400">@L["DelegateTargetUnavailable"]</p>
+                                            }
+                                            <p class="mt-1 block text-xs text-muted">@L["DelegateTargetAgentHelp"]</p>
+                                        </div>
+                                    }
+                                    </div>
+
+                                    @if (step.ExecutionType is not (AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput or AutomationStepExecutionType.DelegateToAgent))
                                     {
                                     <div class="flex min-w-0 flex-col gap-3">
                                     <div>

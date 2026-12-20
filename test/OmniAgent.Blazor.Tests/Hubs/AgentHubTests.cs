@@ -9,9 +9,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Connections.Features;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Localization;
 using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Blazor.Services;
+using OmniAgent.Localization;
 using OmniAgent.Permissions;
 using Shouldly;
 using Volo.Abp.Clients;
@@ -32,6 +34,7 @@ public class AgentHubTests
     private readonly IHubCallerClients _clients = Substitute.For<IHubCallerClients>();
     private readonly HubCallerContext _context = Substitute.For<HubCallerContext>();
     private readonly IAsyncQueryableExecuter _asyncExecuter = Substitute.For<IAsyncQueryableExecuter>();
+    private readonly IAgentDelegationTargetResolver _delegationTargetResolver = Substitute.For<IAgentDelegationTargetResolver>();
     private readonly AgentHub _hub;
 
     public AgentHubTests()
@@ -44,6 +47,9 @@ public class AgentHubTests
         _lazyServiceProvider.LazyGetRequiredService<AgentClientTokenResolver>().Returns(
             new AgentClientTokenResolver(agentRepository, _asyncExecuter, Substitute.For<IUnitOfWorkManager>())
         );
+        _lazyServiceProvider.LazyGetRequiredService<IAgentDelegationTargetResolver>().Returns(_delegationTargetResolver);
+        _lazyServiceProvider.LazyGetRequiredService<IStringLocalizer<OmniAgentResource>>()
+            .Returns(new TestStringLocalizer<OmniAgentResource>());
 
         _hub = new AgentHub(null!, _connectionManager, new AgentActivityRegistry(), null!)
         {
@@ -189,7 +195,95 @@ public class AgentHubTests
         await Should.NotThrowAsync(() => _hub.CompleteAgentTask("not-a-guid", true, "done", null));
     }
 
+    [Fact]
+    public async Task Automation_delegation_should_be_refused_for_an_unregistered_connection()
+    {
+        var response = await _hub.PrepareAutomationDelegation(Guid.NewGuid(), 1);
+
+        ReadError(response).ShouldBe("Not authorized for this request.");
+    }
+
+    [Fact]
+    public async Task Automation_delegation_should_stop_at_the_max_depth()
+    {
+        var hub = CreateHub((Guid.NewGuid(), Guid.NewGuid()));
+
+        var response = await hub.PrepareAutomationDelegation(Guid.NewGuid(), AgentDelegationLimits.MaxDepth + 1);
+
+        ReadError(response).ShouldNotBeNull().ShouldContain("AgentTaskMaxDepthExceeded");
+    }
+
+    [Fact]
+    public async Task Automation_delegation_should_refuse_the_caller_agent_itself()
+    {
+        var callerAgentId = Guid.NewGuid();
+        var hub = CreateHub((Guid.NewGuid(), callerAgentId));
+
+        var response = await hub.PrepareAutomationDelegation(callerAgentId, 1);
+
+        ReadError(response).ShouldBe("AgentTaskSelfDelegationNotAllowed");
+    }
+
+    [Fact]
+    public async Task Automation_delegation_should_fail_fast_when_the_target_agent_is_offline()
+    {
+        var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = Guid.NewGuid() };
+        _delegationTargetResolver.ResolveTargetAsync(Arg.Any<Guid>(), target.Id).Returns(target);
+        _delegationTargetResolver.GetTaskReceivedAutomationsAsync(target.Id).Returns([CreateTaskAutomation(target.Id)]);
+        var hub = CreateHub((Guid.NewGuid(), Guid.NewGuid()));
+
+        var response = await hub.PrepareAutomationDelegation(target.Id, 1);
+
+        ReadError(response).ShouldNotBeNull().ShouldContain("DelegateTargetOffline");
+    }
+
+    [Fact]
+    public async Task Automation_delegation_should_allocate_a_run_id_per_target_automation()
+    {
+        var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = Guid.NewGuid() };
+        var automation = CreateTaskAutomation(target.Id);
+        _connectionManager.AddConnection("target-connection", target.Id, target.UserId);
+        _delegationTargetResolver.ResolveTargetAsync(Arg.Any<Guid>(), target.Id).Returns(target);
+        _delegationTargetResolver.GetTaskReceivedAutomationsAsync(target.Id).Returns([automation]);
+        var hub = CreateHub((Guid.NewGuid(), Guid.NewGuid()));
+
+        var response = await hub.PrepareAutomationDelegation(target.Id, 1);
+
+        using var document = JsonDocument.Parse(response);
+        var run = document.RootElement.GetProperty("Runs").EnumerateArray().ShouldHaveSingleItem();
+        run.GetProperty("AutomationId").GetGuid().ShouldBe(automation.Id);
+        run.GetProperty("RunId").GetGuid().ShouldNotBe(Guid.Empty);
+    }
+
+    private AgentHub CreateHub((Guid UserId, Guid AgentId)? caller) =>
+        new TestAgentHub(caller, _connectionManager)
+        {
+            Context = _context,
+            Clients = _clients,
+            LazyServiceProvider = _lazyServiceProvider
+        };
+
+    private static Automation CreateTaskAutomation(Guid agentId) =>
+        new(Guid.NewGuid())
+        {
+            AgentId = agentId,
+            Name = "Agent task",
+            Description = "Runs tasks from other agents.",
+            Type = AutomationType.EventTriggered,
+            TriggerEventName = "AgentTaskReceived",
+            IsActive = true
+        };
+
     private static string? ReadError(string json) => JsonDocument.Parse(json).RootElement.GetProperty("error").GetString();
+
+    private sealed class TestAgentHub(
+        (Guid UserId, Guid AgentId)? caller,
+        AgentConnectionManager connectionManager)
+        : AgentHub(null!, connectionManager, new AgentActivityRegistry(), null!)
+    {
+        protected override Task<(Guid UserId, Guid AgentId)?> ResolveCallerAsync(string? sessionId) =>
+            Task.FromResult(caller);
+    }
 
     private sealed class TestHttpContextFeature : IHttpContextFeature
     {

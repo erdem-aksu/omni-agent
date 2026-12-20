@@ -1,0 +1,149 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Bunit;
+using FluentValidation;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Options;
+using MudBlazor;
+using NSubstitute;
+using OmniAgent.Agents;
+using OmniAgent.Agents.Plugins;
+using OmniAgent.Data;
+using OmniAgent.Localization;
+using Shouldly;
+using Volo.Abp.AspNetCore.Components.ExceptionHandling;
+using Volo.Abp.DependencyInjection;
+using Volo.Abp.ObjectMapping;
+using Volo.Abp.Security.Encryption;
+using Xunit;
+
+namespace OmniAgent.Blazor.Components.Pages.Automations;
+
+public class AutomationUpsertEditorTests : AutomationComponentTestBase
+{
+    private readonly Guid _automationId = Guid.NewGuid();
+    private readonly Guid _agentId = Guid.NewGuid();
+    private readonly Guid _targetAgentId = Guid.NewGuid();
+    private readonly RecordingUserExceptionInformer _userExceptionInformer = new();
+
+    public AutomationUpsertEditorTests()
+    {
+        ((IServiceCollection) Services).AddSingleton<IAbpLazyServiceProvider>(sp => new AbpLazyServiceProvider(sp));
+        ((IServiceCollection) Services).AddSingleton<IStringLocalizer<OmniAgentResource>>(new TestStringLocalizer<OmniAgentResource>());
+        ((IServiceCollection) Services).AddSingleton<IUserExceptionInformer>(_userExceptionInformer);
+
+        var mapper = Substitute.For<IObjectMapper>();
+        mapper.Map<AgentDto, AgentUpsertDto>(Arg.Any<AgentDto>()).Returns(new AgentUpsertDto { Id = _agentId, Name = "Parent" });
+        ((IServiceCollection) Services).AddSingleton(mapper);
+
+        var runService = Substitute.For<IAutomationRunAppService>();
+        runService.GetPagedListAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(new PagedListDto<AutomationRunDto>());
+        ((IServiceCollection) Services).AddSingleton(runService);
+
+        var automationService = Substitute.For<IAutomationAppService>();
+        automationService.GetForEditAsync(_automationId)
+            .Returns(
+                new AutomationEditDto
+                {
+                    AgentId = _agentId,
+                    AgentName = "Parent",
+                    Automation = new AutomationUpsertDto
+                    {
+                        Id = _automationId,
+                        Name = "Delegating automation",
+                        Description = "Delegates.",
+                        Steps =
+                        [
+                            new AutomationStepUpsertDto
+                            {
+                                Order = 1,
+                                Name = "Delegate",
+                                Description = "Do it",
+                                ExecutionType = AutomationStepExecutionType.DelegateToAgent,
+                                Parameters =
+                                [
+                                    new AutomationStepParameterDto
+                                    {
+                                        Name = AutomationStepParameterNames.DelegateTargetAgentId,
+                                        Value = _targetAgentId.ToString()
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            );
+        automationService.GetDelegationTargetAgentsAsync()
+            .Returns([new NameValueDto<Guid>("Target agent", _targetAgentId)]);
+        ((IServiceCollection) Services).AddSingleton(automationService);
+
+        var agentService = Substitute.For<IAgentAppService>();
+        agentService.GetAsync(_agentId)
+            .Returns(new AgentDto { Id = _agentId, Name = "Parent", ModelConfig = new AgentModelConfigDto() });
+        ((IServiceCollection) Services).AddSingleton(agentService);
+
+        var modelService = Substitute.For<IAgentModelAppService>();
+        modelService.AvailableFunctionsAsync(Arg.Any<AgentAvailableFunctionsRequestDto>()).Returns([]);
+        ((IServiceCollection) Services).AddSingleton(modelService);
+
+        var tokenProvider = Substitute.For<IAgentPromptTokenProvider>();
+        tokenProvider.GetListOfAllowedTokensForAutomation().Returns([]);
+        ((IServiceCollection) Services).AddSingleton(tokenProvider);
+
+        ((IServiceCollection) Services).AddSingleton(Substitute.For<IValidator<AutomationUpsertDto>>());
+        ((IServiceCollection) Services).AddSingleton(
+            new AgentPluginManager(
+                Options.Create(new AgentPluginOptions()),
+                new ServiceCollection().BuildServiceProvider(),
+                Substitute.For<IStringEncryptionService>()
+            )
+        );
+    }
+
+    [Fact]
+    public void Delegate_step_should_show_the_target_agent_picker()
+    {
+        var cut = RenderEditor();
+
+        cut.Markup.ShouldContain("DelegateTargetAgent");
+        cut.FindComponents<MudSelect<Guid?>>().Single().Instance.Value.ShouldBe(_targetAgentId);
+    }
+
+    [Fact]
+    public void Delegate_step_type_should_be_selectable()
+    {
+        var cut = RenderEditor();
+
+        cut.FindAll("button")
+            .Any(x => x.TextContent.Contains("Delegate", StringComparison.OrdinalIgnoreCase))
+            .ShouldBeTrue();
+    }
+
+    private IRenderedComponent<AutomationUpsert> RenderEditor()
+    {
+        var cut = Render<AutomationUpsert>(parameters => parameters.Add(p => p.Id, _automationId));
+
+        if (_userExceptionInformer.Exception is { } exception)
+        {
+            throw exception;
+        }
+
+        return cut;
+    }
+
+    private sealed class RecordingUserExceptionInformer : IUserExceptionInformer
+    {
+        public Exception? Exception { get; private set; }
+
+        public void Inform(UserExceptionInformerContext context) => Exception = context.Exception;
+
+        public Task InformAsync(UserExceptionInformerContext context)
+        {
+            Exception = context.Exception;
+
+            return Task.CompletedTask;
+        }
+    }
+}

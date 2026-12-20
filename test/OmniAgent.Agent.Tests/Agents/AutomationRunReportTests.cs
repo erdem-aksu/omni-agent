@@ -57,6 +57,29 @@ public class AutomationRunReportTests
         run.TriggerEventData.Values.ShouldNotContain(x => x != null && x.Contains("REDACTED", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Step_output_summary_should_list_the_target_run_ids_of_a_delegation()
+    {
+        var childRunId = Guid.NewGuid();
+        var context = CreateContext([], []);
+        context.Automation.Steps = [new AutomationStepDto { Order = 1, Name = "Delegate" }];
+        context.StepResults[1] = new StepExecutionResult
+        {
+            Success = true,
+            Result = "the target output",
+            ChildRunIds = [childRunId]
+        };
+
+        var run = AutomationRunReport.CreateFinished(
+            context,
+            AutomationExecutionResult.CreateSuccess([context.StepResults[1]], "done")
+        );
+
+        var step = run.Steps.ShouldHaveSingleItem();
+        step.OutputSummary.ShouldNotBeNull().ShouldContain("the target output");
+        step.OutputSummary.ShouldContain(childRunId.ToString());
+    }
+
     private static AutomationExecutionContext CreateContext(
         Dictionary<string, string?> eventData,
         Dictionary<string, string?> parameters) =>

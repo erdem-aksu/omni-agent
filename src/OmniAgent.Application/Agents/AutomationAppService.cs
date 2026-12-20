@@ -29,6 +29,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     private readonly IAutomationPlanningService _agentAutomationPlanningService;
     private readonly ILocalEventBus _localEventBus;
     private readonly AgentShareAccessChecker _agentShareAccessChecker;
+    private readonly IAgentDelegationTargetResolver _agentDelegationTargetResolver;
 
     public AutomationAppService(
         IRepository<Agent, Guid> agentRepository,
@@ -37,8 +38,10 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         IStringEncryptionService stringEncryptionService,
         IAutomationPlanningService agentAutomationPlanningService,
         ILocalEventBus localEventBus,
-        AgentShareAccessChecker agentShareAccessChecker)
+        AgentShareAccessChecker agentShareAccessChecker,
+        IAgentDelegationTargetResolver agentDelegationTargetResolver)
     {
+        _agentDelegationTargetResolver = agentDelegationTargetResolver;
         _agentShareAccessChecker = agentShareAccessChecker;
         _agentRepository = agentRepository;
         _agentAutomationRepository = agentAutomationRepository;
@@ -126,6 +129,42 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     public async Task<GridPagedResultDto<NameValueDto<Guid>>> GetTargetAgentSelectListAsync(GridPagedResultRequestDto input) =>
         await ToAgentSelectListAsync(await GetTargetAgentQueryAsync(), input);
 
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task<List<NameValueDto<Guid>>> GetDelegationTargetAgentsAsync()
+    {
+        var allowedAgentIds = await _agentDelegationTargetResolver.GetAllowedAgentIdsAsync(CurrentUser.GetId());
+
+        if (allowedAgentIds.Count == 0)
+        {
+            return [];
+        }
+
+        var targetAgentIds = await AsyncExecuter.ToListAsync(
+            (await _agentAutomationRepository.GetQueryableAsync())
+            .Where(x => allowedAgentIds.Contains(x.AgentId))
+            .Where(
+                x => x.IsActive
+                     && x.Type == AutomationType.EventTriggered
+                     && x.TriggerEventName == "AgentTaskReceived"
+            )
+            .Select(x => x.AgentId)
+            .Distinct()
+        );
+
+        if (targetAgentIds.Count == 0)
+        {
+            return [];
+        }
+
+        var agents = await _agentRepository.GetListAsync(x => targetAgentIds.Contains(x.Id));
+
+        return agents
+            .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(x => new NameValueDto<Guid>(x.Name, x.Id))
+            .ToList();
+    }
+
     private Task<GridPagedResultDto<NameValueDto<Guid>>> ToAgentSelectListAsync(
         IQueryable<Agent> agents,
         GridPagedResultRequestDto input) =>
@@ -176,6 +215,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         {
             var existing = await GetAccessibleAutomationAsync(id, forWrite: true);
 
+            await ValidateDelegationStepsAsync(existing.AgentId, input.Automation.Steps);
             AutomationMerger.MapToExisting(ObjectMapper, input.Automation, existing);
 
             await _agentAutomationRepository.UpdateAsync(existing, autoSave: true);
@@ -185,6 +225,8 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var agent = await AsyncExecuter.FirstOrDefaultAsync((await GetTargetAgentQueryAsync()).Where(x => x.Id == input.AgentId))
                     ?? throw new EntityNotFoundException(typeof(Agent), input.AgentId);
+
+        await ValidateDelegationStepsAsync(agent.Id, input.Automation.Steps);
 
         var created = AutomationMerger.Create(ObjectMapper, input.Automation);
         created.AgentId = agent.Id;
@@ -398,6 +440,37 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         {
             Steps = steps
         };
+    }
+
+    private async Task ValidateDelegationStepsAsync(Guid agentId, List<AutomationStepUpsertDto> steps)
+    {
+        var delegationSteps = steps.Where(x => x.ExecutionType == AutomationStepExecutionType.DelegateToAgent).ToList();
+
+        if (delegationSteps.Count == 0)
+        {
+            return;
+        }
+
+        var userId = CurrentUser.GetId();
+
+        foreach (var step in delegationSteps)
+        {
+            var targetValue = step.Parameters
+                .FirstOrDefault(x => x.Name == AutomationStepParameterNames.DelegateTargetAgentId)
+                ?.Value;
+
+            if (!Guid.TryParse(targetValue, out var targetAgentId))
+            {
+                throw new UserFriendlyException(L["DelegateTargetRequired"]);
+            }
+
+            if (targetAgentId == agentId)
+            {
+                throw new UserFriendlyException(L["DelegateTargetSelf"]);
+            }
+
+            await _agentDelegationTargetResolver.EnsureCanDelegateAsync(userId, targetAgentId);
+        }
     }
 
     private async Task<Automation> GetAccessibleAutomationAsync(Guid id, bool forWrite)
