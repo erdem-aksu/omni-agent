@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -16,6 +17,7 @@ using OmniAgent.Blazor.Services;
 using OmniAgent.Localization;
 using OmniAgent.Permissions;
 using Shouldly;
+using Volo.Abp;
 using Volo.Abp.Clients;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
@@ -255,6 +257,144 @@ public class AgentHubTests
         run.GetProperty("RunId").GetGuid().ShouldNotBe(Guid.Empty);
     }
 
+    [Fact]
+    public async Task Step_dispatch_should_send_the_step_to_the_target_agent_and_return_its_result()
+    {
+        var userId = Guid.NewGuid();
+        var callerAgentId = Guid.NewGuid();
+        var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = userId };
+        _connectionManager.AddConnection("target-connection", target.Id, target.UserId);
+        _delegationTargetResolver.ResolveTargetAsync(userId, target.Id).Returns(target);
+        var dispatch = CreateDispatch(target.Id);
+        var expected = new AgentStepDispatchResultDto
+        {
+            RunId = dispatch.RunId,
+            Success = true,
+            Result = "done",
+            Status = AutomationRunStatus.Completed
+        };
+        var proxy = CreateTargetProxy(_ => Task.FromResult(expected));
+
+        var hub = CreateHub((userId, callerAgentId));
+        hub.Clients = new TestHubCallerClients(proxy);
+
+        var result = await hub.ExecuteStep(dispatch, CancellationToken.None);
+
+        result.ShouldBeSameAs(expected);
+        dispatch.SourceAgentId.ShouldBe(callerAgentId);
+        await proxy.Received(1).InvokeCoreAsync<AgentStepDispatchResultDto>(
+            "ExecuteStep",
+            Arg.Is<object?[]>(args => args != null && args[0] == dispatch),
+            Arg.Any<CancellationToken>()
+        );
+    }
+
+    [Fact]
+    public async Task Step_dispatch_should_be_refused_for_an_unregistered_connection()
+    {
+        var dispatch = CreateDispatch(Guid.NewGuid());
+
+        var result = await _hub.ExecuteStep(dispatch, CancellationToken.None);
+
+        result.Success.ShouldBeFalse();
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain("AgentClientNotAuthorized");
+        await _delegationTargetResolver.DidNotReceive().ResolveTargetAsync(Arg.Any<Guid>(), Arg.Any<Guid>());
+    }
+
+    [Fact]
+    public async Task Step_dispatch_should_return_the_authorization_error_when_the_target_is_not_shared()
+    {
+        var userId = Guid.NewGuid();
+        var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = Guid.NewGuid() };
+        _delegationTargetResolver.ResolveTargetAsync(userId, target.Id)
+            .Returns(Task.FromException<Agent>(new UserFriendlyException("DelegateTargetNotShared")));
+        var dispatch = CreateDispatch(target.Id);
+
+        var result = await CreateHub((userId, Guid.NewGuid())).ExecuteStep(dispatch, CancellationToken.None);
+
+        result.Success.ShouldBeFalse();
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain("DelegateTargetNotShared");
+    }
+
+    [Fact]
+    public async Task Step_dispatch_should_fail_when_the_target_agent_is_offline()
+    {
+        var userId = Guid.NewGuid();
+        var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = userId };
+        _delegationTargetResolver.ResolveTargetAsync(userId, target.Id).Returns(target);
+        var dispatch = CreateDispatch(target.Id);
+
+        var result = await CreateHub((userId, Guid.NewGuid())).ExecuteStep(dispatch, CancellationToken.None);
+
+        result.Success.ShouldBeFalse();
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain("ExecuteStepTargetOffline");
+        _clients.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Step_dispatch_should_time_out_and_cancel_the_target_run()
+    {
+        var userId = Guid.NewGuid();
+        var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = userId };
+        _connectionManager.AddConnection("target-connection", target.Id, target.UserId);
+        _delegationTargetResolver.ResolveTargetAsync(userId, target.Id).Returns(target);
+        var dispatch = CreateDispatch(target.Id);
+        dispatch.TimeoutSeconds = 1;
+        var proxy = CreateTargetProxy(
+            token =>
+            {
+                return WaitForCancellationAsync(token);
+            }
+        );
+
+        var hub = CreateHub((userId, Guid.NewGuid()));
+        hub.Clients = new TestHubCallerClients(proxy);
+
+        var result = await hub.ExecuteStep(dispatch, CancellationToken.None);
+
+        result.Status.ShouldBe(AutomationRunStatus.TimedOut);
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain("ExecuteStepTimedOut");
+        await proxy.Received(1).SendCoreAsync("CancelAutomationRuns", Arg.Any<object?[]>(), Arg.Any<CancellationToken>());
+    }
+
+    private static ISingleClientProxy CreateTargetProxy(
+        Func<CancellationToken, Task<AgentStepDispatchResultDto>> handler)
+    {
+        var proxy = Substitute.For<ISingleClientProxy>();
+        proxy.InvokeCoreAsync<AgentStepDispatchResultDto>(
+                Arg.Any<string>(),
+                Arg.Any<object?[]>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(callInfo => handler(callInfo.ArgAt<CancellationToken>(2)));
+
+        return proxy;
+    }
+
+    private static async Task<AgentStepDispatchResultDto> WaitForCancellationAsync(CancellationToken cancellationToken)
+    {
+        await Task.Delay(Timeout.Infinite, cancellationToken);
+
+        return new AgentStepDispatchResultDto();
+    }
+
+    private static AgentStepDispatchDto CreateDispatch(Guid targetAgentId) =>
+        new()
+        {
+            TargetAgentId = targetAgentId,
+            AutomationId = Guid.NewGuid(),
+            AutomationName = "Nightly",
+            RunId = Guid.NewGuid(),
+            ParentRunId = Guid.NewGuid(),
+            Step = new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Work",
+                Action = "Local-Echo",
+                ExecutionType = AutomationStepExecutionType.Direct
+            }
+        };
+
     private AgentHub CreateHub((Guid UserId, Guid AgentId)? caller) =>
         new TestAgentHub(caller, _connectionManager)
         {
@@ -283,6 +423,39 @@ public class AgentHubTests
     {
         protected override Task<(Guid UserId, Guid AgentId)?> ResolveCallerAsync(string? sessionId) =>
             Task.FromResult(caller);
+    }
+
+    // The SignalR interfaces mix generic and non-generic members with the same name, which NSubstitute cannot proxy.
+    private sealed class TestHubCallerClients(ISingleClientProxy client) : IHubCallerClients
+    {
+        public ISingleClientProxy Client(string connectionId) => client;
+
+        public ISingleClientProxy Caller => throw new NotSupportedException();
+
+        public IClientProxy All => throw new NotSupportedException();
+
+        public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => throw new NotSupportedException();
+
+        IClientProxy IHubClients<IClientProxy>.Client(string connectionId) => client;
+
+        public IClientProxy Clients(IReadOnlyList<string> connectionIds) => throw new NotSupportedException();
+
+        public IClientProxy Group(string groupName) => throw new NotSupportedException();
+
+        public IClientProxy Groups(IReadOnlyList<string> groupNames) => throw new NotSupportedException();
+
+        public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) =>
+            throw new NotSupportedException();
+
+        public IClientProxy User(string userId) => throw new NotSupportedException();
+
+        public IClientProxy Users(IReadOnlyList<string> userIds) => throw new NotSupportedException();
+
+        public IClientProxy Others => throw new NotSupportedException();
+
+        public IClientProxy OthersInGroup(string groupName) => throw new NotSupportedException();
+
+        IClientProxy IHubCallerClients<IClientProxy>.Caller => throw new NotSupportedException();
     }
 
     private sealed class TestHttpContextFeature : IHttpContextFeature

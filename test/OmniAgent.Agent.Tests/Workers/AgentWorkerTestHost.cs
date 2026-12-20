@@ -49,7 +49,8 @@ public class AgentWorkerTestHost
                 Clock,
                 lazyServiceProvider
             ),
-            FileWatchManager
+            FileWatchManager,
+            new AgentRunCancellationRegistry()
         );
 
         lazyServiceProvider.LazyGetRequiredService<AgentWorker>().Returns(Worker);
@@ -75,7 +76,8 @@ public class AgentWorkerTestHost
             AgentResourceGuard resourceGuard,
             AgentAutomationScheduler automationScheduler,
             AgentRealTimeListenerManager realTimeListeners,
-            AgentFileWatchManager fileWatchManager)
+            AgentFileWatchManager fileWatchManager,
+            AgentRunCancellationRegistry runCancellations)
             : base(
                 Substitute.For<IAgentAppService>(),
                 Substitute.For<INodeAppService>(),
@@ -93,7 +95,8 @@ public class AgentWorkerTestHost
                 resourceGuard,
                 automationScheduler,
                 realTimeListeners,
-                fileWatchManager
+                fileWatchManager,
+                runCancellations
             )
         {
         }

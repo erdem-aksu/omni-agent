@@ -149,11 +149,16 @@ public class AutomationRunAppService : OmniAgentAppService, IAutomationRunAppSer
     {
         var agentId = GetCallerAgentId();
 
-        var automation = await _automationRepository.FindAsync(x => x.Id == input.AutomationId && x.AgentId == agentId);
+        var automation = await _automationRepository.FindAsync(input.AutomationId);
 
         if (automation == null)
         {
             return new AutomationRunReportResultDto();
+        }
+
+        if (automation.AgentId != agentId)
+        {
+            await CheckCanReportDispatchedStepAsync(agentId, automation.AgentId);
         }
 
         var run = await AsyncExecuter.FirstOrDefaultAsync(
@@ -205,6 +210,18 @@ public class AutomationRunAppService : OmniAgentAppService, IAutomationRunAppSer
         await (await _automationRunRepository.GetQueryableAsync())
             .Where(x => x.Id == id && x.AgentId == agentId && x.Status == AutomationRunStatus.Running)
             .ExecuteUpdateAsync(b => b.SetProperty(x => x.LastHeartbeatAtUtc, now));
+    }
+
+    // A dispatched step runs on the target agent's worker, so the target reports the run of the
+    // automation that dispatched it. The target must be reachable from the automation's owner,
+    // exactly like a delegation target.
+    private async Task CheckCanReportDispatchedStepAsync(Guid callerAgentId, Guid automationAgentId)
+    {
+        var automationAgent = await _agentRepository.FindAsync(automationAgentId)
+                              ?? throw new AbpAuthorizationException(L["AgentClientNotAuthorized"]);
+
+        await LazyServiceProvider.LazyGetRequiredService<IAgentDelegationTargetResolver>()
+            .ResolveTargetAsync(automationAgent.UserId, callerAgentId);
     }
 
     private async Task<AutomationRunReportResultDto> PauseOnConsecutiveFailuresAsync(Automation automation)

@@ -529,6 +529,12 @@ public class AgentRealTimeListenerManager : ITransientDependency
 
             _hubConnection.On<Guid?>("CancelAutomationRuns", runId => Worker.CancelRuns(runId));
 
+            _hubConnection.On<AgentStepDispatchDto, AgentStepDispatchResultDto>(
+                "ExecuteStep",
+                dispatch => LazyServiceProvider.LazyGetRequiredService<DispatchedStepExecutor>()
+                    .ExecuteAsync(dispatch, Worker.Kernel, Worker.Agent, StoppingToken)
+            );
+
             _hubConnection.On<McpStdioTestDto, McpServerTestResultDto>(
                 "TestMcpServer",
                 input => LazyServiceProvider.LazyGetRequiredService<McpConnectionTester>().TestStdioAsync(input)

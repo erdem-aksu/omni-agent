@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -54,7 +53,7 @@ public class AgentWorker : BackgroundWorkerBase
 
     private readonly PriorityQueue<QueuedAutomation, int> _automationQueue = new();
     private readonly HashSet<Guid> _queuedAutomationIds = [];
-    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _runCancellations = new();
+    private readonly AgentRunCancellationRegistry _runCancellations;
     private readonly List<Kernel> _retiredKernels = [];
     private int _activeAutomationCount;
     private readonly Lock _queueLock = new();
@@ -89,7 +88,8 @@ public class AgentWorker : BackgroundWorkerBase
         AgentResourceGuard resourceGuard,
         AgentAutomationScheduler automationScheduler,
         AgentRealTimeListenerManager realTimeListeners,
-        AgentFileWatchManager fileWatchManager)
+        AgentFileWatchManager fileWatchManager,
+        AgentRunCancellationRegistry runCancellations)
     {
         _agentAppService = agentAppService;
         _nodeAppService = nodeAppService;
@@ -112,6 +112,7 @@ public class AgentWorker : BackgroundWorkerBase
         _automationScheduler = automationScheduler;
         _realTimeListeners = realTimeListeners;
         _fileWatchManager = fileWatchManager;
+        _runCancellations = runCancellations;
         _realTimeListeners.StoppingToken = StoppingToken;
     }
 
@@ -608,10 +609,7 @@ public class AgentWorker : BackgroundWorkerBase
             automation.CompletionSource.TrySetException(ex);
         }
 
-        if (_runCancellations.TryRemove(automation.Context.RunId, out var runCancellation))
-        {
-            runCancellation.Dispose();
-        }
+        _runCancellations.Unregister(automation.Context.RunId);
 
         using (_queueLock.EnterScope())
         {
@@ -650,14 +648,13 @@ public class AgentWorker : BackgroundWorkerBase
                 context.Kernel = _kernel;
             }
 
-            var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            _runCancellations[context.RunId] = runCancellation;
+            var runCancellation = _runCancellations.Register(context.RunId, cancellationToken);
 
             var queuedAutomation = new QueuedAutomation
             {
                 Context = context,
                 CompletionSource = tcs,
-                CancellationToken = runCancellation.Token
+                CancellationToken = runCancellation
             };
 
             var priority = (int) context.Automation.Priority;
@@ -668,24 +665,7 @@ public class AgentWorker : BackgroundWorkerBase
         return tcs.Task;
     }
 
-    internal void CancelRuns(Guid? runId)
-    {
-        var runCancellations = runId.HasValue
-            ? _runCancellations.Where(x => x.Key == runId.Value)
-            : _runCancellations;
-
-        foreach (var (_, runCancellation) in runCancellations)
-        {
-            try
-            {
-                runCancellation.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                // ignore
-            }
-        }
-    }
+    internal void CancelRuns(Guid? runId) => _runCancellations.Cancel(runId);
 
     private async Task<AutomationExecutionResult> ProcessAutomationAsync(AutomationExecutionContext context, CancellationToken cancellationToken)
     {

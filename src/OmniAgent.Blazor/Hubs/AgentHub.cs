@@ -524,6 +524,70 @@ public class AgentHub : AbpHub
         }
     }
 
+    public async Task<AgentStepDispatchResultDto> ExecuteStep(
+        AgentStepDispatchDto input,
+        CancellationToken cancellationToken = default)
+    {
+        if (input?.Step == null)
+        {
+            return AgentStepDispatchResultDto.CreateError(Guid.Empty, Localizer["ExecuteStepInvalidPayload"]);
+        }
+
+        try
+        {
+            var resolved = await ResolveCallerAsync(null);
+
+            if (resolved == null)
+            {
+                return AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["AgentClientNotAuthorized"]);
+            }
+
+            var (userId, callerAgentId) = resolved.Value;
+            var target = await LazyServiceProvider.LazyGetRequiredService<IAgentDelegationTargetResolver>()
+                .ResolveTargetAsync(userId, input.TargetAgentId);
+            var connectionId = _connectionManager.GetConnectionId(target.Id);
+
+            if (connectionId == null)
+            {
+                return AgentStepDispatchResultDto.CreateError(
+                    input.RunId,
+                    Localizer["ExecuteStepTargetOffline", target.Name]
+                );
+            }
+
+            input.SourceAgentId = callerAgentId;
+
+            if (input.RunId == Guid.Empty)
+            {
+                input.RunId = Guid.NewGuid();
+            }
+
+            var timeout = TimeSpan.FromSeconds(Math.Clamp(input.TimeoutSeconds, 1, AgentDelegationLimits.MaxTimeoutSeconds));
+
+            using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutSource.CancelAfter(timeout);
+
+            try
+            {
+                return await Clients.Client(connectionId)
+                           .InvokeAsync<AgentStepDispatchResultDto>("ExecuteStep", input, timeoutSource.Token)
+                       ?? AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["ExecuteStepEmptyResponse", target.Name]);
+            }
+            catch (OperationCanceledException)
+            {
+                await CancelRunsAsync(connectionId, [input.RunId]);
+
+                return cancellationToken.IsCancellationRequested
+                    ? AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["ExecuteStepCancelled", target.Name], AutomationRunStatus.Cancelled)
+                    : AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["ExecuteStepTimedOut", target.Name, timeout.TotalSeconds], AutomationRunStatus.TimedOut);
+            }
+        }
+        catch (Exception ex)
+        {
+            return AgentStepDispatchResultDto.CreateError(input.RunId, ex.Message);
+        }
+    }
+
     public async Task<string> CancelAutomationRuns(Guid targetAgentId, string runsJson)
     {
         try

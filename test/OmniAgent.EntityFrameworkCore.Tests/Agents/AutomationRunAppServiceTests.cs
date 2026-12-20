@@ -108,18 +108,6 @@ public class AutomationRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
-    public async Task Report_Should_Ignore_Automations_Of_Another_Agent()
-    {
-        var (_, automationId) = await SeedAsync();
-        var (otherAgentId, _) = await SeedAsync();
-        var run = NewRun(automationId, AutomationRunStatus.Failed, 0);
-
-        await ReportAsync(otherAgentId, run);
-
-        (await WithUnitOfWorkAsync(() => Runs.CountAsync(x => x.Id == run.Id))).ShouldBe(0);
-    }
-
-    [Fact]
     public async Task Cancel_Should_Mark_A_Running_Run_As_Cancelled()
     {
         var (agentId, automationId) = await SeedAsync();
