@@ -1753,6 +1753,8 @@
     "ShareAgent": "Share agent",
     "ShareAgentBlockedByPlugins": "Members cannot use this agent right now. These plugins can reach your other agents or run management actions in your name: {0}. Disable them to make the share work.",
     "ShareAgentHelp": "Members of the selected roles can see this agent, chat with it, view its automations and run manual ones. They cannot edit, delete, export, start or stop it, or see its configuration. Their token usage is charged to the agent owner. Each member has a separate chat history, but the agent acts with the owner's tools, knowledge and connected accounts, and its activity is recorded in the agent logs. Agents that can access the host are only available to members who have the host access permission.",
+    "ShareCapabilityNotAllowed": "The selected capabilities cannot be shared.",
+    "ShareExpiresAtMustBeInTheFuture": "The share expiry must be in the future.",
     "Shared": "Shared",
     "SharedByFormat": "Shared by {0}",
     "ShowAllUsers": "All users",

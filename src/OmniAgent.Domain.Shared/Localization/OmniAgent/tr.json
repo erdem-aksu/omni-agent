@@ -1753,6 +1753,8 @@
     "ShareAgent": "Ajanı paylaş",
     "ShareAgentBlockedByPlugins": "Üyeler şu anda bu ajanı kullanamaz. Şu eklentiler diğer ajanlarınıza erişebilir veya sizin adınıza yönetim işlemi yapabilir: {0}. Paylaşımın çalışması için bunları devre dışı bırakın.",
     "ShareAgentHelp": "Seçilen rollerin üyeleri bu ajanı görebilir, onunla sohbet edebilir, otomasyonlarını görüntüleyebilir ve manuel olanları çalıştırabilir. Ajanı düzenleyemez, silemez, dışa aktaramaz, başlatıp durduramaz veya yapılandırmasını göremez. Üyelerin token kullanımı ajanın sahibinden düşülür. Her üyenin sohbet geçmişi ayrıdır; ancak ajan sahibinin araçları, bilgi tabanı ve bağlı hesaplarıyla işlem yapar ve etkinliği ajan günlüklerine kaydedilir. Sunucuya erişebilen ajanları yalnızca sunucu erişimi iznine sahip üyeler kullanabilir.",
+    "ShareCapabilityNotAllowed": "Seçilen yetkiler paylaşılamaz.",
+    "ShareExpiresAtMustBeInTheFuture": "Paylaşımın bitiş tarihi gelecekte olmalı.",
     "Shared": "Paylaşılan",
     "SharedByFormat": "{0} paylaştı",
     "ShowAllUsers": "Tüm kullanıcılar",

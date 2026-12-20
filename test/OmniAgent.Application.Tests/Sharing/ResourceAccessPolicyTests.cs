@@ -161,6 +161,28 @@ public class ResourceAccessPolicyTests
     }
 
     [Fact]
+    public async Task Batch_With_Owned_Resources_Should_Use_One_Ownership_Query()
+    {
+        var roleId = Guid.NewGuid();
+        var user = AddUser(roleId);
+        var ownedId = Guid.NewGuid();
+        var sharedId = Guid.NewGuid();
+        var otherId = Guid.NewGuid();
+
+        _agentDefinition.Owners.Add((ownedId, user.Id));
+        AddShare(sharedId, ResourceCapability.View, GranteeType.Role, roleId);
+
+        var result = await CreatePolicy().GetCapabilitiesAsync(user.Id, ResourceType.Agent, [ownedId, sharedId, otherId]);
+
+        result[ownedId].ShouldBe(_agentDefinition.AllowedCapabilities, ignoreOrder: true);
+        result[sharedId].ShouldBe([ResourceCapability.View]);
+        result[otherId].ShouldBeEmpty();
+
+        _agentDefinition.OwnershipQueries.ShouldBe(1);
+        await _resourceShareRepository.Received(1).GetListAsync(Arg.Any<Expression<Func<ResourceShare, bool>>>());
+    }
+
+    [Fact]
     public async Task Different_Resource_Types_Should_Not_Leak()
     {
         var roleId = Guid.NewGuid();
@@ -236,8 +258,16 @@ public class ResourceAccessPolicyTests
 
         public HashSet<(Guid ResourceId, Guid UserId)> Owners { get; } = [];
 
-        public Task<bool> IsOwnerAsync(Guid resourceId, Guid userId) =>
-            Task.FromResult(Owners.Contains((resourceId, userId)));
+        public int OwnershipQueries { get; private set; }
+
+        public Task<IReadOnlySet<Guid>> GetOwnedResourceIdsAsync(Guid userId, IReadOnlyCollection<Guid> resourceIds)
+        {
+            OwnershipQueries++;
+
+            return Task.FromResult<IReadOnlySet<Guid>>(
+                resourceIds.Where(x => Owners.Contains((x, userId))).ToHashSet()
+            );
+        }
 
         public string? RequiredGlobalPermission(ResourceCapability capability) =>
             GlobalPermissions.TryGetValue(capability, out var permission) ? permission : null;

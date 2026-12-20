@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using OmniAgent.Agents;
 using OmniAgent.Permissions;
@@ -30,8 +31,16 @@ public class AgentResourceAccessDefinition : IResourceAccessDefinition, ITransie
         ResourceCapability.ReadData
     };
 
-    public Task<bool> IsOwnerAsync(Guid resourceId, Guid userId) =>
-        _agentRepository.AnyAsync(x => x.Id == resourceId && x.UserId == userId);
+    public async Task<IReadOnlySet<Guid>> GetOwnedResourceIdsAsync(Guid userId, IReadOnlyCollection<Guid> resourceIds)
+    {
+        var ownedIds = await _agentRepository.AsyncExecuter.ToListAsync(
+            (await _agentRepository.GetQueryableAsync())
+            .Where(x => resourceIds.Contains(x.Id) && x.UserId == userId)
+            .Select(x => x.Id)
+        );
+
+        return ownedIds.ToHashSet();
+    }
 
     public string? RequiredGlobalPermission(ResourceCapability capability) =>
         capability switch

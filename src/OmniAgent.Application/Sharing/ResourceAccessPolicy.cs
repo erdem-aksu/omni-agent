@@ -117,11 +117,12 @@ public class ResourceAccessPolicy : IScopedDependency
             return result;
         }
 
+        var ownedIds = await GetOwnedResourceIdsAsync(definition, userId, resourceIds);
         var nonOwnedIds = new List<Guid>();
 
         foreach (var resourceId in resourceIds)
         {
-            if (await IsOwnerAsync(definition, resourceId, userId))
+            if (ownedIds.Contains(resourceId))
             {
                 result[resourceId] = definition.AllowedCapabilities;
             }
@@ -208,20 +209,48 @@ public class ResourceAccessPolicy : IScopedDependency
         return roleIds;
     }
 
-    private async Task<bool> IsOwnerAsync(IResourceAccessDefinition definition, Guid resourceId, Guid userId)
+    private async Task<HashSet<Guid>> GetOwnedResourceIdsAsync(
+        IResourceAccessDefinition definition,
+        Guid userId,
+        IReadOnlyCollection<Guid> resourceIds)
     {
-        var key = (userId, definition.ResourceType, resourceId);
+        var ownedIds = new HashSet<Guid>();
+        var unknownIds = new List<Guid>();
 
-        if (_ownerships.TryGetValue(key, out var cached))
+        foreach (var resourceId in resourceIds)
         {
-            return cached;
+            if (_ownerships.TryGetValue((userId, definition.ResourceType, resourceId), out var isOwned))
+            {
+                if (isOwned)
+                {
+                    ownedIds.Add(resourceId);
+                }
+            }
+            else
+            {
+                unknownIds.Add(resourceId);
+            }
         }
 
-        var isOwner = await definition.IsOwnerAsync(resourceId, userId);
+        if (unknownIds.Count == 0)
+        {
+            return ownedIds;
+        }
 
-        _ownerships[key] = isOwner;
+        var resolvedIds = await definition.GetOwnedResourceIdsAsync(userId, unknownIds);
 
-        return isOwner;
+        foreach (var resourceId in unknownIds)
+        {
+            var isOwned = resolvedIds.Contains(resourceId);
+            _ownerships[(userId, definition.ResourceType, resourceId)] = isOwned;
+
+            if (isOwned)
+            {
+                ownedIds.Add(resourceId);
+            }
+        }
+
+        return ownedIds;
     }
 
     private async Task<bool> IsPermissionGrantedAsync(string permission)

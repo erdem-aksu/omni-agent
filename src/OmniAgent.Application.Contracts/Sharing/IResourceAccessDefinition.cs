@@ -12,7 +12,7 @@ public interface IResourceAccessDefinition
 {
     ResourceType ResourceType { get; }
 
-    Task<bool> IsOwnerAsync(Guid resourceId, Guid userId);
+    Task<IReadOnlySet<Guid>> GetOwnedResourceIdsAsync(Guid userId, IReadOnlyCollection<Guid> resourceIds);
 
     IReadOnlySet<ResourceCapability> AllowedCapabilities { get; }
 
