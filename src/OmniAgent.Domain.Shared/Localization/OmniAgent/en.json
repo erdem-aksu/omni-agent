@@ -1625,6 +1625,7 @@
     "ResetTwoFactor": "Reset two-factor",
     "ResetTwoFactorConfirmation": "Turn off two-factor authentication for {0}?",
     "Resolution": "Resolution",
+    "ResourceAccessDenied": "You do not have access to this resource.",
     "ResourceLimits": "Resource Limits",
     "ResponseFormat": "Response Format",
     "ResultCount": "Result Count",

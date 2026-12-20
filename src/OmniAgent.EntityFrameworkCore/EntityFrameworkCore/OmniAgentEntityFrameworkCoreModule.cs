@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using OmniAgent.EntityFrameworkCore.Cache;
 using OmniAgent.EventLogs;
+using OmniAgent.Sharing;
 using Volo.Abp.AuditLogging;
 using Volo.Abp.AuditLogging.EntityFrameworkCore;
 using Volo.Abp.EntityFrameworkCore;
@@ -89,7 +90,8 @@ public class OmniAgentEntityFrameworkCoreModule : AbpModule
                     typeof(IdentitySecurityLog),
                     typeof(EntityChange),
                     typeof(EntityPropertyChange),
-                    typeof(EventLog)
+                    typeof(EventLog),
+                    typeof(ResourceShare)
                 );
                 options.ConfigureLogging(true);
                 options.SkipCacheInvalidationCommands(

@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Localization;
+using OmniAgent.Localization;
+using Volo.Abp.Authorization;
+using Volo.Abp.Authorization.Permissions;
+using Volo.Abp.DependencyInjection;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Identity;
+using Volo.Abp.Timing;
+
+namespace OmniAgent.Sharing;
+
+/// <summary>
+/// Single decision point for "can this actor use this capability on this resource?".
+/// Owner first, then the global permission upper bound, then the union of active shares
+/// for the user and the user's roles. Results are memoized for the lifetime of the scope.
+/// </summary>
+public class ResourceAccessPolicy : IScopedDependency
+{
+    private readonly IReadOnlyDictionary<ResourceType, IResourceAccessDefinition> _definitions;
+    private readonly IRepository<ResourceShare, Guid> _resourceShareRepository;
+    private readonly IRepository<IdentityUser, Guid> _userRepository;
+    private readonly IPermissionChecker _permissionChecker;
+    private readonly IClock _clock;
+    private readonly IStringLocalizer<OmniAgentResource> _localizer;
+
+    private readonly ConcurrentDictionary<(Guid UserId, ResourceType ResourceType, Guid ResourceId), bool> _ownerships = new();
+    private readonly ConcurrentDictionary<(Guid UserId, ResourceType ResourceType, Guid ResourceId), IReadOnlySet<ResourceCapability>> _capabilities = new();
+    private readonly ConcurrentDictionary<Guid, IReadOnlyList<Guid>> _roleIds = new();
+    private readonly ConcurrentDictionary<string, bool> _permissions = new(StringComparer.Ordinal);
+
+    public ResourceAccessPolicy(
+        IEnumerable<IResourceAccessDefinition> definitions,
+        IRepository<ResourceShare, Guid> resourceShareRepository,
+        IRepository<IdentityUser, Guid> userRepository,
+        IPermissionChecker permissionChecker,
+        IClock clock,
+        IStringLocalizer<OmniAgentResource> localizer)
+    {
+        _definitions = definitions.ToDictionary(x => x.ResourceType);
+        _resourceShareRepository = resourceShareRepository;
+        _userRepository = userRepository;
+        _permissionChecker = permissionChecker;
+        _clock = clock;
+        _localizer = localizer;
+    }
+
+    public async Task CheckAsync(Guid userId, ResourceType resourceType, Guid resourceId, ResourceCapability capability)
+    {
+        var capabilities = await GetCapabilitiesAsync(userId, resourceType, resourceId);
+
+        if (!capabilities.Contains(capability))
+        {
+            throw new AbpAuthorizationException(_localizer["ResourceAccessDenied"]);
+        }
+    }
+
+    public async Task<IReadOnlySet<ResourceCapability>> GetCapabilitiesAsync(Guid userId, ResourceType resourceType, Guid resourceId)
+    {
+        var result = await GetCapabilitiesAsync(userId, resourceType, [resourceId]);
+
+        return result[resourceId];
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlySet<ResourceCapability>>> GetCapabilitiesAsync(
+        Guid userId,
+        ResourceType resourceType,
+        IReadOnlyCollection<Guid> resourceIds)
+    {
+        var results = new Dictionary<Guid, IReadOnlySet<ResourceCapability>>();
+        var missing = new List<Guid>();
+
+        foreach (var resourceId in resourceIds.Distinct())
+        {
+            if (_capabilities.TryGetValue((userId, resourceType, resourceId), out var cached))
+            {
+                results[resourceId] = cached;
+            }
+            else
+            {
+                missing.Add(resourceId);
+            }
+        }
+
+        if (missing.Count > 0)
+        {
+            var computed = await ComputeCapabilitiesAsync(userId, resourceType, missing);
+
+            foreach (var (resourceId, capabilities) in computed)
+            {
+                _capabilities[(userId, resourceType, resourceId)] = capabilities;
+                results[resourceId] = capabilities;
+            }
+        }
+
+        return results;
+    }
+
+    private async Task<Dictionary<Guid, IReadOnlySet<ResourceCapability>>> ComputeCapabilitiesAsync(
+        Guid userId,
+        ResourceType resourceType,
+        IReadOnlyCollection<Guid> resourceIds)
+    {
+        var result = new Dictionary<Guid, IReadOnlySet<ResourceCapability>>(resourceIds.Count);
+
+        if (!_definitions.TryGetValue(resourceType, out var definition))
+        {
+            foreach (var resourceId in resourceIds)
+            {
+                result[resourceId] = new HashSet<ResourceCapability>();
+            }
+
+            return result;
+        }
+
+        var nonOwnedIds = new List<Guid>();
+
+        foreach (var resourceId in resourceIds)
+        {
+            if (await IsOwnerAsync(definition, resourceId, userId))
+            {
+                result[resourceId] = definition.AllowedCapabilities;
+            }
+            else
+            {
+                nonOwnedIds.Add(resourceId);
+            }
+        }
+
+        if (nonOwnedIds.Count == 0)
+        {
+            return result;
+        }
+
+        var shares = await GetSharesAsync(userId, resourceType, nonOwnedIds);
+        var sharesByResource = shares.ToLookup(x => x.ResourceId);
+
+        foreach (var resourceId in nonOwnedIds)
+        {
+            var granted = (ResourceCapability)0;
+
+            foreach (var share in sharesByResource[resourceId])
+            {
+                granted |= share.Capabilities;
+            }
+
+            var effective = new HashSet<ResourceCapability>();
+
+            foreach (var capability in Enum.GetValues<ResourceCapability>())
+            {
+                if (!granted.HasFlag(capability) || !definition.AllowedCapabilities.Contains(capability))
+                {
+                    continue;
+                }
+
+                var permission = definition.RequiredGlobalPermission(capability);
+
+                if (permission == null || await IsPermissionGrantedAsync(permission))
+                {
+                    effective.Add(capability);
+                }
+            }
+
+            result[resourceId] = effective;
+        }
+
+        return result;
+    }
+
+    private async Task<List<ResourceShare>> GetSharesAsync(
+        Guid userId,
+        ResourceType resourceType,
+        IReadOnlyCollection<Guid> resourceIds)
+    {
+        var roleIds = await GetRoleIdsAsync(userId);
+        var now = _clock.Now;
+
+        return await _resourceShareRepository.GetListAsync(
+            x => x.ResourceType == resourceType
+                 && resourceIds.Contains(x.ResourceId)
+                 && (x.ExpiresAt == null || x.ExpiresAt > now)
+                 && (x.GranteeType == GranteeType.User && x.GranteeId == userId
+                     || x.GranteeType == GranteeType.Role && roleIds.Contains(x.GranteeId))
+        );
+    }
+
+    private async Task<IReadOnlyList<Guid>> GetRoleIdsAsync(Guid userId)
+    {
+        if (_roleIds.TryGetValue(userId, out var cached))
+        {
+            return cached;
+        }
+
+        var query = (await _userRepository.GetQueryableAsync())
+            .Where(x => x.Id == userId)
+            .SelectMany(x => x.Roles)
+            .Select(x => x.RoleId)
+            .Distinct();
+
+        var roleIds = await _userRepository.AsyncExecuter.ToListAsync(query);
+
+        _roleIds[userId] = roleIds;
+
+        return roleIds;
+    }
+
+    private async Task<bool> IsOwnerAsync(IResourceAccessDefinition definition, Guid resourceId, Guid userId)
+    {
+        var key = (userId, definition.ResourceType, resourceId);
+
+        if (_ownerships.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        var isOwner = await definition.IsOwnerAsync(resourceId, userId);
+
+        _ownerships[key] = isOwner;
+
+        return isOwner;
+    }
+
+    private async Task<bool> IsPermissionGrantedAsync(string permission)
+    {
+        if (_permissions.TryGetValue(permission, out var cached))
+        {
+            return cached;
+        }
+
+        var granted = await _permissionChecker.IsGrantedAsync(permission);
+
+        _permissions[permission] = granted;
+
+        return granted;
+    }
+}

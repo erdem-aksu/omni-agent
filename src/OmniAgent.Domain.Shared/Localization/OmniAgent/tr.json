@@ -1625,6 +1625,7 @@
     "ResetTwoFactor": "İki adımlı doğrulamayı sıfırla",
     "ResetTwoFactorConfirmation": "{0} için iki adımlı doğrulama kapatılsın mı?",
     "Resolution": "Çözünürlük",
+    "ResourceAccessDenied": "Bu kaynağa erişiminiz yok.",
     "ResourceLimits": "Kaynak Limitleri",
     "ResponseFormat": "Yanıt Formatı",
     "ResultCount": "Sonuç Sayısı",

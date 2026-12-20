@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220132923_RunHeartbeat";
+    public override string LastMigrationId => "20261220211605_ResourceShare";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2170,6 +2170,48 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("NodeRegistrationTokens");
+            });
+
+        modelBuilder.Entity("OmniAgent.Sharing.ResourceShare", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Capabilities")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("CreationTime")
+                    .HasColumnType("timestamp without time zone")
+                    .HasColumnName("CreationTime");
+
+                b.Property<Guid?>("CreatorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("CreatorId");
+
+                b.Property<DateTime?>("ExpiresAt")
+                    .HasColumnType("timestamp without time zone");
+
+                b.Property<Guid>("GranteeId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("GranteeType")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("ResourceId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("ResourceType")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ResourceType", "ResourceId");
+
+                b.HasIndex("ResourceType", "ResourceId", "GranteeType", "GranteeId")
+                    .IsUnique();
+
+                b.ToTable("ResourceShares");
             });
 
         modelBuilder.Entity("Volo.Abp.AuditLogging.AuditLog", b =>

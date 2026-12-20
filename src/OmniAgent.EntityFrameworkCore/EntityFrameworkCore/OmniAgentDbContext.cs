@@ -6,6 +6,7 @@ using OmniAgent.Agents;
 using OmniAgent.Chats;
 using OmniAgent.EventLogs;
 using OmniAgent.Nodes;
+using OmniAgent.Sharing;
 using Volo.Abp.AuditLogging.EntityFrameworkCore;
 using Volo.Abp.Data;
 using Volo.Abp.DependencyInjection;
@@ -51,6 +52,7 @@ public class OmniAgentDbContext :
     public DbSet<Agent> Agents { get; set; } = null!;
     public DbSet<AgentLog> AgentLogs { get; set; } = null!;
     public DbSet<AgentShare> AgentShares { get; set; } = null!;
+    public DbSet<ResourceShare> ResourceShares { get; set; } = null!;
     public DbSet<AgentModelConfig> AgentModelConfigs { get; set; } = null!;
     public DbSet<AgentKnowledge> AgentKnowledges { get; set; } = null!;
     public DbSet<AgentMemory> AgentMemories { get; set; } = null!;
@@ -183,6 +185,19 @@ public class OmniAgentDbContext :
 
                 b.HasIndex(e => new { e.AgentId, e.RoleId }).IsUnique();
                 b.HasIndex(e => e.RoleId);
+            }
+        );
+
+        modelBuilder.Entity<ResourceShare>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "ResourceShares", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.ResourceType).HasConversion<string>();
+
+                b.HasIndex(e => new { e.ResourceType, e.ResourceId, e.GranteeType, e.GranteeId }).IsUnique();
+                b.HasIndex(e => new { e.ResourceType, e.ResourceId });
             }
         );
 
