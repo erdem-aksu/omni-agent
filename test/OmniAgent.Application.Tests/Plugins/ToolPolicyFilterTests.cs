@@ -74,6 +74,26 @@ public class ToolPolicyFilterTests
     }
 
     [Fact]
+    public async Task RequireApproval_rule_should_block_the_tool_when_the_caller_cannot_approve()
+    {
+        var gate = new RejectingApprovalGate();
+        var (kernel, function, calls) = CreateKernel(listed: false);
+        kernel.Data[ToolApprovalFilter.PolicyRulesKey] = new List<AgentToolPolicyRule>
+        {
+            CreateRule(ToolPolicyEffect.RequireApproval, "Confirm deletes", "Server", "DeleteItem")
+        };
+        kernel.FunctionInvocationFilters.Add(new ToolApprovalFilter(gate));
+
+        var exception = await Should.ThrowAsync<ArgumentException>(
+            () => function.InvokeAsync(kernel, new KernelArguments { ["id"] = "item-7" })
+        );
+
+        exception.Message.ShouldContain("rejected by the approver");
+        gate.Actions.ShouldHaveSingleItem().ShouldContain("Server.DeleteItem");
+        calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task First_matching_rule_should_decide_without_evaluating_later_rules()
     {
         var gate = new FakeApprovalGate();
@@ -205,6 +225,28 @@ public class ToolPolicyFilterTests
             Actions.Add(action);
 
             return Task.FromResult<string?>("answer");
+        }
+    }
+
+    private sealed class RejectingApprovalGate : IAgentApprovalGate
+    {
+        public List<string> Actions { get; } = [];
+
+        public Task EnsureApprovedAsync(AgentPluginConfigurationDictionary configuration, string action, string? pluginName) =>
+            EnsureApprovedAsync(action, pluginName, 1);
+
+        public Task EnsureApprovedAsync(string action, string? pluginName, int timeoutSeconds)
+        {
+            Actions.Add(action);
+
+            return Task.FromException(new ArgumentException($"Action was rejected by the approver: {action}"));
+        }
+
+        public Task<string?> EnsureAnsweredAsync(string action, string? pluginName, int timeoutSeconds)
+        {
+            Actions.Add(action);
+
+            return Task.FromException<string?>(new ArgumentException($"Action was rejected by the approver: {action}"));
         }
     }
 

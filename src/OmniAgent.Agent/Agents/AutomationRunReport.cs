@@ -93,14 +93,16 @@ public static partial class AutomationRunReport
         _ => AutomationStepStatus.Failed
     };
 
-    // Keys that look like secrets are left out and the remaining values are masked, so a re-run never replays a credential.
+    // A re-run replays the stored trigger, so an entry is either kept intact or left out:
+    // secret-like keys and values that contain a credential are dropped instead of being masked.
     private static Dictionary<string, string?> SanitizeTrigger(IEnumerable<(string Key, string? Value)> values) =>
         values
             .Where(x => !SensitiveKeyRegex().IsMatch(x.Key))
+            .Where(x => x.Value == null || SensitiveDataMasker.MaskDefault(x.Value) == x.Value)
             .Take(AutomationRunLimits.MaxTriggerEntries)
             .ToDictionary(
                 x => x.Key.Truncate(AutomationRunLimits.MaxNameLength)!,
-                x => SensitiveDataMasker.MaskDefault(x.Value).Truncate(AutomationRunLimits.MaxTriggerValueLength)
+                x => x.Value.Truncate(AutomationRunLimits.MaxTriggerValueLength)
             );
 
     [GeneratedRegex("token|secret|password|api[-_]?key|authorization|credential", RegexOptions.IgnoreCase)]

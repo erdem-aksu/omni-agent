@@ -298,12 +298,18 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                 AgentId = automation.AgentId,
                 AutomationId = automation.Id,
                 TriggerEventName = run.TriggerEventName,
-                EventData = run.TriggerEventData,
-                Parameters = run.TriggerParameters
+                EventData = WithoutMaskedValues(run.TriggerEventData),
+                Parameters = WithoutMaskedValues(run.TriggerParameters)
             },
             false
         );
     }
+
+    // Runs stored before trigger values were kept intact hold masked placeholders, which must not be replayed as if they were real input.
+    private static Dictionary<string, string?> WithoutMaskedValues(Dictionary<string, string?> values) =>
+        values
+            .Where(x => x.Value == null || !x.Value.Contains("[REDACTED:", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(x => x.Key, x => x.Value);
 
     private async Task<Automation> PrepareTriggerAsync(Guid automationId, bool manualOnly)
     {
