@@ -255,6 +255,7 @@
     "ChatEmptyTitle": "No chat selected",
     "ChatFleetAgents": "Agents",
     "ChatInitializationError": "Failed to initialize chat. Please try again later.",
+    "ChatRunStartFailed": "Your message could not be processed. Please try again later.",
     "ChatManagementAgentAmbiguous": "Agent reference '{0}' is ambiguous. Matches: {1}",
     "ChatManagementAgentNotFound": "Agent matching '{0}' was not found.",
     "ChatManagementAgentReferenceRequired": "An agent name or id is required.",

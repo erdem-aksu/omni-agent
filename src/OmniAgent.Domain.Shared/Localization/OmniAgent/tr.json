@@ -255,6 +255,7 @@
     "ChatEmptyTitle": "Seçili sohbet yok",
     "ChatFleetAgents": "Ajanlar",
     "ChatInitializationError": "Sohbet başlatılamadı. Lütfen daha sonra tekrar deneyin.",
+    "ChatRunStartFailed": "Mesajınız işlenemedi. Lütfen daha sonra tekrar deneyin.",
     "ChatManagementAgentAmbiguous": "'{0}' başvurusu belirsiz. Eşleşmeler: {1}",
     "ChatManagementAgentNotFound": "'{0}' ile eşleşen ajan bulunamadı.",
     "ChatManagementAgentReferenceRequired": "Bir ajan adı veya kimliği gerekli.",

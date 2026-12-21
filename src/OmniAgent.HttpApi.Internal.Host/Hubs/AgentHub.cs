@@ -244,23 +244,22 @@ public class AgentHub : AbpHub
                 return [];
             }
 
-            var chatRun = await LazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>()
-                .StartChatAsync(
-                    new ChatRunStartInput
-                    {
-                        AgentId = info.Value.AgentId,
-                        OwnerUserId = info.Value.UserId.Value,
-                        ChatSessionId = chatSessionId,
-                        EventData = eventData
-                    }
+            var chatRun = await TryStartChatRunAsync(info.Value.AgentId, info.Value.UserId.Value, chatSessionId, eventData);
+
+            if (chatRun == null)
+            {
+                await _chatService.SendChatResponseToUserAsync(
+                    info.Value.AgentId,
+                    Localizer["ChatRunStartFailed"],
+                    chatSessionId.ToString()
                 );
 
-            if (chatRun != null)
-            {
-                LazyServiceProvider.LazyGetRequiredService<AutomationDispatchSignal>().Notify();
+                return [];
             }
 
-            return chatRun == null ? [] : [chatRun];
+            LazyServiceProvider.LazyGetRequiredService<AutomationDispatchSignal>().Notify();
+
+            return [chatRun];
         }
 
         return await LazyServiceProvider.LazyGetRequiredService<IAutomationEventDispatcher>().StartAsync(
@@ -270,6 +269,33 @@ public class AgentHub : AbpHub
             eventData,
             includeAllUserAgents
         );
+    }
+
+    private async Task<AutomationRun?> TryStartChatRunAsync(
+        Guid agentId,
+        Guid userId,
+        Guid chatSessionId,
+        Dictionary<string, string?> eventData)
+    {
+        try
+        {
+            return await LazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>()
+                .StartChatAsync(
+                    new ChatRunStartInput
+                    {
+                        AgentId = agentId,
+                        OwnerUserId = userId,
+                        ChatSessionId = chatSessionId,
+                        EventData = eventData
+                    }
+                );
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Starting a chat run for agent {AgentId} failed", agentId);
+
+            return null;
+        }
     }
 
     private async Task<List<Dictionary<string, object?>>> WaitForEventResponsesAsync(List<AutomationRun> runs)
