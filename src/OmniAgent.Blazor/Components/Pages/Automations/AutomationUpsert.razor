@@ -481,6 +481,24 @@
                                         <MudTextField T="string" @bind-Value="step.Condition" Variant="Variant.Outlined" Margin="Margin.Dense" Class="@($"w-full condition-ai-field{(step.IsConditionAIAssisted ? " condition-ai-on" : "")}")" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Psychology" AdornmentTooltip="@L["UseAIForConditionEvaluation"]" AdornmentAriaLabel="@L["UseAIForConditionEvaluation"]" OnAdornmentClick="@(() => step.IsConditionAIAssisted = !step.IsConditionAIAssisted)"/>
                                         <p class="mt-1 block text-xs text-muted">@(step.IsConditionAIAssisted ? L["ConditionAiHelp"] : L["ConditionDirectHelp"])</p>
                                         </div>
+                                        @if (step.ExecutionType == AutomationStepExecutionType.AIAssisted)
+                                        {
+                                            <div class="col-span-12">
+                                                <label class="mb-1 block text-sm font-medium">@L["StepGoalCondition"]</label>
+                                                <MudTextField T="string" Value="@step.GoalCondition" ValueChanged="@(value => SetGoalCondition(step, value))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                <p class="mt-1 block text-xs text-muted">@L["StepGoalConditionHelp"]</p>
+                                                <ValidationMessage For="@(() => step.GoalCondition)" class="oa-field-error"/>
+                                            </div>
+                                            @if (!string.IsNullOrWhiteSpace(step.GoalCondition))
+                                            {
+                                                <div class="col-span-12 sm:col-span-4">
+                                                    <label class="mb-1 block text-sm font-medium">@L["StepMaxGoalRounds"]</label>
+                                                    <MudNumericField T="int?" @bind-Value="step.MaxGoalRounds" Min="1" Max="@AgentRunLimits.MaxStepIterations" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                    <p class="mt-1 block text-xs text-muted">@L["StepMaxGoalRoundsHelp"]</p>
+                                                    <ValidationMessage For="@(() => step.MaxGoalRounds)" class="oa-field-error"/>
+                                                </div>
+                                            }
+                                        }
                                         <div class="col-span-12">
                                             <label class="mb-1 block text-sm font-medium">@L["StepForEachItems"]</label>
                                             <MudTextField T="string" Value="@step.ForEachItems" ValueChanged="@(value => SetForEachItems(step, value))" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@L["StepForEachItemsPlaceholder"]"/>

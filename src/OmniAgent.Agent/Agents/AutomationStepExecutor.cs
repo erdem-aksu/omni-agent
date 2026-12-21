@@ -129,7 +129,7 @@ public class AutomationStepExecutor : ITransientDependency
         AutomationExecutionContext context,
         CancellationToken cancellationToken = default,
         AutomationStepIteration? iteration = null,
-        string? previousError = null)
+        string? continuationPrompt = null)
     {
         using var executionScope = BeginChatExecutionScope(context);
         using var automationScope = AgentRunContext.Begin(context.Automation.Id);
@@ -176,9 +176,9 @@ public class AutomationStepExecutor : ITransientDependency
             chatHistory.AddUserMessage(taskPrompt);
         }
 
-        if (_promptBuilder.CreateRetryPrompt(previousError) is { } retryPrompt)
+        if (!string.IsNullOrWhiteSpace(continuationPrompt))
         {
-            chatHistory.AddUserMessage(retryPrompt);
+            chatHistory.AddUserMessage(continuationPrompt);
         }
 
         var toolsUsed = new HashSet<string>();

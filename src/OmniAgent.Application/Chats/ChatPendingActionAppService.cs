@@ -553,7 +553,9 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         UntilCondition = step.UntilCondition,
         WaitSeconds = step.WaitSeconds,
         WaitUntilCondition = step.WaitUntilCondition,
-        WaitTimeoutSeconds = step.WaitTimeoutSeconds
+        WaitTimeoutSeconds = step.WaitTimeoutSeconds,
+        GoalCondition = step.GoalCondition,
+        MaxGoalRounds = step.MaxGoalRounds
     };
 
     private void ValidateSteps(List<AutomationStepUpsertDto> steps)

@@ -854,7 +854,9 @@ public class AgentWorker : BackgroundWorkerBase
                 UntilCondition = s.UntilCondition,
                 WaitSeconds = s.WaitSeconds,
                 WaitUntilCondition = s.WaitUntilCondition,
-                WaitTimeoutSeconds = s.WaitTimeoutSeconds
+                WaitTimeoutSeconds = s.WaitTimeoutSeconds,
+                GoalCondition = s.GoalCondition,
+                MaxGoalRounds = s.MaxGoalRounds
             }
         )
     ];

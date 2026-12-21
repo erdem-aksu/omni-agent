@@ -43,4 +43,8 @@ public class AutomationStepUpsertDto
     public string? WaitUntilCondition { get; set; }
 
     public int? WaitTimeoutSeconds { get; set; }
+
+    public string? GoalCondition { get; set; }
+
+    public int? MaxGoalRounds { get; set; }
 }

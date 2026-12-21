@@ -106,6 +106,30 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
             .Null()
             .When(t => string.IsNullOrWhiteSpace(t.WaitUntilCondition))
             .WithName(L["StepWaitTimeoutSeconds"]);
+
+        RuleFor(t => t.GoalCondition)
+            .MaximumLength(500)
+            .Must(IsValidConditionTemplate)
+            .When(t => !string.IsNullOrWhiteSpace(t.GoalCondition))
+            .WithMessage(L["Validation:InvalidCondition"])
+            .WithName(L["StepGoalCondition"]);
+        RuleFor(t => t.GoalCondition)
+            .Empty()
+            .When(t => t.ExecutionType != AutomationStepExecutionType.AIAssisted)
+            .WithName(L["StepGoalCondition"]);
+        RuleFor(t => t.MaxGoalRounds)
+            .InclusiveBetween(1, AgentRunLimits.MaxStepIterations)
+            .When(t => t.MaxGoalRounds.HasValue)
+            .WithName(L["StepMaxGoalRounds"]);
+        RuleFor(t => t.MaxGoalRounds)
+            .NotNull()
+            .When(t => !string.IsNullOrWhiteSpace(t.GoalCondition))
+            .WithName(L["StepMaxGoalRounds"]);
+        RuleFor(t => t.MaxGoalRounds)
+            .Null()
+            .When(t => string.IsNullOrWhiteSpace(t.GoalCondition))
+            .WithName(L["StepMaxGoalRounds"]);
+
         RuleFor(t => t)
             .Custom(
                 (step, ruleContext) =>

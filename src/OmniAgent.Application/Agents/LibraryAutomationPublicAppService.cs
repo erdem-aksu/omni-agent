@@ -513,7 +513,9 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
             UntilCondition = step.UntilCondition,
             WaitSeconds = step.WaitSeconds,
             WaitUntilCondition = step.WaitUntilCondition,
-            WaitTimeoutSeconds = step.WaitTimeoutSeconds
+            WaitTimeoutSeconds = step.WaitTimeoutSeconds,
+            GoalCondition = step.GoalCondition,
+            MaxGoalRounds = step.MaxGoalRounds
         };
     }
 }

@@ -863,6 +863,81 @@ public class AutomationExecutionEngineTests
     }
 
     [Fact]
+    public async Task Goal_should_complete_when_the_first_round_meets_it()
+    {
+        var histories = new List<List<string>>();
+        var kernel = CreateKernelWithChat(new GoalChat(histories, "done"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, GoalStep("done"));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        histories.Count.ShouldBe(1);
+        result.StepResults.ShouldHaveSingleItem().Result.ShouldBe("done");
+    }
+
+    [Fact]
+    public async Task Goal_should_continue_with_a_corrective_prompt_until_it_is_met()
+    {
+        var histories = new List<List<string>>();
+        var kernel = CreateKernelWithChat(new GoalChat(histories, "not yet", "ok"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, GoalStep("ok"));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeTrue();
+        histories.Count.ShouldBe(2);
+        histories[1].ShouldContain(x => x.Contains("Success Criterion Not Met"));
+        histories[1].ShouldContain(x => x.Contains("not yet"));
+        result.StepResults.ShouldHaveSingleItem().Result.ShouldBe("ok");
+    }
+
+    [Fact]
+    public async Task Goal_should_fail_when_the_extra_rounds_are_exhausted()
+    {
+        var histories = new List<List<string>>();
+        var kernel = CreateKernelWithChat(new GoalChat(histories, "never"));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, GoalStep("ok", maxGoalRounds: 1));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
+
+        result.Success.ShouldBeFalse();
+        histories.Count.ShouldBe(2);
+        result.StepResults.ShouldHaveSingleItem().ErrorMessage.ShouldNotBeNull().ShouldContain("not met after 1 extra round");
+    }
+
+    [Fact]
+    public async Task Goal_round_should_respect_the_step_timeout()
+    {
+        var histories = new List<List<string>>();
+        var kernel = CreateKernelWithChat(new HangingGoalChat(histories));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, GoalStep("ok"));
+        automation.Steps[0].TimeoutSeconds = 1;
+        var context = CreateContext(kernel, automation);
+
+        var result = await _engine.ExecuteAutomationAsync(context);
+
+        result.Success.ShouldBeFalse();
+        result.Message.ShouldNotBeNull().ShouldContain("timed out after 1 seconds");
+        context.TimedOut.ShouldBeFalse();
+        histories.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Goal_round_should_stop_when_the_run_is_cancelled()
+    {
+        var histories = new List<List<string>>();
+        var kernel = CreateKernelWithChat(new HangingGoalChat(histories));
+        var automation = CreateAutomation(StepExecutionMode.Sequential, GoalStep("ok"));
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation), cancellation.Token);
+
+        result.Status.ShouldBe(AgentRunStatus.Cancelled);
+        histories.Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task Loop_should_repeat_its_body_until_the_condition_is_met()
     {
         var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
@@ -1109,6 +1184,17 @@ public class AutomationExecutionEngineTests
         result.Status.ShouldBe(AgentRunStatus.Cancelled);
     }
 
+    private static AutomationStepDto GoalStep(string expectedResult, int? maxGoalRounds = 3) =>
+        new()
+        {
+            Order = 1,
+            Name = "AI",
+            Description = "Do it",
+            ExecutionType = AutomationStepExecutionType.AIAssisted,
+            GoalCondition = $"StepResults.Step1.Result == \"{expectedResult}\"",
+            MaxGoalRounds = maxGoalRounds
+        };
+
     private static AutomationStepDto LoopStart(int order, int endOrder, int maxIterations, string? untilCondition = null) =>
         new()
         {
@@ -1161,6 +1247,64 @@ public class AutomationExecutionEngineTests
             }
 
             return Task.FromResult<IReadOnlyList<ChatMessageContent>>([new ChatMessageContent(AuthorRole.Assistant, "done")]);
+        }
+
+        public IAsyncEnumerable<StreamingChatMessageContent> GetStreamingChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class GoalChat(List<List<string>> histories, params string[] responses) : IChatCompletionService
+    {
+        private int _calls;
+
+        public IReadOnlyDictionary<string, object?> Attributes { get; } = new Dictionary<string, object?>();
+
+        public Task<IReadOnlyList<ChatMessageContent>> GetChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default)
+        {
+            histories.Add(chatHistory.Select(x => x.Content ?? string.Empty).ToList());
+            var response = responses[Math.Min(_calls++, responses.Length - 1)];
+
+            return Task.FromResult<IReadOnlyList<ChatMessageContent>>([new ChatMessageContent(AuthorRole.Assistant, response)]);
+        }
+
+        public IAsyncEnumerable<StreamingChatMessageContent> GetStreamingChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class HangingGoalChat(List<List<string>> histories) : IChatCompletionService
+    {
+        private int _calls;
+
+        public IReadOnlyDictionary<string, object?> Attributes { get; } = new Dictionary<string, object?>();
+
+        public async Task<IReadOnlyList<ChatMessageContent>> GetChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default)
+        {
+            histories.Add(chatHistory.Select(x => x.Content ?? string.Empty).ToList());
+
+            if (_calls++ == 0)
+            {
+                return [new ChatMessageContent(AuthorRole.Assistant, "not yet")];
+            }
+
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+
+            return [];
         }
 
         public IAsyncEnumerable<StreamingChatMessageContent> GetStreamingChatMessageContentsAsync(

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using HandlebarsDotNet;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Telemetry;
@@ -479,7 +480,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     private async Task<StepExecutionResult> ExecuteStepAttemptAsync(
         AutomationExecutionContext context,
         AutomationStepDto step,
-        string? previousError,
+        string? continuationPrompt,
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -502,7 +503,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             step.Status = AgentStepStatus.InProgress;
             step.StartTime = DateTime.UtcNow;
 
-            var result = await ExecuteStepIterationsAsync(context, step, previousError, stepToken);
+            var result = await ExecuteStepIterationsAsync(context, step, continuationPrompt, stepToken);
 
             if (stepTimeout is { } timeoutLimit && IsStepTimeout(stepTimeoutSource, cancellationToken))
             {
@@ -558,14 +559,14 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     private async Task<StepExecutionResult> ExecuteStepIterationsAsync(
         AutomationExecutionContext context,
         AutomationStepDto step,
-        string? previousError,
+        string? continuationPrompt,
         CancellationToken cancellationToken)
     {
         var items = _promptBuilder.ResolveForEachItems(step, context);
 
         if (items == null)
         {
-            return await ExecuteStepBodyAsync(context, step, null, previousError, cancellationToken);
+            return await ExecuteStepBodyAsync(context, step, null, continuationPrompt, cancellationToken);
         }
 
         if (items.Count > AgentRunLimits.MaxStepIterations)
@@ -581,7 +582,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
                 context,
                 step,
                 items,
-                previousError,
+                continuationPrompt,
                 Math.Clamp(concurrency, 1, AgentRunLimits.MaxStepConcurrency),
                 cancellationToken
             );
@@ -593,7 +594,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var result = await ExecuteStepBodyAsync(context, step, iteration, previousError, cancellationToken);
+            var result = await ExecuteStepBodyAsync(context, step, iteration, continuationPrompt, cancellationToken);
             results.Add(result);
 
             if (!result.Success && !result.Skipped)
@@ -609,7 +610,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         AutomationExecutionContext context,
         AutomationStepDto step,
         IReadOnlyList<AutomationStepIteration> items,
-        string? previousError,
+        string? continuationPrompt,
         int maxConcurrency,
         CancellationToken cancellationToken)
     {
@@ -659,7 +660,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         {
             try
             {
-                var result = await ExecuteStepBodyAsync(context, step, iteration, previousError, cancellationToken);
+                var result = await ExecuteStepBodyAsync(context, step, iteration, continuationPrompt, cancellationToken);
                 results[iteration.Index] = result;
 
                 if (!result.Success && !result.Skipped)
@@ -678,12 +679,12 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         AutomationExecutionContext context,
         AutomationStepDto step,
         AutomationStepIteration? iteration,
-        string? previousError,
+        string? continuationPrompt,
         CancellationToken cancellationToken)
     {
         var execution = step.ExecutionType switch
         {
-            AutomationStepExecutionType.AIAssisted => _stepExecutor.ExecuteAIAssistedStepAsync(step, context, cancellationToken, iteration, previousError),
+            AutomationStepExecutionType.AIAssisted => _stepExecutor.ExecuteAIAssistedStepAsync(step, context, cancellationToken, iteration, continuationPrompt),
             AutomationStepExecutionType.Escalation => _escalationService.ExecuteStepAsync(step, context, cancellationToken, iteration),
             AutomationStepExecutionType.HumanInput => _humanInputService.ExecuteStepAsync(step, context, cancellationToken, iteration),
             AutomationStepExecutionType.DelegateToAgent => _delegateService.ExecuteStepAsync(step, context, cancellationToken, iteration),
@@ -822,39 +823,118 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         CancellationToken cancellationToken)
     {
         var maxRetries = context.Automation.MaxRetries;
+        var maxGoalRounds = GetMaxGoalRounds(step);
         var retryCount = 0;
-        string? previousError = null;
+        var goalRound = 0;
+        string? continuationPrompt = null;
 
         while (true)
         {
-            var result = await ExecuteStepAttemptAsync(context, step, previousError, cancellationToken);
+            var result = await ExecuteStepAttemptAsync(context, step, continuationPrompt, cancellationToken);
             result.RetryCount = retryCount;
 
-            if (result.Success || retryCount >= maxRetries || cancellationToken.IsCancellationRequested)
+            if (!result.Success)
+            {
+                if (retryCount >= maxRetries || cancellationToken.IsCancellationRequested)
+                {
+                    return result;
+                }
+
+                if (result.SideEffectCompleted && !result.SideEffectsReplayable)
+                {
+                    result.ErrorMessage += " The step is not retried because a tool had already changed something outside the agent.";
+                    step.ErrorMessage = result.ErrorMessage;
+
+                    return result;
+                }
+
+                retryCount++;
+                continuationPrompt = _promptBuilder.CreateRetryPrompt(result.ErrorMessage);
+
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, retryCount)), cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return result;
+                }
+
+                continue;
+            }
+
+            if (maxGoalRounds == 0)
             {
                 return result;
+            }
+
+            bool goalMet;
+
+            try
+            {
+                goalMet = IsGoalMet(step, context);
+            }
+            catch (Exception ex) when (ex is AutomationConditionException or HandlebarsException)
+            {
+                return FailGoal(step, context, result, $"The goal condition '{step.GoalCondition}' could not be evaluated: {ex.Message}");
+            }
+
+            if (goalMet)
+            {
+                return result;
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return FailGoal(step, context, result, "The run was cancelled before the goal was met.");
             }
 
             if (result.SideEffectCompleted && !result.SideEffectsReplayable)
             {
-                result.ErrorMessage += " The step is not retried because a tool had already changed something outside the agent.";
-                step.ErrorMessage = result.ErrorMessage;
-
-                return result;
+                return FailGoal(step, context, result, "The goal was not met, but the step is not continued because a tool had already changed something outside the agent.");
             }
 
-            retryCount++;
-            previousError = result.ErrorMessage;
-
-            try
+            if (goalRound >= maxGoalRounds)
             {
-                await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, retryCount)), cancellationToken);
+                return FailGoal(step, context, result, $"The goal was not met after {maxGoalRounds} extra round(s). Goal: {step.GoalCondition}");
             }
-            catch (OperationCanceledException)
-            {
-                return result;
-            }
+
+            goalRound++;
+            continuationPrompt = _promptBuilder.CreateGoalPrompt(step, result, goalRound, maxGoalRounds);
         }
+    }
+
+    private static int GetMaxGoalRounds(AutomationStepDto step) =>
+        step.ExecutionType == AutomationStepExecutionType.AIAssisted && !string.IsNullOrWhiteSpace(step.GoalCondition)
+            ? Math.Clamp(step.MaxGoalRounds ?? 1, 1, AgentRunLimits.MaxStepIterations)
+            : 0;
+
+    private bool IsGoalMet(AutomationStepDto step, AutomationExecutionContext context)
+    {
+        var condition = _promptBuilder.RenderText(step.GoalCondition!, context);
+
+        return _conditionEvaluator.EvaluateCondition(condition, context);
+    }
+
+    private static StepExecutionResult FailGoal(
+        AutomationStepDto step,
+        AutomationExecutionContext context,
+        StepExecutionResult lastResult,
+        string message)
+    {
+        var failure = StepExecutionResult.CreateFailure(message, lastResult.Duration);
+        failure.RetryCount = lastResult.RetryCount;
+        failure.ChatHistory = lastResult.ChatHistory;
+        failure.ToolsUsed = lastResult.ToolsUsed;
+        failure.SideEffectCompleted = lastResult.SideEffectCompleted;
+        failure.SideEffectsReplayable = lastResult.SideEffectsReplayable;
+
+        step.Status = AgentStepStatus.Failed;
+        step.Result = lastResult.Result;
+        step.ErrorMessage = message;
+        context.StepResults[step.Order] = failure;
+
+        return failure;
     }
 
     private async Task ApplyStepErrorPolicyAsync(

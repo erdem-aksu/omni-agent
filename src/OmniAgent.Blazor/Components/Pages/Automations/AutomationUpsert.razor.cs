@@ -658,6 +658,11 @@ public partial class AutomationUpsert
             summary += $" · {L["ConditionSummaryFormat", step.Condition.Trim()]}";
         }
 
+        if (!string.IsNullOrWhiteSpace(step.GoalCondition))
+        {
+            summary += $" · {L["GoalSummaryFormat", step.GoalCondition.Trim()]}";
+        }
+
         return summary;
     }
 
@@ -679,7 +684,8 @@ public partial class AutomationUpsert
         || (step.LoopEndOrder.HasValue && step.MaxIterations == null)
         || (step.MaxConcurrency.HasValue && string.IsNullOrWhiteSpace(step.ForEachItems))
         || (step.ExecutionType == AutomationStepExecutionType.Wait && step.WaitSeconds == null && string.IsNullOrWhiteSpace(step.WaitUntilCondition))
-        || (!string.IsNullOrWhiteSpace(step.WaitUntilCondition) && step.WaitTimeoutSeconds == null);
+        || (!string.IsNullOrWhiteSpace(step.WaitUntilCondition) && step.WaitTimeoutSeconds == null)
+        || (!string.IsNullOrWhiteSpace(step.GoalCondition) && step.MaxGoalRounds == null);
 
     private string GetSummary()
     {
@@ -998,6 +1004,20 @@ public partial class AutomationUpsert
         }
     }
 
+    private static void SetGoalCondition(AutomationStepUpsertDto step, string? value)
+    {
+        step.GoalCondition = value;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            step.MaxGoalRounds = null;
+        }
+        else
+        {
+            step.MaxGoalRounds ??= 1;
+        }
+    }
+
     private static void ClearLoop(AutomationStepUpsertDto step) => SetLoopEnd(step, null);
 
     private void MoveStepUp(AutomationStepUpsertDto step)
@@ -1049,6 +1069,8 @@ public partial class AutomationUpsert
             WaitSeconds = step.WaitSeconds,
             WaitUntilCondition = step.WaitUntilCondition,
             WaitTimeoutSeconds = step.WaitTimeoutSeconds,
+            GoalCondition = step.GoalCondition,
+            MaxGoalRounds = step.MaxGoalRounds,
             Order = step.Order,
         };
 
@@ -1270,6 +1292,12 @@ public partial class AutomationUpsert
             step.WaitSeconds = null;
             step.WaitUntilCondition = null;
             step.WaitTimeoutSeconds = null;
+        }
+
+        if (previousType == AutomationStepExecutionType.AIAssisted)
+        {
+            step.GoalCondition = null;
+            step.MaxGoalRounds = null;
         }
 
         switch (type)

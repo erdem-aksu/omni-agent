@@ -48,6 +48,10 @@ public class AutomationStepDto
 
     public int? WaitTimeoutSeconds { get; set; }
 
+    public string? GoalCondition { get; set; }
+
+    public int? MaxGoalRounds { get; set; }
+
     public string? Result { get; set; }
 
     public string? ErrorMessage { get; set; }
@@ -94,6 +98,8 @@ public class AutomationStepDto
             UntilCondition = UntilCondition,
             WaitSeconds = WaitSeconds,
             WaitUntilCondition = WaitUntilCondition,
-            WaitTimeoutSeconds = WaitTimeoutSeconds
+            WaitTimeoutSeconds = WaitTimeoutSeconds,
+            GoalCondition = GoalCondition,
+            MaxGoalRounds = MaxGoalRounds
         };
 }

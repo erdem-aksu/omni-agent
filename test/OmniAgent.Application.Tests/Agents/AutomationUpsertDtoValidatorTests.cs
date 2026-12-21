@@ -256,6 +256,51 @@ public class AutomationUpsertDtoValidatorTests : OmniAgentApplicationTestBase<Om
         validator.Validate(automation).IsValid.ShouldBeTrue();
     }
 
+    [Fact]
+    public void Goal_condition_should_require_an_ai_assisted_step_and_a_round_limit()
+    {
+        var validator = CreateValidator();
+
+        var onDirectStep = CreateAutomation(
+            new AutomationStepUpsertDto
+            {
+                Order = 1,
+                Name = "A",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                Action = "Local-A",
+                GoalCondition = "StepResults.Step1.Result == \"ok\"",
+                MaxGoalRounds = 1
+            }
+        );
+        var directResult = validator.Validate(onDirectStep);
+        directResult.IsValid.ShouldBeFalse();
+        directResult.Errors.ShouldContain(x => x.PropertyName.Contains(nameof(AutomationStepUpsertDto.GoalCondition)));
+
+        var missingRounds = CreateAutomation(GoalStep(null));
+        var missingRoundsResult = validator.Validate(missingRounds);
+        missingRoundsResult.IsValid.ShouldBeFalse();
+        missingRoundsResult.Errors.ShouldContain(x => x.PropertyName.Contains(nameof(AutomationStepUpsertDto.MaxGoalRounds)));
+
+        validator.Validate(CreateAutomation(GoalStep(2))).IsValid.ShouldBeTrue();
+
+        validator.Validate(CreateAutomation(GoalStep(AgentRunLimits.MaxStepIterations + 1))).IsValid.ShouldBeFalse();
+
+        var roundsWithoutGoal = CreateAutomation(GoalStep(2));
+        roundsWithoutGoal.Steps[0].GoalCondition = null;
+        validator.Validate(roundsWithoutGoal).IsValid.ShouldBeFalse();
+    }
+
+    private static AutomationStepUpsertDto GoalStep(int? maxGoalRounds) =>
+        new()
+        {
+            Order = 1,
+            Name = "AI",
+            Description = "Do it",
+            ExecutionType = AutomationStepExecutionType.AIAssisted,
+            GoalCondition = "StepResults.Step1.Result == \"ok\"",
+            MaxGoalRounds = maxGoalRounds
+        };
+
     private static AutomationUpsertDto CreateAutomation(params AutomationStepUpsertDto[] steps) =>
         new()
         {

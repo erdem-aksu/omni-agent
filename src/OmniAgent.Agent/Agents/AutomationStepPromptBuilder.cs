@@ -115,7 +115,7 @@ public class AutomationStepPromptBuilder : ITransientDependency
                 <description>
                 {step.Description}
                 </description>
-                {iterationContext}
+                {iterationContext}{CreateGoalContext(step)}
                 **Parameters:**
                 {string.Join("\n", RenderParameters(step, context, iteration).Select(p => $"- {p.Name}: {p.Value?.Trim()}"))}
 
@@ -149,6 +149,40 @@ public class AutomationStepPromptBuilder : ITransientDependency
                 The previous attempt at this task failed with the error above. Change your approach instead of repeating the same actions.
                 """;
     }
+
+    public string? CreateGoalPrompt(AutomationStepDto step, StepExecutionResult result, int round, int maxRounds)
+    {
+        if (string.IsNullOrWhiteSpace(step.GoalCondition))
+        {
+            return null;
+        }
+
+        var goal = HttpUtility.HtmlEncode(step.GoalCondition.Truncate(AgentRunLimits.MaxErrorLength));
+        var previousResult = HttpUtility.HtmlEncode(
+            SensitiveDataMasker.MaskDefault(result.Result).Truncate(AgentRunLimits.MaxOutputSummaryLength)
+        );
+
+        return $"""
+                **Success Criterion Not Met (corrective round {round} of {maxRounds}):**
+                <success_criterion>
+                {goal}
+                </success_criterion>
+                Your previous result:
+                <previous_result>
+                {previousResult}
+                </previous_result>
+                The previous result does not satisfy the success criterion. Continue the task, fix what is missing and do not repeat work that is already done. Give the updated final result when you are done.
+                """;
+    }
+
+    private static string CreateGoalContext(AutomationStepDto step) =>
+        string.IsNullOrWhiteSpace(step.GoalCondition)
+            ? string.Empty
+            : $"""
+              **Success Criterion (the step is only complete when this is met):**
+              {step.GoalCondition}
+
+              """;
 
     private string CreateIterationContext(AutomationStepIteration? iteration) =>
         iteration == null
