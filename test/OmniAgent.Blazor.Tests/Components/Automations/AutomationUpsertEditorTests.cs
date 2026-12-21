@@ -80,6 +80,7 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
             );
         automationService.GetDelegationTargetAgentsAsync()
             .Returns([new NameValueDto<Guid>("Target agent", _targetAgentId)]);
+        automationService.GetRunsAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(new PagedListDto<AutomationRunDto>());
         ((IServiceCollection) Services).AddSingleton(automationService);
 
         var agentService = Substitute.For<IAgentAppService>();

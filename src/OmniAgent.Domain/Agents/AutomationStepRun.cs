@@ -41,6 +41,8 @@ public class AutomationStepRun : Entity<Guid>
 
     public bool IsCompensation { get; set; }
 
+    public bool SideEffectCompleted { get; set; }
+
     public AutomationStepRun()
     {
     }

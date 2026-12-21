@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,6 +9,7 @@ using OmniAgent.Nodes;
 using Shouldly;
 using Volo.Abp;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Identity;
 using Xunit;
 
@@ -200,6 +202,106 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
                     new TriggerManualAutomationRequestDto { AutomationId = automation.Id }
                 )
             );
+        });
+    }
+
+    [Fact]
+    public async Task GetRuns_Should_List_The_Server_Runs_Of_An_Automation_With_Their_Steps()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync();
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+
+            await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
+
+            var runs = await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id });
+
+            runs.TotalCount.ShouldBe(1);
+            var run = runs.Items.ShouldHaveSingleItem();
+            run.AutomationId.ShouldBe(id);
+            run.TriggerType.ShouldBe(AutomationType.Manual);
+            run.Steps.ShouldHaveSingleItem().TargetAgentId.ShouldBe(agent.Id);
+        });
+    }
+
+    [Fact]
+    public async Task Rerun_Should_Start_A_New_Run_From_The_Server_Run()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync();
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
+
+            var first = (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).Items.Single();
+
+            await AutomationService.RerunAsync(first.Id);
+
+            (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).TotalCount.ShouldBe(2);
+        });
+    }
+
+    [Fact]
+    public async Task CancelRun_Should_Request_Cancellation_Of_The_Server_Run()
+    {
+        var requested = new List<AutomationRunCancelEventData>();
+
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync();
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
+
+            var runId = (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).Items.Single().Id;
+
+            using (Subscribe<AutomationRunCancelEventData>(requested.Add))
+            {
+                await AutomationService.CancelRunAsync(runId);
+            }
+
+            requested.ShouldHaveSingleItem().AutomationRunId.ShouldBe(runId);
+        });
+    }
+
+    private IDisposable Subscribe<TEvent>(Action<TEvent> capture) where TEvent : class =>
+        ServiceProvider.GetRequiredService<IDistributedEventBus>()
+            .Subscribe<TEvent>(
+                eventData =>
+                {
+                    capture(eventData);
+
+                    return Task.CompletedTask;
+                }
+            );
+
+    [Fact]
+    public async Task Resume_Should_Start_A_Child_Run_With_The_Completed_Steps()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync();
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
+
+            var first = (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).Items.Single();
+
+            var runRepository = ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
+            var stored = await runRepository.GetAsync(first.Id);
+            stored.Status = AutomationRunStatus.Failed;
+            await runRepository.UpdateAsync(stored, autoSave: true);
+
+            var stepRepository = ServiceProvider.GetRequiredService<IRepository<AutomationStepRun, Guid>>();
+            var step = await stepRepository.GetAsync(x => x.AutomationRunId == first.Id);
+            step.Status = AutomationStepStatus.Completed;
+            step.Result = "done";
+            await stepRepository.UpdateAsync(step, autoSave: true);
+
+            await AutomationService.ResumeAsync(first.Id);
+
+            var runs = await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id });
+            runs.TotalCount.ShouldBe(2);
+            runs.Items.Single(x => x.Id != first.Id).ParentRunId.ShouldBe(first.Id);
         });
     }
 

@@ -38,6 +38,26 @@ public static class AgentRunDisplay
             _ => "oa-badge-light"
         };
 
+    public static string GetBadgeClass(AutomationRunStatus status) =>
+        status switch
+        {
+            AutomationRunStatus.Completed => "oa-badge-success",
+            AutomationRunStatus.Running => "oa-badge-info",
+            AutomationRunStatus.Waiting => "oa-badge-warning",
+            AutomationRunStatus.Cancelled => "oa-badge-light",
+            _ => "oa-badge-danger"
+        };
+
+    public static string GetBadgeClass(AutomationStepStatus status) =>
+        status switch
+        {
+            AutomationStepStatus.Completed => "oa-badge-success",
+            AutomationStepStatus.Dispatched or AutomationStepStatus.Running => "oa-badge-info",
+            AutomationStepStatus.Waiting => "oa-badge-warning",
+            AutomationStepStatus.Failed => "oa-badge-danger",
+            _ => "oa-badge-light"
+        };
+
     public static string GetBadgeClass(AutomationToolCallDecision decision) =>
         decision switch
         {

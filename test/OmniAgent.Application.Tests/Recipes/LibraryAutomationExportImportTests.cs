@@ -50,9 +50,15 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
 
         public Task TriggerManualAutomationAsync(TriggerManualAutomationRequestDto input) => throw new NotImplementedException();
 
+        public Task<PagedListDto<AutomationRunDto>> GetRunsAsync(AutomationRunListRequestDto input) => throw new NotImplementedException();
+
+        public Task<AutomationRunDto> GetRunAsync(Guid id) => throw new NotImplementedException();
+
         public Task RerunAsync(Guid runId) => throw new NotImplementedException();
 
         public Task ResumeAsync(Guid runId) => throw new NotImplementedException();
+
+        public Task CancelRunAsync(Guid runId) => throw new NotImplementedException();
 
         public Task<AutomationGenerateStepsResultDto> GenerateStepsWithAiAsync(AutomationGenerateStepsDto input) => throw new NotImplementedException();
     }

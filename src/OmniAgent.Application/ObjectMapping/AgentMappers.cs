@@ -553,3 +553,22 @@ public partial class AgentPluginUpsertDtoToAgentPluginDtoMapper : MapperBase<Age
 
     public override partial void Map(AgentPluginUpsertDto source, AgentPluginDto destination);
 }
+[Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
+public partial class AutomationRunToAutomationRunDtoMapper : MapperBase<AutomationRun, AutomationRunDto>
+{
+    [MapperIgnoreTarget(nameof(AutomationRunDto.CanResume))]
+    [MapperIgnoreTarget(nameof(AutomationRunDto.Steps))]
+    public override partial AutomationRunDto Map(AutomationRun source);
+
+    [MapperIgnoreTarget(nameof(AutomationRunDto.CanResume))]
+    [MapperIgnoreTarget(nameof(AutomationRunDto.Steps))]
+    public override partial void Map(AutomationRun source, AutomationRunDto destination);
+}
+
+[Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
+public partial class AutomationStepRunToAutomationStepRunDtoMapper : MapperBase<AutomationStepRun, AutomationStepRunDto>
+{
+    public override partial AutomationStepRunDto Map(AutomationStepRun source);
+
+    public override partial void Map(AutomationStepRun source, AutomationStepRunDto destination);
+}

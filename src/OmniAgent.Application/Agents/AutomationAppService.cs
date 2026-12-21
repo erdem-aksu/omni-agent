@@ -13,6 +13,7 @@ using OmniAgent.Sharing;
 using Volo.Abp;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Localization;
 using Volo.Abp.Security.Encryption;
 using Volo.Abp.Users;
@@ -23,9 +24,9 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 {
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<Automation, Guid> _agentAutomationRepository;
-    private readonly IRepository<AgentRun, Guid> _automationRunRepository;
-    private readonly IRepository<AutomationStepRun, Guid> _automationStepRunRepository;
+    private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
     private readonly IAutomationRunStarter _runStarter;
+    private readonly IDistributedEventBus _distributedEventBus;
     private readonly IStringEncryptionService _stringEncryptionService;
     private readonly IAutomationPlanningService _agentAutomationPlanningService;
     private readonly AgentAccessPolicy _agentAccessPolicy;
@@ -35,9 +36,9 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     public AutomationAppService(
         IRepository<Agent, Guid> agentRepository,
         IRepository<Automation, Guid> agentAutomationRepository,
-        IRepository<AgentRun, Guid> automationRunRepository,
-        IRepository<AutomationStepRun, Guid> automationStepRunRepository,
+        IRepository<AutomationRun, Guid> automationRunRepository,
         IAutomationRunStarter runStarter,
+        IDistributedEventBus distributedEventBus,
         IStringEncryptionService stringEncryptionService,
         IAutomationPlanningService agentAutomationPlanningService,
         AgentAccessPolicy agentAccessPolicy,
@@ -47,8 +48,8 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         _agentRepository = agentRepository;
         _agentAutomationRepository = agentAutomationRepository;
         _automationRunRepository = automationRunRepository;
-        _automationStepRunRepository = automationStepRunRepository;
         _runStarter = runStarter;
+        _distributedEventBus = distributedEventBus;
         _stringEncryptionService = stringEncryptionService;
         _agentAutomationPlanningService = agentAutomationPlanningService;
         _agentAccessPolicy = agentAccessPolicy;
@@ -358,10 +359,51 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task<PagedListDto<AutomationRunDto>> GetRunsAsync(AutomationRunListRequestDto input)
+    {
+        var automation = await GetAccessibleAutomationAsync(input.AutomationId, forWrite: false);
+
+        var page = await (await _automationRunRepository.WithDetailsAsync(x => x.Steps))
+            .Where(x => x.AutomationId == automation.Id)
+            .WhereIf(input.Status.HasValue, x => x.Status == input.Status)
+            .ToPagedListAsync<AutomationRun, AutomationRun>(
+                input,
+                AsyncExecuter,
+                query: q => q.OrderByDescending(x => x.StartTime).ThenByDescending(x => x.Id)
+            );
+
+        var items = page.Items.Select(ToRunDto).ToList();
+
+        foreach (var item in items)
+        {
+            item.Steps = item.Steps.OrderBy(x => x.Order).ToList();
+            item.CanResume = item.Status.IsResumable() && item.Steps.Any(x => x.Status == AutomationStepStatus.Completed);
+        }
+
+        return new PagedListDto<AutomationRunDto>(items, page.TotalCount, page.PageSize, page.PageIndex);
+    }
+
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task<AutomationRunDto> GetRunAsync(Guid id)
+    {
+        var run = await GetAutomationRunAsync(id, includeSteps: true);
+
+        await GetAccessibleAutomationAsync(run.AutomationId, forWrite: false);
+
+        var dto = ToRunDto(run);
+        dto.Steps = dto.Steps.OrderBy(x => x.Order).ToList();
+        dto.CanResume = dto.Status.IsResumable() && dto.Steps.Any(x => x.Status == AutomationStepStatus.Completed);
+
+        return dto;
+    }
+
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task RerunAsync(Guid runId)
     {
         var access = await GetTriggerAccessAsync();
-        var run = await GetTriggerableRunAsync(access, runId);
+        var run = await GetAutomationRunAsync(runId);
 
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 
@@ -384,7 +426,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     public async Task ResumeAsync(Guid runId)
     {
         var access = await GetTriggerAccessAsync();
-        var run = await GetTriggerableRunAsync(access, runId, includeSteps: true);
+        var run = await GetAutomationRunAsync(runId, includeSteps: true);
 
         if (!run.Status.IsResumable())
         {
@@ -392,17 +434,17 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         }
 
         var steps = run.Steps
-            .Where(x => x.Status == AgentStepStatus.Completed || x.SideEffectCompleted)
+            .Where(x => x.Status == AutomationStepStatus.Completed || x.SideEffectCompleted)
             .OrderBy(x => x.Order)
             .Select(
                 x => new AutomationStepResumeData
                 {
                     Order = x.Order,
-                    Success = x.Status == AgentStepStatus.Completed,
-                    Result = x.OutputSummary,
+                    Success = x.Status == AutomationStepStatus.Completed,
+                    Result = x.Result,
                     ErrorMessage = x.ErrorMessage,
                     Duration = x.Duration ?? TimeSpan.Zero,
-                    RetryCount = x.RetryCount,
+                    RetryCount = x.AttemptCount,
                     SideEffectCompleted = x.SideEffectCompleted
                 }
             )
@@ -417,13 +459,6 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
 
-        // The parent is the server run that dispatched this agent run, so the resumed run joins the same run tree.
-        var parentRunId = await AsyncExecuter.FirstOrDefaultAsync(
-            (await _automationStepRunRepository.GetQueryableAsync())
-            .Where(x => x.AgentRunId == run.Id)
-            .Select(x => (Guid?) x.AutomationRunId)
-        );
-
         // The resumed run keeps the parent's trigger input but starts with a fresh timeout and budget,
         // because it only performs the remaining steps and the parent's consumed time and tokens are not tracked per step.
         await _runStarter.StartAsync(
@@ -431,13 +466,24 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
             {
                 Automation = automation,
                 TriggerType = automation.Type,
-                ParentRunId = parentRunId,
+                ParentRunId = run.Id,
                 TriggerEventName = run.TriggerEventName,
                 TriggerEventData = WithoutMaskedValues(run.TriggerEventData),
                 TriggerParameters = WithoutMaskedValues(run.TriggerParameters),
                 ResumedSteps = steps
             }
         );
+    }
+
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task CancelRunAsync(Guid runId)
+    {
+        var run = await GetAutomationRunAsync(runId);
+
+        await GetAccessibleAutomationAsync(run.AutomationId, forWrite: true);
+
+        await _distributedEventBus.PublishAsync(new AutomationRunCancelEventData { AutomationRunId = run.Id }, false);
     }
 
     // Runs stored before trigger values were kept intact hold masked placeholders, which must not be replayed as if they were real input.
@@ -454,23 +500,27 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         return new TriggerAccess(access.CanAccessAll, userId, access.SharedAgentIds);
     }
 
-    // Runs are owner-only, so the run's agent must be accessible before its stored trigger data is replayed.
-    private async Task<AgentRun> GetTriggerableRunAsync(TriggerAccess access, Guid runId, bool includeSteps = false)
+    private async Task<AutomationRun> GetAutomationRunAsync(Guid id, bool includeSteps = false)
     {
-        var query =
-            from run in await _automationRunRepository.GetQueryableAsync()
-            join agent in await _agentRepository.GetQueryableAsync() on run.AgentId equals agent.Id
-            where run.Id == runId
-                  && (access.CanAccessAll || agent.UserId == access.UserId || access.SharedAgentIds.Contains(agent.Id))
-            select run;
-
-        if (includeSteps)
-        {
-            query = query.Include(x => x.Steps);
-        }
+        var query = includeSteps
+            ? (await _automationRunRepository.WithDetailsAsync(x => x.Steps)).Where(x => x.Id == id)
+            : (await _automationRunRepository.GetQueryableAsync()).Where(x => x.Id == id);
 
         return await AsyncExecuter.FirstOrDefaultAsync(query)
-               ?? throw new EntityNotFoundException(typeof(AgentRun), runId);
+               ?? throw new EntityNotFoundException(typeof(AutomationRun), id);
+    }
+
+    private AutomationRunDto ToRunDto(AutomationRun run)
+    {
+        var dto = ObjectMapper.Map<AutomationRun, AutomationRunDto>(run);
+
+        dto.Steps = run.Steps
+            .Select(ObjectMapper.Map<AutomationStepRun, AutomationStepRunDto>)
+            .OrderBy(x => x.Order)
+            .ToList();
+        dto.CanResume = dto.Status.IsResumable() && dto.Steps.Any(x => x.Status == AutomationStepStatus.Completed);
+
+        return dto;
     }
 
     private async Task<Automation> PrepareTriggerAsync(TriggerAccess access, Guid automationId, bool manualOnly)

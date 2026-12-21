@@ -12,18 +12,16 @@ using Xunit;
 
 namespace OmniAgent.Blazor.Components.Pages.Automations;
 
-public class AgentRunHistoryTests : AutomationComponentTestBase
+public class AutomationRunHistoryTests : AutomationComponentTestBase
 {
     private static readonly Guid AutomationId = Guid.NewGuid();
     private static readonly Guid AgentId = Guid.NewGuid();
 
-    private readonly IAgentRunAppService _runService = Substitute.For<IAgentRunAppService>();
     private readonly IAutomationAppService _automationService = Substitute.For<IAutomationAppService>();
     private readonly IDialogService _dialogService = Substitute.For<IDialogService>();
 
-    public AgentRunHistoryTests()
+    public AutomationRunHistoryTests()
     {
-        ((IServiceCollection) Services).AddSingleton(_runService);
         ((IServiceCollection) Services).AddSingleton(_automationService);
         ((IServiceCollection) Services).AddSingleton(_dialogService);
     }
@@ -31,8 +29,8 @@ public class AgentRunHistoryTests : AutomationComponentTestBase
     [Fact]
     public void History_Should_Show_The_Empty_State_When_There_Are_No_Runs()
     {
-        _runService.GetPagedListAsync(Arg.Any<AgentRunListRequestDto>())
-            .Returns(new PagedListDto<AgentRunDto>());
+        _automationService.GetRunsAsync(Arg.Any<AutomationRunListRequestDto>())
+            .Returns(new PagedListDto<AutomationRunDto>());
 
         var cut = RenderHistory();
 
@@ -42,64 +40,101 @@ public class AgentRunHistoryTests : AutomationComponentTestBase
     [Fact]
     public async Task A_Running_Run_Should_Offer_Cancel_And_Cancelling_Should_Reload_The_History()
     {
-        var run = CreateRun(AgentRunStatus.Running);
-        _runService.GetPagedListAsync(Arg.Any<AgentRunListRequestDto>()).Returns(Page(run));
+        var run = CreateRun(AutomationRunStatus.Running);
+        _automationService.GetRunsAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(Page(run));
 
         var cut = RenderHistory();
 
         cut.FindAll("button").Any(x => x.TextContent.Contains("RunAgain")).ShouldBeFalse();
         await cut.InvokeAsync(() => cut.FindAll("button").Single(x => x.TextContent.Contains("CancelRun")).Click());
 
-        await _runService.Received(1).CancelAsync(run.Id);
-        await _runService.Received(2).GetPagedListAsync(Arg.Any<AgentRunListRequestDto>());
+        await _automationService.Received(1).CancelRunAsync(run.Id);
+        await _automationService.Received(2).GetRunsAsync(Arg.Any<AutomationRunListRequestDto>());
         await Notify.Received(1).Success("RunCancelRequested", null, null);
     }
 
     [Fact]
     public async Task A_Finished_Run_Should_Only_Offer_Rerun_When_It_Is_Allowed()
     {
-        var run = CreateRun(AgentRunStatus.Completed);
-        _runService.GetPagedListAsync(Arg.Any<AgentRunListRequestDto>()).Returns(Page(run));
+        var run = CreateRun(AutomationRunStatus.Completed);
+        _automationService.GetRunsAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(Page(run));
 
         RenderHistory(canTrigger: false).FindAll("button").Any(x => x.TextContent.Contains("RunAgain")).ShouldBeFalse();
 
-        _runService.ClearReceivedCalls();
+        _automationService.ClearReceivedCalls();
         var cut = RenderHistory(canTrigger: true);
         await cut.InvokeAsync(() => cut.FindAll("button").Single(x => x.TextContent.Contains("RunAgain")).Click());
 
         await _automationService.Received(1).RerunAsync(run.Id);
-        await _runService.Received(2).GetPagedListAsync(Arg.Any<AgentRunListRequestDto>());
+        await _automationService.Received(2).GetRunsAsync(Arg.Any<AutomationRunListRequestDto>());
         await Notify.Received(1).Success("AutomationTriggeredSuccessfully", null, null);
     }
 
     [Fact]
     public async Task A_Resumable_Run_Should_Offer_Resume_And_Resuming_Should_Reload_The_History()
     {
-        var run = CreateRun(AgentRunStatus.Failed, canResume: true);
-        _runService.GetPagedListAsync(Arg.Any<AgentRunListRequestDto>()).Returns(Page(run));
+        var run = CreateRun(AutomationRunStatus.Failed, canResume: true);
+        _automationService.GetRunsAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(Page(run));
 
         var cut = RenderHistory();
         await cut.InvokeAsync(() => cut.FindAll("button").Single(x => x.TextContent.Contains("ResumeRun")).Click());
 
         await _automationService.Received(1).ResumeAsync(run.Id);
-        await _runService.Received(2).GetPagedListAsync(Arg.Any<AgentRunListRequestDto>());
+        await _automationService.Received(2).GetRunsAsync(Arg.Any<AutomationRunListRequestDto>());
         await Notify.Received(1).Success("ResumeTriggeredSuccessfully", null, null);
     }
 
     [Fact]
     public void Resume_Should_Not_Be_Offered_When_The_Run_Cannot_Be_Resumed()
     {
-        var run = CreateRun(AgentRunStatus.Failed);
-        _runService.GetPagedListAsync(Arg.Any<AgentRunListRequestDto>()).Returns(Page(run));
+        var run = CreateRun(AutomationRunStatus.Failed);
+        _automationService.GetRunsAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(Page(run));
 
         RenderHistory().FindAll("button").Any(x => x.TextContent.Contains("ResumeRun")).ShouldBeFalse();
     }
 
     [Fact]
-    public async Task Details_Should_Open_The_Timeline_Dialog_For_The_Run()
+    public void Details_Should_Expand_The_Steps_Of_The_Run()
     {
-        var run = CreateRun(AgentRunStatus.Completed);
-        _runService.GetPagedListAsync(Arg.Any<AgentRunListRequestDto>()).Returns(Page(run));
+        var run = CreateRun(
+            AutomationRunStatus.Completed,
+            steps:
+            [
+                new AutomationStepRunDto
+                {
+                    Id = Guid.NewGuid(),
+                    Order = 1,
+                    Name = "Classify the file",
+                    TargetAgentName = "Tester",
+                    Status = AutomationStepStatus.Completed
+                }
+            ]
+        );
+        _automationService.GetRunsAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(Page(run));
+
+        var cut = RenderHistory();
+
+        cut.Markup.ShouldNotContain("Classify the file");
+
+        cut.FindAll("button").Single(x => x.TextContent.Contains("Details")).Click();
+
+        cut.Markup.ShouldContain("Classify the file");
+        cut.Markup.ShouldContain("Tester");
+    }
+
+    [Fact]
+    public async Task Step_Details_Should_Open_The_Timeline_Dialog_For_The_Agent_Run()
+    {
+        var step = new AutomationStepRunDto
+        {
+            Id = Guid.NewGuid(),
+            Order = 1,
+            Name = "Classify the file",
+            AgentRunId = Guid.NewGuid(),
+            Status = AutomationStepStatus.Completed
+        };
+        var run = CreateRun(AutomationRunStatus.Completed, steps: [step]);
+        _automationService.GetRunsAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(Page(run));
         _dialogService.ShowAsync<AgentRunTimelineModal>(
                 Arg.Any<string>(),
                 Arg.Any<DialogParameters>(),
@@ -108,35 +143,39 @@ public class AgentRunHistoryTests : AutomationComponentTestBase
             .Returns(Substitute.For<IDialogReference>());
 
         var cut = RenderHistory();
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(x => x.TextContent.Contains("Details")).Click());
+        cut.FindAll("button").Single(x => x.TextContent.Contains("Details")).Click();
+        await cut.InvokeAsync(() => cut.Find("button[aria-label='RunDetails']").Click());
 
         await _dialogService.Received(1).ShowAsync<AgentRunTimelineModal>(
             Arg.Any<string>(),
-            Arg.Is<DialogParameters>(x => x[nameof(AgentRunTimelineModal.RunId)]!.Equals(run.Id)),
+            Arg.Is<DialogParameters>(x => x[nameof(AgentRunTimelineModal.RunId)]!.Equals(step.AgentRunId)),
             Arg.Any<DialogOptions>()
         );
     }
 
-    private IRenderedComponent<AgentRunHistory> RenderHistory(bool canTrigger = true) =>
-        Render<AgentRunHistory>(
+    private IRenderedComponent<AutomationRunHistory> RenderHistory(bool canTrigger = true) =>
+        Render<AutomationRunHistory>(
             parameters => parameters
                 .Add(x => x.AutomationId, AutomationId)
                 .Add(x => x.CanTrigger, canTrigger)
         );
 
-    private static PagedListDto<AgentRunDto> Page(params AgentRunDto[] runs) =>
+    private static PagedListDto<AutomationRunDto> Page(params AutomationRunDto[] runs) =>
         new(runs, runs.Length, 5);
 
-    private static AgentRunDto CreateRun(AgentRunStatus status, bool canResume = false) =>
+    private static AutomationRunDto CreateRun(
+        AutomationRunStatus status,
+        bool canResume = false,
+        AutomationStepRunDto[]? steps = null) =>
         new()
         {
             Id = Guid.NewGuid(),
-            AgentId = AgentId,
             AutomationId = AutomationId,
             AutomationName = "Nightly",
             TriggerType = AutomationType.Manual,
             StartTime = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc),
             Status = status,
-            CanResume = canResume
+            CanResume = canResume,
+            Steps = steps?.ToList() ?? []
         };
 }

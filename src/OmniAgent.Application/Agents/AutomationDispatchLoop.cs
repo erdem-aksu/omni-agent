@@ -411,6 +411,7 @@ public class AutomationDispatchLoop : ITransientDependency
                 run.Status = AutomationRunStatus.Waiting;
                 break;
             case AutomationStepDispatchStatus.Cancelled:
+                step.SideEffectCompleted = result.StepResult?.SideEffectCompleted == true;
                 FinishStep(step, AutomationStepStatus.Cancelled, result.ErrorMessage, now);
                 CancelRun(run, now);
                 break;
@@ -441,6 +442,7 @@ public class AutomationDispatchLoop : ITransientDependency
 
                 break;
             default:
+                step.SideEffectCompleted = result.StepResult?.SideEffectCompleted == true;
                 FinishStep(step, AutomationStepStatus.Failed, result.ErrorMessage ?? result.StepResult?.ErrorMessage, now);
 
                 if (step.Step.LoopEndOrder is { } failedLoopEnd)

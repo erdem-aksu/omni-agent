@@ -26,9 +26,15 @@ public interface IAutomationAppService : IApplicationService
 
     Task TriggerManualAutomationAsync(TriggerManualAutomationRequestDto input);
 
+    Task<PagedListDto<AutomationRunDto>> GetRunsAsync(AutomationRunListRequestDto input);
+
+    Task<AutomationRunDto> GetRunAsync(Guid id);
+
     Task RerunAsync(Guid runId);
 
     Task ResumeAsync(Guid runId);
+
+    Task CancelRunAsync(Guid runId);
 
     Task<AutomationGenerateStepsResultDto> GenerateStepsWithAiAsync(AutomationGenerateStepsDto input);
 }

@@ -35,24 +35,25 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync();
-                var parent = await CreateParentServerRunAsync(automation);
-                var run = await CreateRunAsync(automation, AgentRunStatus.Failed, StepRun(1, AgentStepStatus.Completed, "one", duration: TimeSpan.FromSeconds(2), retryCount: 1), StepRun(2, AgentStepStatus.Failed), StepRun(3, AgentStepStatus.Failed, sideEffect: true), StepRun(4, AgentStepStatus.Skipped));
+                var run = await CreateServerRunAsync(
+                    automation,
+                    AutomationRunStatus.Failed,
+                    ServerStepRun(1, AutomationStepStatus.Completed, "one", duration: TimeSpan.FromSeconds(2), attemptCount: 1),
+                    ServerStepRun(2, AutomationStepStatus.Failed),
+                    ServerStepRun(3, AutomationStepStatus.Failed, sideEffect: true),
+                    ServerStepRun(4, AutomationStepStatus.Skipped)
+                );
                 run.TriggerEventData = new Dictionary<string, string?> { ["message"] = "hello", ["card"] = "card [REDACTED:card]" };
-                await Runs.UpdateAsync(run, autoSave: true);
-
-                var stepRun = (await ServiceProvider.GetRequiredService<IRepository<AutomationStepRun, Guid>>()
-                    .GetListAsync(x => x.AutomationRunId == parent.Id)).Single();
-                stepRun.AgentRunId = run.Id;
-                await ServiceProvider.GetRequiredService<IRepository<AutomationStepRun, Guid>>().UpdateAsync(stepRun, autoSave: true);
+                await ServerRuns.UpdateAsync(run, autoSave: true);
 
                 var previousEndTime = run.EndTime;
 
                 await AutomationService.ResumeAsync(run.Id);
 
                 var resumed = (await ServerRuns.AsyncExecuter.ToListAsync(
-                    (await ServerRuns.WithDetailsAsync(x => x.Steps)).Where(x => x.Id != parent.Id)
+                    (await ServerRuns.WithDetailsAsync(x => x.Steps)).Where(x => x.Id != run.Id)
                 )).Single();
-                resumed.ParentRunId.ShouldBe(parent.Id);
+                resumed.ParentRunId.ShouldBe(run.Id);
                 resumed.TriggerEventName.ShouldBe(run.TriggerEventName);
                 resumed.TriggerEventData.ShouldBe(new Dictionary<string, string?> { ["message"] = "hello" });
                 resumed.TriggerParameters.ShouldBe(run.TriggerParameters);
@@ -70,8 +71,8 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
                 seeded[0].Duration.ShouldBe(TimeSpan.FromSeconds(2));
                 seeded[0].AttemptCount.ShouldBe(1);
 
-                var stored = await Runs.GetAsync(run.Id);
-                stored.Status.ShouldBe(AgentRunStatus.Failed);
+                var stored = await ServerRuns.GetAsync(run.Id);
+                stored.Status.ShouldBe(AutomationRunStatus.Failed);
                 stored.EndTime.ShouldBe(previousEndTime);
             }
         );
@@ -84,7 +85,11 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync();
-                var run = await CreateRunAsync(automation, AgentRunStatus.Completed, StepRun(1, AgentStepStatus.Completed));
+                var run = await CreateServerRunAsync(
+                    automation,
+                    AutomationRunStatus.Completed,
+                    ServerStepRun(1, AutomationStepStatus.Completed)
+                );
 
                 await Should.ThrowAsync<UserFriendlyException>(() => AutomationService.ResumeAsync(run.Id));
             }
@@ -98,7 +103,11 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync();
-                var run = await CreateRunAsync(automation, AgentRunStatus.Failed, StepRun(1, AgentStepStatus.Failed));
+                var run = await CreateServerRunAsync(
+                    automation,
+                    AutomationRunStatus.Failed,
+                    ServerStepRun(1, AutomationStepStatus.Failed)
+                );
 
                 await Should.ThrowAsync<UserFriendlyException>(() => AutomationService.ResumeAsync(run.Id));
             }
@@ -129,7 +138,7 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
         );
     }
 
-    private async Task<AutomationRun> CreateParentServerRunAsync(Automation automation)
+    private Task<AutomationRun> CreateServerRunAsync(Automation automation, AutomationRunStatus status, params AutomationStepRun[] steps)
     {
         var run = new AutomationRun(Guid.NewGuid())
         {
@@ -137,29 +146,41 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             OwnerUserId = CurrentUserId,
             AutomationName = automation.Name,
             TriggerType = automation.Type,
-            Status = AutomationRunStatus.Completed,
-            StartTime = DateTime.UtcNow.AddMinutes(-2),
-            EndTime = DateTime.UtcNow.AddMinutes(-1),
-            DeadlineUtc = DateTime.UtcNow.AddHours(1)
+            TriggerEventName = "WebhookReceived",
+            TriggerEventData = new Dictionary<string, string?> { ["message"] = "hello", ["user"] = "Ada" },
+            TriggerParameters = new Dictionary<string, string?> { ["Name"] = "Ada" },
+            StartTime = DateTime.UtcNow.AddMinutes(-1),
+            EndTime = DateTime.UtcNow.AddSeconds(-30),
+            Status = status
         };
 
-        run.Steps.Add(
-            new AutomationStepRun(Guid.NewGuid())
-            {
-                AutomationRunId = run.Id,
-                Order = 1,
-                Name = "Step 1",
-                TargetAgentId = automation.Steps[0].TargetAgentId,
-                AgentRunId = Guid.NewGuid(),
-                Status = AutomationStepStatus.Completed,
-                Step = automation.Steps[0]
-            }
-        );
+        foreach (var step in steps)
+        {
+            step.AutomationRunId = run.Id;
+            run.Steps.Add(step);
+        }
 
-        await ServerRuns.InsertAsync(run, autoSave: true);
-
-        return run;
+        return ServerRuns.InsertAsync(run, autoSave: true);
     }
+
+    private static AutomationStepRun ServerStepRun(
+        int order,
+        AutomationStepStatus status,
+        string? result = null,
+        TimeSpan? duration = null,
+        int attemptCount = 0,
+        bool sideEffect = false) =>
+        new(Guid.NewGuid())
+        {
+            Order = order,
+            Name = $"Step {order}",
+            Status = status,
+            Result = result,
+            Duration = duration,
+            AttemptCount = attemptCount,
+            SideEffectCompleted = sideEffect,
+            Step = new AutomationStep { Order = order, Name = $"Step {order}" }
+        };
 
     private async Task<(Agent Agent, Automation Automation)> CreateAutomationAsync()
     {

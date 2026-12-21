@@ -8,11 +8,8 @@ using OmniAgent.Data;
 
 namespace OmniAgent.Blazor.Components.Pages.Automations;
 
-public partial class AgentRunHistory
+public partial class AutomationRunHistory
 {
-    [Inject]
-    private IAgentRunAppService AgentRunAppService { get; set; } = null!;
-
     [Inject]
     private IAutomationAppService AutomationAppService { get; set; } = null!;
 
@@ -22,9 +19,11 @@ public partial class AgentRunHistory
     [Parameter]
     public bool CanTrigger { get; set; }
 
-    private PagedListDto<AgentRunDto> Items { get; set; } = new();
+    private PagedListDto<AutomationRunDto> Items { get; set; } = new();
 
-    private AgentRunListRequestDto Filter { get; } = new() { PageSize = 5 };
+    private AutomationRunListRequestDto Filter { get; } = new() { PageSize = 5 };
+
+    private readonly HashSet<Guid> _expandedRunIds = [];
 
     private bool _loading = true;
 
@@ -45,7 +44,7 @@ public partial class AgentRunHistory
         {
             Filter.PageIndex = pageIndex;
 
-            Items = await AgentRunAppService.GetPagedListAsync(Filter);
+            Items = await AutomationAppService.GetRunsAsync(Filter);
 
             if (Items.Items.Count == 0 && Items.TotalCount > 0 && pageIndex > 0)
             {
@@ -71,10 +70,21 @@ public partial class AgentRunHistory
         return LoadAsync(0);
     }
 
-    private async Task OpenDetailsAsync(AgentRunDto run) =>
+    private void ToggleDetails(Guid runId)
+    {
+        if (!_expandedRunIds.Remove(runId))
+        {
+            _expandedRunIds.Add(runId);
+        }
+    }
+
+    private static bool IsTerminal(AutomationRunStatus status) =>
+        status is AutomationRunStatus.Completed or AutomationRunStatus.Failed or AutomationRunStatus.Cancelled;
+
+    private async Task OpenStepDetailsAsync(AutomationStepRunDto step) =>
         await AppDialogService.OpenAsync<AgentRunTimelineModal>(
-            $"{L["RunDetails"]} - {FormatDateTime(run.StartTime, "G")}",
-            new Dictionary<string, object?> { { nameof(AgentRunTimelineModal.RunId), run.Id } },
+            $"{L["RunDetails"]} - {step.Name}",
+            new Dictionary<string, object?> { { nameof(AgentRunTimelineModal.RunId), step.AgentRunId } },
             options: new DialogOptions
             {
                 MaxWidth = MaxWidth.Large,
@@ -82,7 +92,7 @@ public partial class AgentRunHistory
             }
         );
 
-    private async Task RerunAsync(AgentRunDto run)
+    private async Task RerunAsync(AutomationRunDto run)
     {
         try
         {
@@ -97,7 +107,7 @@ public partial class AgentRunHistory
         }
     }
 
-    private async Task ResumeAsync(AgentRunDto run)
+    private async Task ResumeAsync(AutomationRunDto run)
     {
         try
         {
@@ -112,11 +122,11 @@ public partial class AgentRunHistory
         }
     }
 
-    private async Task CancelAsync(AgentRunDto run)
+    private async Task CancelAsync(AutomationRunDto run)
     {
         try
         {
-            await AgentRunAppService.CancelAsync(run.Id);
+            await AutomationAppService.CancelRunAsync(run.Id);
 
             await Notify.Success(L["RunCancelRequested"]);
             await LoadAsync(Filter.PageIndex);
