@@ -193,14 +193,6 @@ $targets = @(
                     RequireHttps  = $false
                     Scope         = "OmniAgent"
                 }
-                Web     = @{
-                    GrantType     = "client_credentials"
-                    ClientId      = "OmniAgent_Agent"
-                    ClientSecret  = $sharedSecret
-                    Authority     = "https://localhost:44314"
-                    RequireHttps  = $false
-                    Scope         = "OmniAgent"
-                }
             }
         }
     }
