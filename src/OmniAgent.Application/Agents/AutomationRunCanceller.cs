@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Volo.Abp.DependencyInjection;
+using Volo.Abp.DistributedLocking;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Linq;
 using Volo.Abp.Timing;
@@ -19,6 +20,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
     private readonly IAutomationStepDispatcher _dispatcher;
     private readonly IAsyncQueryableExecuter _asyncExecuter;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
+    private readonly IAbpDistributedLock _distributedLock;
     private readonly IClock _clock;
 
     public AutomationRunCanceller(
@@ -28,6 +30,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
         IAutomationStepDispatcher dispatcher,
         IAsyncQueryableExecuter asyncExecuter,
         IUnitOfWorkManager unitOfWorkManager,
+        IAbpDistributedLock distributedLock,
         IClock clock)
     {
         _automationRunRepository = automationRunRepository;
@@ -36,6 +39,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
         _dispatcher = dispatcher;
         _asyncExecuter = asyncExecuter;
         _unitOfWorkManager = unitOfWorkManager;
+        _distributedLock = distributedLock;
         _clock = clock;
     }
 
@@ -56,6 +60,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
 
     public async Task CancelRunAsync(Guid automationRunId, CancellationToken cancellationToken = default)
     {
+        await using var stateLock = await _distributedLock.AcquireRunStateAsync(cancellationToken);
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
 
         var now = _clock.Now;

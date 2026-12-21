@@ -119,6 +119,26 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
     }
 
     [Fact]
+    public async Task A_late_result_of_a_superseded_attempt_should_be_ignored()
+    {
+        var run = await QueueRunAsync(Step(1));
+        var step = run.Steps.Single();
+
+        Dispatcher.Handler = async _ =>
+        {
+            await SetStepAsync(step.Id, x => x.AttemptCount++);
+
+            return Failed();
+        };
+
+        await DispatchOnceAsync();
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Running);
+        stored.Steps.Single().Status.ShouldBe(AutomationStepStatus.Dispatched);
+    }
+
+    [Fact]
     public async Task Offline_target_should_retry_with_increasing_backoff()
     {
         var run = await QueueRunAsync(Step(1));

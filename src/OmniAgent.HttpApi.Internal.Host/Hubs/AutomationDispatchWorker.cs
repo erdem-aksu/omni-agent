@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,6 +58,8 @@ public class AutomationDispatchWorker : BackgroundWorkerBase
 
     private async Task DispatchLoopAsync(CancellationToken stoppingToken)
     {
+        var inFlight = new List<Task>();
+
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -65,11 +68,13 @@ public class AutomationDispatchWorker : BackgroundWorkerBase
 
                 try
                 {
+                    inFlight.RemoveAll(x => x.IsCompleted);
+
                     await using var scope = _serviceScopeFactory.CreateAsyncScope();
                     var loop = scope.ServiceProvider.GetRequiredService<AutomationDispatchLoop>();
 
-                    // The lock only guards claiming, because dispatching waits for the agent to finish
-                    // the step and must not block the other instances meanwhile.
+                    // The lock only guards claiming. Dispatching waits for the agent to finish the step,
+                    // so it is not awaited here and a long step cannot hold up the next claim.
                     await using (var handle = await _distributedLock.TryAcquireAsync(LockName, cancellationToken: stoppingToken))
                     {
                         if (handle != null)
@@ -78,10 +83,7 @@ public class AutomationDispatchWorker : BackgroundWorkerBase
                         }
                     }
 
-                    if (claimed.Count > 0)
-                    {
-                        await loop.DispatchAsync(claimed, stoppingToken);
-                    }
+                    inFlight.AddRange(claimed.Select(step => DispatchStepAsync(step, stoppingToken)));
                 }
                 catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                 {
@@ -98,5 +100,27 @@ public class AutomationDispatchWorker : BackgroundWorkerBase
         {
             // ignore
         }
+
+        await Task.WhenAll(inFlight);
+    }
+
+    private async Task DispatchStepAsync(AutomationDispatchLoop.ClaimedStep step, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await using var scope = _serviceScopeFactory.CreateAsyncScope();
+
+            await scope.ServiceProvider.GetRequiredService<AutomationDispatchLoop>().DispatchAsync([step], stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // ignore
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Automation step dispatch failed");
+        }
+
+        _signal.Notify();
     }
 }

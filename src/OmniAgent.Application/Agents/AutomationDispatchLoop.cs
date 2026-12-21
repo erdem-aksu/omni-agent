@@ -9,6 +9,7 @@ using OmniAgent.Data;
 using OmniAgent.Localization;
 using OmniAgent.Settings;
 using Volo.Abp.DependencyInjection;
+using Volo.Abp.DistributedLocking;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Linq;
 using Volo.Abp.Settings;
@@ -30,6 +31,7 @@ public class AutomationDispatchLoop : ITransientDependency
     private readonly IAsyncQueryableExecuter _asyncExecuter;
     private readonly IClock _clock;
     private readonly IStringLocalizer<OmniAgentResource> _localizer;
+    private readonly IAbpDistributedLock _distributedLock;
     private readonly ILogger<AutomationDispatchLoop> _logger;
 
     public AutomationDispatchLoop(
@@ -44,6 +46,7 @@ public class AutomationDispatchLoop : ITransientDependency
         IAsyncQueryableExecuter asyncExecuter,
         IClock clock,
         IStringLocalizer<OmniAgentResource> localizer,
+        IAbpDistributedLock distributedLock,
         ILogger<AutomationDispatchLoop> logger)
     {
         _automationRunRepository = automationRunRepository;
@@ -57,18 +60,21 @@ public class AutomationDispatchLoop : ITransientDependency
         _asyncExecuter = asyncExecuter;
         _clock = clock;
         _localizer = localizer;
+        _distributedLock = distributedLock;
         _logger = logger;
     }
 
-    public async Task<List<ClaimedStep>> ClaimAsync(CancellationToken cancellationToken = default)
+    public virtual async Task<List<ClaimedStep>> ClaimAsync(CancellationToken cancellationToken = default)
     {
+        await using var stateLock = await _distributedLock.AcquireRunStateAsync(cancellationToken);
+
         await CloseExpiredRunsAsync(cancellationToken);
         await RecoverExpiredDispatchesAsync(cancellationToken);
 
         return await ClaimReadyStepsAsync(cancellationToken);
     }
 
-    public async Task<int> DispatchAsync(IReadOnlyList<ClaimedStep> claimed, CancellationToken cancellationToken = default)
+    public virtual async Task<int> DispatchAsync(IReadOnlyList<ClaimedStep> claimed, CancellationToken cancellationToken = default)
     {
         if (claimed.Count == 0)
         {
@@ -382,6 +388,7 @@ public class AutomationDispatchLoop : ITransientDependency
 
     private async Task ApplyDispatchResultAsync(ClaimedStep claimed, AutomationStepDispatchResult result)
     {
+        await using var stateLock = await _distributedLock.AcquireRunStateAsync();
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
 
         var run = await _asyncExecuter.FirstOrDefaultAsync(
@@ -390,7 +397,8 @@ public class AutomationDispatchLoop : ITransientDependency
 
         var step = run?.Steps.FirstOrDefault(x => x.Id == claimed.Step.Id);
 
-        if (run == null || step == null || step.Status != AutomationStepStatus.Dispatched)
+        // A requeued step may have been claimed again, so an older attempt's result no longer counts.
+        if (run == null || step == null || step.Status != AutomationStepStatus.Dispatched || step.AttemptCount != claimed.Attempt)
         {
             await unitOfWork.CompleteAsync();
 
@@ -967,5 +975,7 @@ public class AutomationDispatchLoop : ITransientDependency
         public AutomationStepRun Step { get; } = step;
 
         public AgentStepDispatchDto Dispatch { get; } = dispatch;
+
+        public int Attempt { get; } = step.AttemptCount + 1;
     }
 }
