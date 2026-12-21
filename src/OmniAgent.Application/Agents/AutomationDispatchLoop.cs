@@ -212,7 +212,8 @@ public class AutomationDispatchLoop : ITransientDependency
                    && (run.Status == AutomationRunStatus.Pending || run.Status == AutomationRunStatus.Running || run.Status == AutomationRunStatus.Waiting)
              orderby step.NextAttemptTime, step.AutomationRunId
              select step.AutomationRunId)
-            .Take(AutomationRunLimits.DispatchBatchSize),
+            .Take(AutomationRunLimits.DispatchBatchSize)
+            .NotCacheable(),
             cancellationToken
         );
 

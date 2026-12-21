@@ -112,5 +112,7 @@ public class OmniAgentEntityFrameworkCoreModule : AbpModule
                 );
             }
         );
+
+        context.Services.AddSingleton<IDbCommandIgnoreCachingProcessor, CurrentTimeQueryIgnoreCachingProcessor>();
     }
 }

@@ -81,6 +81,7 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
                      && (x.EndDate == null || x.EndDate > now)
             )
             .Take(AutomationRunLimits.SchedulerBatchSize)
+            .NotCacheable()
         );
 
         foreach (var automation in unscheduled)
@@ -116,6 +117,7 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
             )
             .OrderBy(x => x.NextExecution)
             .Take(AutomationRunLimits.SchedulerBatchSize)
+            .NotCacheable()
         );
 
         var createdRunCount = 0;
