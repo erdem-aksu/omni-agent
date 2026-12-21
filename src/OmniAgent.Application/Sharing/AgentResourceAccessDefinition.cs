@@ -11,6 +11,18 @@ namespace OmniAgent.Sharing;
 
 public class AgentResourceAccessDefinition : IResourceAccessDefinition, ITransientDependency
 {
+    private static readonly IReadOnlyDictionary<ResourceCapability, IReadOnlyList<string>> GrantingPermissionsByCapability =
+        new Dictionary<ResourceCapability, IReadOnlyList<string>>
+        {
+            [ResourceCapability.View] = [OmniAgentPermissions.Agents.Default],
+            [ResourceCapability.ReadData] = [OmniAgentPermissions.Agents.Default],
+            [ResourceCapability.Edit] = [OmniAgentPermissions.Agents.Upsert],
+            [ResourceCapability.Share] = [OmniAgentPermissions.Agents.Upsert],
+            [ResourceCapability.Run] = [OmniAgentPermissions.Agents.Upsert, OmniAgentPermissions.Agents.TriggerShared],
+            [ResourceCapability.Delegate] = [OmniAgentPermissions.Agents.Upsert, OmniAgentPermissions.Agents.TriggerShared],
+            [ResourceCapability.Approve] = [OmniAgentPermissions.Agents.Approve]
+        };
+
     private readonly IRepository<Agent, Guid> _agentRepository;
 
     public AgentResourceAccessDefinition(IRepository<Agent, Guid> agentRepository)
@@ -42,12 +54,6 @@ public class AgentResourceAccessDefinition : IResourceAccessDefinition, ITransie
         return ownedIds.ToHashSet();
     }
 
-    public string? RequiredGlobalPermission(ResourceCapability capability) =>
-        capability switch
-        {
-            ResourceCapability.Approve => OmniAgentPermissions.Agents.Approve,
-            ResourceCapability.Edit or ResourceCapability.Share => OmniAgentPermissions.Agents.Upsert,
-            ResourceCapability.Run or ResourceCapability.Delegate => OmniAgentPermissions.Agents.TriggerShared,
-            _ => null
-        };
+    public IReadOnlyList<string> GrantingPermissions(ResourceCapability capability) =>
+        GrantingPermissionsByCapability.TryGetValue(capability, out var permissions) ? permissions : [];
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using OmniAgent.Agents;
@@ -107,6 +108,86 @@ public class ResourceShareAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             }
         );
     }
+
+    [Fact]
+    public async Task Options_Should_Return_Allowed_Capabilities_And_Visible_Grantees()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync();
+
+                using (SignIn(scenario.Owner))
+                {
+                    var options = await ShareService.GetOptionsAsync(Request(scenario));
+
+                    options.AllowedCapabilities.ShouldBe(Enum.GetValues<ResourceCapability>().Aggregate((ResourceCapability)0, (mask, capability) => mask | capability));
+                    options.Grantees.ShouldContain(x => x.GranteeType == GranteeType.Role && x.GranteeId == scenario.RoleId);
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Grant_Should_Save_A_User_Grantee()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync();
+                var user = await InsertAsync(new IdentityUser(Guid.NewGuid(), $"user-{Guid.NewGuid():N}", $"{Guid.NewGuid():N}@test.local"));
+
+                using (SignIn(scenario.Owner))
+                {
+                    var share = await ShareService.GrantAsync(
+                        Grant(scenario, ResourceCapability.View, granteeType: GranteeType.User, granteeId: user.Id)
+                    );
+
+                    share.GranteeType.ShouldBe(GranteeType.User);
+                    share.GranteeId.ShouldBe(user.Id);
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Revoke_Should_Delete_The_Share()
+    {
+        var shareId = Guid.Empty;
+        var agentId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync();
+                agentId = scenario.AgentId;
+
+                using (SignIn(scenario.Owner))
+                {
+                    shareId = (await ShareService.GrantAsync(Grant(scenario, ResourceCapability.View))).Id;
+                }
+            }
+        );
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                await ShareService.RevokeAsync(shareId);
+            }
+        );
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                (await ShareService.GetListAsync(new ResourceShareListRequestDto { ResourceType = ResourceType.Agent, ResourceId = agentId }))
+                    .ShouldBeEmpty();
+                (await GetRequiredService<IRepository<ResourceShare, Guid>>().FindAsync(shareId)).ShouldBeNull();
+            }
+        );
+    }
+
+    private static ResourceShareListRequestDto Request(Scenario scenario) =>
+        new() { ResourceType = ResourceType.Agent, ResourceId = scenario.AgentId };
 
     private static ResourceShareGrantDto Grant(
         Scenario scenario,

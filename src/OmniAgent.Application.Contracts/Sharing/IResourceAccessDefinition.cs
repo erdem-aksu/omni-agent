@@ -6,7 +6,7 @@ namespace OmniAgent.Sharing;
 
 /// <summary>
 /// Describes one shareable resource type: who owns a resource, which capabilities can ever be shared
-/// and which global ABP permission caps each capability.
+/// and which global ABP permissions grant each capability.
 /// </summary>
 public interface IResourceAccessDefinition
 {
@@ -17,7 +17,8 @@ public interface IResourceAccessDefinition
     IReadOnlySet<ResourceCapability> AllowedCapabilities { get; }
 
     /// <summary>
-    /// Global permission that must be granted before a capability can be used. A share never lifts it.
+    /// Global permissions that grant the capability on every resource. Any one of them is enough,
+    /// and a share grants the same capability independently of them.
     /// </summary>
-    string? RequiredGlobalPermission(ResourceCapability capability);
+    IReadOnlyList<string> GrantingPermissions(ResourceCapability capability);
 }

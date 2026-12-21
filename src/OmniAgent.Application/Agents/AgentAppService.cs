@@ -17,6 +17,7 @@ using OmniAgent.Extensions;
 using OmniAgent.Permissions;
 using OmniAgent.Nodes;
 using OmniAgent.Settings;
+using OmniAgent.Sharing;
 using Volo.Abp;
 using Volo.Abp.Auditing;
 using Volo.Abp.Caching;
@@ -45,9 +46,10 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
     private readonly INodeContainerRemover _containerRemover;
     private readonly INodeContainerLogReader _containerLogReader;
     private readonly AgentHostAccessChecker _agentHostAccessChecker;
-    private readonly AgentShareAccessChecker _agentShareAccessChecker;
+    private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly IRepository<AgentSkill, Guid> _agentSkillRepository;
     private readonly IRepository<AgentSkillAttachment, Guid> _agentSkillAttachmentRepository;
+    private readonly IRepository<ResourceShare, Guid> _resourceShareRepository;
 
     private static readonly HashSet<string> RestrictedSharedProperties =
     [
@@ -72,13 +74,15 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         INodeContainerRemover containerRemover,
         INodeContainerLogReader containerLogReader,
         AgentHostAccessChecker agentHostAccessChecker,
-        AgentShareAccessChecker agentShareAccessChecker,
+        AgentAccessPolicy agentAccessPolicy,
         IRepository<AgentSkill, Guid> agentSkillRepository,
-        IRepository<AgentSkillAttachment, Guid> agentSkillAttachmentRepository)
+        IRepository<AgentSkillAttachment, Guid> agentSkillAttachmentRepository,
+        IRepository<ResourceShare, Guid> resourceShareRepository)
     {
+        _resourceShareRepository = resourceShareRepository;
         _agentSkillRepository = agentSkillRepository;
         _agentSkillAttachmentRepository = agentSkillAttachmentRepository;
-        _agentShareAccessChecker = agentShareAccessChecker;
+        _agentAccessPolicy = agentAccessPolicy;
         _agentRepository = agentRepository;
         _nodeRepository = nodeRepository;
         _stringEncryptionService = stringEncryptionService;
@@ -96,13 +100,14 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
     [Authorize]
     public async Task<AgentGridPagedResultDto> GetGridPagedListAsync(AgentGridPagedResultRequestDto input)
     {
-        var includeAllUsers = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
         var userId = CurrentUser.GetId();
         var search = input.Search?.Trim().ToLowerInvariant();
+        var access = await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.View);
+        var includeAllUsers = access.CanAccessAll;
 
-        var sharedAgentIds = !includeAllUsers && !UsesRestrictedSharedProperty(input)
-            ? await _agentShareAccessChecker.GetSharedAgentIdsAsync(userId)
-            : [];
+        var sharedAgentIds = includeAllUsers || UsesRestrictedSharedProperty(input)
+            ? []
+            : access.SharedAgentIds;
 
         var query = (await _agentRepository.GetQueryableAsync())
             .Where(x => includeAllUsers || x.UserId == userId || sharedAgentIds.Contains(x.Id))
@@ -862,6 +867,9 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             : await _agentRepository.GetAsync(x => x.Id == id && x.UserId == userId);
 
         await _agentRepository.DeleteAsync(entity);
+        await _resourceShareRepository.DeleteAsync(
+            x => x.ResourceType == ResourceType.Agent && x.ResourceId == id
+        );
 
         await CurrentUnitOfWork!.SaveChangesAsync();
 

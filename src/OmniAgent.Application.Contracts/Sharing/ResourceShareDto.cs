@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace OmniAgent.Sharing;
 
@@ -41,4 +42,20 @@ public class ResourceShareGrantDto
     public ResourceCapability Capabilities { get; set; }
 
     public DateTime? ExpiresAt { get; set; }
+}
+
+public class ResourceShareOptionsDto
+{
+    public ResourceCapability AllowedCapabilities { get; set; }
+
+    public List<ResourceShareGranteeDto> Grantees { get; set; } = [];
+}
+
+public class ResourceShareGranteeDto
+{
+    public GranteeType GranteeType { get; set; }
+
+    public Guid GranteeId { get; set; }
+
+    public string Name { get; set; } = null!;
 }

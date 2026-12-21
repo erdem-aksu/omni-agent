@@ -11,9 +11,11 @@ using OmniAgent.Data;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
 using OmniAgent.Permissions;
+using OmniAgent.Sharing;
 using Shouldly;
 using Volo.Abp;
 using Volo.Abp.Authorization;
+using Volo.Abp.Authorization.Permissions;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Identity;
 using Volo.Abp.Security.Claims;
@@ -35,6 +37,7 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     {
         var grant = _grant = new ApprovalPermissionGrant();
         services.Replace(ServiceDescriptor.Singleton<IAuthorizationService>(provider => new PermissionAuthorizationService(provider, grant)));
+        services.Replace(ServiceDescriptor.Singleton<IPermissionChecker>(new TestPermissionChecker(grant)));
     }
 
     [Fact]
@@ -236,6 +239,46 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Shared_Approver_Should_Decide_With_The_Approve_Capability()
+    {
+        _grant!.Approve = false;
+        var requestId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var now = ServiceProvider.GetRequiredService<IClock>().Now;
+                var (agent, node) = await CreateAgentAsync(Guid.NewGuid());
+                var role = await ServiceProvider.GetRequiredService<IRepository<IdentityRole, Guid>>()
+                    .InsertAsync(new IdentityRole(Guid.NewGuid(), $"team-{Guid.NewGuid():N}"), autoSave: true);
+                var userRepository = ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>();
+                var user = new IdentityUser(CurrentUserId, $"user-{CurrentUserId:N}", $"{CurrentUserId:N}@test.local");
+                user.AddRole(role.Id);
+                await userRepository.InsertAsync(user, autoSave: true);
+                await ServiceProvider.GetRequiredService<IRepository<ResourceShare, Guid>>().InsertAsync(
+                    new ResourceShare(Guid.NewGuid())
+                    {
+                        ResourceType = ResourceType.Agent,
+                        ResourceId = agent.Id,
+                        GranteeType = GranteeType.Role,
+                        GranteeId = role.Id,
+                        Capabilities = ResourceCapability.Approve
+                    },
+                    autoSave: true
+                );
+                requestId = (await InsertRequestAsync(agent.Id, node.Id, ApprovalRequestStatus.Pending, now, now.AddMinutes(5))).Id;
+            }
+        );
+
+        await WithUnitOfWorkAsync(() => ApprovalService.DecideAsync(new ApprovalDecideDto { Id = requestId, Approved = true }));
+
+        await WithUnitOfWorkAsync(
+            async () => (await ServiceProvider.GetRequiredService<IRepository<ApprovalRequest, Guid>>().GetAsync(requestId))
+                .Status.ShouldBe(ApprovalRequestStatus.Approved)
+        );
+    }
+
+    [Fact]
     public async Task Approver_Should_Decide_When_Only_AgentApprover()
     {
         _grant!.Approve = false;
@@ -397,6 +440,40 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     private sealed class ApprovalPermissionGrant
     {
         public bool Approve { get; set; }
+    }
+
+    private sealed class TestPermissionChecker : IPermissionChecker
+    {
+        private readonly ApprovalPermissionGrant _grant;
+
+        public TestPermissionChecker(ApprovalPermissionGrant grant)
+        {
+            _grant = grant;
+        }
+
+        public Task<bool> IsGrantedAsync(string name) => Task.FromResult(IsGranted(name));
+
+        public Task<bool> IsGrantedAsync(ClaimsPrincipal? claimsPrincipal, string name) => Task.FromResult(IsGranted(name));
+
+        public Task<MultiplePermissionGrantResult> IsGrantedAsync(string[] names) => Task.FromResult(Check(names));
+
+        public Task<MultiplePermissionGrantResult> IsGrantedAsync(ClaimsPrincipal? claimsPrincipal, string[] names) =>
+            Task.FromResult(Check(names));
+
+        private MultiplePermissionGrantResult Check(string[] names)
+        {
+            var result = new MultiplePermissionGrantResult();
+
+            foreach (var name in names)
+            {
+                result.Result[name] = IsGranted(name) ? PermissionGrantResult.Granted : PermissionGrantResult.Undefined;
+            }
+
+            return result;
+        }
+
+        private bool IsGranted(string name) =>
+            name == OmniAgentPermissions.Agents.Approve && _grant.Approve;
     }
 
     private sealed class PermissionAuthorizationService : IAbpAuthorizationService

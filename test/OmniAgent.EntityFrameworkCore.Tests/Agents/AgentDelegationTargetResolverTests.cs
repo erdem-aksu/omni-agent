@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
 using OmniAgent.Permissions;
+using OmniAgent.Sharing;
 using Shouldly;
 using Volo.Abp;
 using Volo.Abp.Authorization;
@@ -108,8 +109,7 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
     {
         Scenario scenario = null!;
 
-        await WithUnitOfWorkAsync(async () => scenario = await CreateScenarioAsync());
-        await GrantPermissionAsync(OmniAgentPermissions.Agents.TriggerShared, scenario.Member);
+        await WithUnitOfWorkAsync(async () => scenario = await CreateScenarioAsync(ResourceCapability.Delegate));
 
         await WithUnitOfWorkAsync(
             async () =>
@@ -119,7 +119,8 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
                     (await Resolver.ResolveTargetAsync(scenario.Member.Id, scenario.Target.Id)).Id.ShouldBe(scenario.Target.Id);
                 }
 
-                await GetRequiredService<IRepository<AgentShare, Guid>>().DeleteAsync(x => x.AgentId == scenario.Target.Id);
+                await GetRequiredService<IRepository<ResourceShare, Guid>>()
+                    .DeleteAsync(x => x.ResourceType == ResourceType.Agent && x.ResourceId == scenario.Target.Id);
             }
         );
 
@@ -131,6 +132,22 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
                     await Should.ThrowAsync<UserFriendlyException>(
                         () => Resolver.ResolveTargetAsync(scenario.Member.Id, scenario.Target.Id)
                     );
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Share_with_delegate_should_not_need_the_trigger_permission()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync(ResourceCapability.Delegate);
+
+                using (SignIn(scenario.Member))
+                {
+                    (await Resolver.ResolveTargetAsync(scenario.Member.Id, scenario.Target.Id)).Id.ShouldBe(scenario.Target.Id);
                 }
             }
         );
@@ -336,7 +353,7 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
         return agent;
     }
 
-    private async Task<Scenario> CreateScenarioAsync()
+    private async Task<Scenario> CreateScenarioAsync(ResourceCapability shareCapabilities = ResourceCapability.View)
     {
         var role = await InsertAsync(new IdentityRole(Guid.NewGuid(), $"team-{Guid.NewGuid():N}"));
         var owner = await CreateUserAsync();
@@ -355,7 +372,16 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
 
         var target = await CreateAgentAsync(owner.Id, node.Id);
 
-        await InsertAsync(new AgentShare(Guid.NewGuid()) { AgentId = target.Id, RoleId = role.Id });
+        await InsertAsync(
+            new ResourceShare(Guid.NewGuid())
+            {
+                ResourceType = ResourceType.Agent,
+                ResourceId = target.Id,
+                GranteeType = GranteeType.Role,
+                GranteeId = role.Id,
+                Capabilities = shareCapabilities
+            }
+        );
 
         return new Scenario(owner, member, outsider, target);
     }

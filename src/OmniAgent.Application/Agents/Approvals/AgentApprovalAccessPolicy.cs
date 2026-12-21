@@ -2,33 +2,29 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Authorization;
-using OmniAgent.Permissions;
+using OmniAgent.Sharing;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
 
 namespace OmniAgent.Agents.Approvals;
 
 /// <summary>
-/// The one rule for deciding an approval, shared by the web page and the channels: the agent owner,
-/// a user with <see cref="OmniAgentPermissions.Agents.Approve"/>, or an <see cref="AgentApprover"/>
+/// The one rule for deciding an approval, shared by the web page and the channels: the Approve
+/// capability on the agent (owner, a share, or Agents.Approve), or an <see cref="AgentApprover"/>
 /// record for the agent. The web user is matched by ABP user id, a channel by its external user and
 /// recipient ids.
 /// </summary>
 public class AgentApprovalAccessPolicy : ITransientDependency
 {
-    private readonly IRepository<Agent, Guid> _agentRepository;
+    private readonly ResourceAccessPolicy _resourceAccessPolicy;
     private readonly IRepository<AgentApprover, Guid> _approverRepository;
-    private readonly IAuthorizationService _authorizationService;
 
     public AgentApprovalAccessPolicy(
-        IRepository<Agent, Guid> agentRepository,
-        IRepository<AgentApprover, Guid> approverRepository,
-        IAuthorizationService authorizationService)
+        ResourceAccessPolicy resourceAccessPolicy,
+        IRepository<AgentApprover, Guid> approverRepository)
     {
-        _agentRepository = agentRepository;
+        _resourceAccessPolicy = resourceAccessPolicy;
         _approverRepository = approverRepository;
-        _authorizationService = authorizationService;
     }
 
     public Task<bool> CanDecideForWebUserAsync(Guid agentId, Guid? userId) =>
@@ -57,8 +53,8 @@ public class AgentApprovalAccessPolicy : ITransientDependency
         string? recipientId)
     {
         if (userId.HasValue
-            && (await _agentRepository.AnyAsync(x => x.Id == agentId && x.UserId == userId)
-                || await _authorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Approve)))
+            && (await _resourceAccessPolicy.GetCapabilitiesAsync(userId.Value, ResourceType.Agent, agentId))
+            .Contains(ResourceCapability.Approve))
         {
             return true;
         }

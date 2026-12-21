@@ -9,6 +9,7 @@ using OmniAgent.Agents.Planning;
 using OmniAgent.Data;
 using OmniAgent.Extensions;
 using OmniAgent.Permissions;
+using OmniAgent.Sharing;
 using Volo.Abp;
 using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Entities;
@@ -177,10 +178,11 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
     private async Task<IQueryable<Agent>> GetTargetAgentQueryAsync()
     {
-        var canManageAgents = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
         var userId = CurrentUser.GetId();
+        var access = await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.Delegate);
 
-        return (await _agentRepository.GetQueryableAsync()).Where(x => canManageAgents || x.UserId == userId);
+        return (await _agentRepository.GetQueryableAsync())
+            .Where(x => access.CanAccessAll || x.UserId == userId || access.SharedAgentIds.Contains(x.Id));
     }
 
     private async Task<IQueryable<Automation>> GetAccessibleQueryAsync(bool includeAllUsers, bool includeSystem)
@@ -188,7 +190,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         var userId = CurrentUser.GetId();
 
         var sharedAgentIds = !includeAllUsers
-            ? await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Use)
+            ? (await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.View)).SharedAgentIds
             : [];
 
         return (await _agentAutomationRepository.WithDetailsAsync(x => x.Agent))
@@ -415,13 +417,10 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
     private async Task<TriggerAccess> GetTriggerAccessAsync()
     {
-        var canAccessAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert);
         var userId = CurrentUser.GetId();
-        var sharedAgentIds = canAccessAll
-            ? []
-            : await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Operate);
+        var access = await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.Run);
 
-        return new TriggerAccess(canAccessAll, userId, sharedAgentIds);
+        return new TriggerAccess(access.CanAccessAll, userId, access.SharedAgentIds);
     }
 
     // Runs are owner-only, so the run's agent must be accessible before its stored trigger data is replayed.
@@ -560,13 +559,17 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
     private async Task<Automation> GetAccessibleAutomationAsync(Guid id, bool forWrite)
     {
-        var canAccessAllUsers = await AuthorizationService.IsGrantedAsync(
-            forWrite ? OmniAgentPermissions.Agents.Upsert : OmniAgentPermissions.Agents.Default
-        );
         var userId = CurrentUser.GetId();
+        var access = await _agentAccessPolicy.GetScopeAsync(
+            userId,
+            forWrite ? ResourceCapability.Edit : ResourceCapability.ReadData
+        );
 
         var query = (await _agentAutomationRepository.WithDetailsAsync(x => x.Agent))
-            .Where(x => x.Id == id && (canAccessAllUsers || x.Agent.UserId == userId));
+            .Where(
+                x => x.Id == id
+                     && (access.CanAccessAll || x.Agent.UserId == userId || access.SharedAgentIds.Contains(x.AgentId))
+            );
 
         return await AsyncExecuter.FirstOrDefaultAsync(query)
                ?? throw new EntityNotFoundException(typeof(Automation), id);

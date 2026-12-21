@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221080105_AutomationRuns";
+    public override string LastMigrationId => "20261221082016_RemoveAgentShares";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -789,35 +789,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("AutomationId", "StartTime");
 
                 b.ToTable("AgentRuns");
-            });
-
-        modelBuilder.Entity("OmniAgent.Agents.AgentShare", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("AgentId")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("CreationTime")
-                    .HasColumnType("timestamp without time zone")
-                    .HasColumnName("CreationTime");
-
-                b.Property<Guid?>("CreatorId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("CreatorId");
-
-                b.Property<Guid>("RoleId")
-                    .HasColumnType("uuid");
-
-                b.HasKey("Id");
-
-                b.HasIndex("RoleId");
-
-                b.HasIndex("AgentId", "RoleId")
-                    .IsUnique();
-
-                b.ToTable("AgentShares");
             });
 
         modelBuilder.Entity("OmniAgent.Agents.AgentSkill", b =>
@@ -4214,21 +4185,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("OmniAgent.Agents.Automation", null)
                     .WithMany()
                     .HasForeignKey("AutomationId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("OmniAgent.Agents.AgentShare", b =>
-            {
-                b.HasOne("OmniAgent.Agents.Agent", null)
-                    .WithMany()
-                    .HasForeignKey("AgentId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Volo.Abp.Identity.IdentityRole", null)
-                    .WithMany()
-                    .HasForeignKey("RoleId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

@@ -1,0 +1,67 @@
+@using OmniAgent.Extensions
+@using OmniAgent.Sharing
+@inherits OmniAgentComponentBase
+
+<MudDialog>
+    <DialogContent>
+        <Loading IsLoading="@IsLoading"/>
+        <div class="flex flex-col gap-4">
+            <p class="m-0 text-sm text-muted">@L["ShareAgentHelp"]</p>
+            @if (!IsLoading && Shares.Count == 0)
+            {
+                <EmptyState Card="false" Icon="share" Title="@L["ShareEmptyTitle"]" Description="@L["ShareEmptyDescription"]"/>
+            }
+            else
+            {
+                <div class="flex flex-col gap-2">
+                    @foreach (var share in Shares)
+                    {
+                        <div class="flex items-center gap-2" @key="share.Id">
+                            <span class="flex-1 text-sm">@GetGranteeName(share)</span>
+                            <MudSelect T="ResourceCapability"
+                                       MultiSelection="true"
+                                       SelectedValues="@GetShareCapabilities(share)"
+                                       SelectedValuesChanged="@(values => UpdateAsync(share, values))"
+                                       MultiSelectionTextFunc="@GetCapabilitiesText"
+                                       Variant="Variant.Outlined"
+                                       Margin="Margin.Dense"
+                                       Dense="true">
+                                @foreach (var capability in CapabilityOptions)
+                                {
+                                    <MudSelectItem T="ResourceCapability" Value="@capability">@capability.GetLocalizedName(L)</MudSelectItem>
+                                }
+                            </MudSelect>
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => RevokeAsync(share))"/>
+                        </div>
+                    }
+                </div>
+            }
+            <MudDivider/>
+            <div class="flex items-end gap-2">
+                <MudSelect T="ResourceShareGranteeDto" @bind-Value="NewGrantee" Label="@L["ShareGrantee"]" ToStringFunc="@(x => x?.Name ?? string.Empty)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var grantee in Grantees)
+                    {
+                        <MudSelectItem T="ResourceShareGranteeDto" Value="@grantee">@grantee.Name</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSelect T="ResourceCapability"
+                           MultiSelection="true"
+                           SelectedValues="@NewCapabilities"
+                           SelectedValuesChanged="@(values => NewCapabilities = [.. values])"
+                           MultiSelectionTextFunc="@GetCapabilitiesText"
+                           Label="@L["ShareCapabilities"]"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense">
+                    @foreach (var capability in CapabilityOptions)
+                    {
+                        <MudSelectItem T="ResourceCapability" Value="@capability">@capability.GetLocalizedName(L)</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudIconButton Icon="@Icons.Material.Filled.Add" Color="Color.Primary" Disabled="@(NewGrantee == null || NewCapabilities.Count == 0)" OnClick="@GrantAsync"/>
+            </div>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@CloseClick">@L["Close"]</MudButton>
+    </DialogActions>
+</MudDialog>

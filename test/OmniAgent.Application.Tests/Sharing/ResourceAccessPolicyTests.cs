@@ -119,22 +119,61 @@ public class ResourceAccessPolicyTests
     }
 
     [Fact]
-    public async Task Global_Permission_Should_Cap_A_Shared_Capability()
+    public async Task Global_Permission_Should_Grant_Without_A_Share()
+    {
+        var user = AddUser();
+        var resourceId = Guid.NewGuid();
+        _agentDefinition.GlobalPermissions[ResourceCapability.View] = ["Agents.Default"];
+        _permissionChecker.IsGrantedAsync("Agents.Default").Returns(true);
+
+        var capabilities = await CreatePolicy().GetCapabilitiesAsync(user.Id, ResourceType.Agent, resourceId);
+
+        capabilities.ShouldBe([ResourceCapability.View]);
+    }
+
+    [Fact]
+    public async Task Share_Should_Grant_Without_A_Global_Permission()
     {
         var roleId = Guid.NewGuid();
         var user = AddUser(roleId);
         var resourceId = Guid.NewGuid();
-        _agentDefinition.GlobalPermissions[ResourceCapability.Approve] = "Agents.Approve";
+        _agentDefinition.GlobalPermissions[ResourceCapability.Approve] = ["Agents.Approve"];
 
         AddShare(resourceId, ResourceCapability.Approve, GranteeType.Role, roleId);
 
-        var denied = await CreatePolicy().GetCapabilitiesAsync(user.Id, ResourceType.Agent, resourceId);
-        denied.ShouldNotContain(ResourceCapability.Approve);
+        var capabilities = await CreatePolicy().GetCapabilitiesAsync(user.Id, ResourceType.Agent, resourceId);
 
-        _permissionChecker.IsGrantedAsync("Agents.Approve").Returns(true);
+        capabilities.ShouldBe([ResourceCapability.Approve]);
+    }
 
-        var granted = await CreatePolicy().GetCapabilitiesAsync(user.Id, ResourceType.Agent, resourceId);
-        granted.ShouldContain(ResourceCapability.Approve);
+    [Fact]
+    public async Task Share_And_Global_Permission_Should_Be_United_Not_Intersected()
+    {
+        var roleId = Guid.NewGuid();
+        var user = AddUser(roleId);
+        var resourceId = Guid.NewGuid();
+        _agentDefinition.GlobalPermissions[ResourceCapability.Run] = ["Agents.TriggerShared"];
+        _permissionChecker.IsGrantedAsync("Agents.TriggerShared").Returns(true);
+
+        AddShare(resourceId, ResourceCapability.View, GranteeType.Role, roleId);
+
+        var capabilities = await CreatePolicy().GetCapabilitiesAsync(user.Id, ResourceType.Agent, resourceId);
+
+        capabilities.ShouldBe([ResourceCapability.View, ResourceCapability.Run], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Capability_Outside_The_Definition_Should_Not_Be_Granted()
+    {
+        var user = AddUser();
+        var resourceId = Guid.NewGuid();
+        _agentDefinition.AllowedCapabilitiesOverride = new HashSet<ResourceCapability> { ResourceCapability.View };
+        _agentDefinition.GlobalPermissions[ResourceCapability.Run] = ["Agents.TriggerShared"];
+        _permissionChecker.IsGrantedAsync("Agents.TriggerShared").Returns(true);
+
+        var capabilities = await CreatePolicy().GetCapabilitiesAsync(user.Id, ResourceType.Agent, resourceId);
+
+        capabilities.ShouldBeEmpty();
     }
 
     [Fact]
@@ -199,6 +238,33 @@ public class ResourceAccessPolicyTests
         (await policy.GetCapabilitiesAsync(user.Id, otherType, resourceId)).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Shared_Resource_Ids_Should_Only_Include_Resources_Granting_The_Capability()
+    {
+        var roleId = Guid.NewGuid();
+        var user = AddUser(roleId);
+        var runId = Guid.NewGuid();
+        var viewId = Guid.NewGuid();
+        var expiredId = Guid.NewGuid();
+
+        AddShare(runId, ResourceCapability.Run, GranteeType.Role, roleId);
+        AddShare(viewId, ResourceCapability.View, GranteeType.Role, roleId);
+        AddShare(expiredId, ResourceCapability.Run, GranteeType.Role, roleId, _now.AddMinutes(-1));
+
+        (await CreatePolicy().GetSharedResourceIdsAsync(user.Id, ResourceType.Agent, ResourceCapability.Run))
+            .ShouldBe([runId]);
+    }
+
+    [Fact]
+    public async Task Granted_For_All_Should_Accept_Any_Granting_Permission()
+    {
+        _agentDefinition.GlobalPermissions[ResourceCapability.Run] = ["Agents.Upsert", "Agents.TriggerShared"];
+        _permissionChecker.IsGrantedAsync("Agents.TriggerShared").Returns(true);
+
+        (await CreatePolicy().IsGrantedForAllAsync(ResourceType.Agent, ResourceCapability.Run)).ShouldBeTrue();
+        (await CreatePolicy().IsGrantedForAllAsync(ResourceType.Agent, ResourceCapability.Approve)).ShouldBeFalse();
+    }
+
     private ResourceAccessPolicy CreatePolicy(params IResourceAccessDefinition[] definitions) =>
         new(
             definitions.Length == 0 ? [_agentDefinition] : definitions,
@@ -251,10 +317,12 @@ public class ResourceAccessPolicyTests
 
         public ResourceType ResourceType { get; }
 
-        public IReadOnlySet<ResourceCapability> AllowedCapabilities { get; } =
-            Enum.GetValues<ResourceCapability>().ToHashSet();
+        public IReadOnlySet<ResourceCapability> AllowedCapabilities =>
+            AllowedCapabilitiesOverride ?? Enum.GetValues<ResourceCapability>().ToHashSet();
 
-        public Dictionary<ResourceCapability, string> GlobalPermissions { get; } = [];
+        public IReadOnlySet<ResourceCapability>? AllowedCapabilitiesOverride { get; set; }
+
+        public Dictionary<ResourceCapability, string[]> GlobalPermissions { get; } = [];
 
         public HashSet<(Guid ResourceId, Guid UserId)> Owners { get; } = [];
 
@@ -269,7 +337,7 @@ public class ResourceAccessPolicyTests
             );
         }
 
-        public string? RequiredGlobalPermission(ResourceCapability capability) =>
-            GlobalPermissions.TryGetValue(capability, out var permission) ? permission : null;
+        public IReadOnlyList<string> GrantingPermissions(ResourceCapability capability) =>
+            GlobalPermissions.TryGetValue(capability, out var permissions) ? permissions : [];
     }
 }

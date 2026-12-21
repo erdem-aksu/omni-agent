@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using OmniAgent.Data;
 using OmniAgent.Permissions;
 using OmniAgent.Settings;
+using OmniAgent.Sharing;
 using Volo.Abp;
 using Volo.Abp.Auditing;
 using Volo.Abp.Authorization;
@@ -315,15 +316,13 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
 
     private async Task<IQueryable<Agent>> GetAccessibleAgentQueryAsync(bool forWrite)
     {
-        var canAccessAllUsers = await AuthorizationService.IsGrantedAsync(
-            forWrite ? OmniAgentPermissions.Agents.Upsert : OmniAgentPermissions.Agents.Default
-        );
         var userId = CurrentUser.GetId();
-        var sharedAgentIds = forWrite
-            ? await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Operate)
-            : [];
+        var access = await _agentAccessPolicy.GetScopeAsync(
+            userId,
+            forWrite ? ResourceCapability.Run : ResourceCapability.ReadData
+        );
 
         return (await _agentRepository.GetQueryableAsync())
-            .Where(x => canAccessAllUsers || x.UserId == userId || sharedAgentIds.Contains(x.Id));
+            .Where(x => access.CanAccessAll || x.UserId == userId || access.SharedAgentIds.Contains(x.Id));
     }
 }

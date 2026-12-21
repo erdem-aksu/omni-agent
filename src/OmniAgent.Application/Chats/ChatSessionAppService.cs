@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using OmniAgent.Agents;
 using OmniAgent.Data;
 using OmniAgent.Permissions;
+using OmniAgent.Sharing;
 using Volo.Abp;
 using Volo.Abp.Authorization;
 using Volo.Abp.Domain.Repositories;
@@ -117,14 +118,12 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
     [Authorize]
     public async Task<List<ChatableAgentDto>> GetChatableAgentsAsync()
     {
-        var canViewAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
         var userId = CurrentUser.GetId();
-
-        var sharedAgentIds = canViewAll ? [] : await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Use);
+        var access = await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.View);
 
         var agents = await AsyncExecuter.ToListAsync(
             (await _agentRepository.GetQueryableAsync())
-            .Where(x => (canViewAll || x.UserId == userId || sharedAgentIds.Contains(x.Id))
+            .Where(x => (access.CanAccessAll || x.UserId == userId || access.SharedAgentIds.Contains(x.Id))
                         && x.Plugins.Any(p => p.PluginName == WebChatPluginName && p.IsEnabled))
             .OrderBy(x => x.Name)
         );
@@ -134,20 +133,18 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
             Id = x.Id,
             Name = x.Name,
             Status = x.Status,
-            IsShared = !canViewAll && x.UserId != userId
+            IsShared = !access.CanAccessAll && x.UserId != userId
         }).ToList();
     }
 
     [Authorize]
     public async Task<ChatSessionDto> CreateAsync(CreateChatSessionDto input)
     {
-        var canViewAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
         var userId = CurrentUser.GetId();
-
-        var sharedAgentIds = canViewAll ? [] : await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Use);
+        var access = await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.View);
 
         var agent = await _agentRepository.GetAsync(
-            x => x.Id == input.AgentId && (canViewAll || x.UserId == userId || sharedAgentIds.Contains(x.Id))
+            x => x.Id == input.AgentId && (access.CanAccessAll || x.UserId == userId || access.SharedAgentIds.Contains(x.Id))
         );
 
         var hasWebChatEnabled = await _agentPluginRepository.AnyAsync(
@@ -172,7 +169,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         foreach (var participantId in participantIds)
         {
             var participant = await _agentRepository.GetAsync(
-                x => x.Id == participantId && (canViewAll || x.UserId == userId || sharedAgentIds.Contains(x.Id))
+                x => x.Id == participantId && (access.CanAccessAll || x.UserId == userId || access.SharedAgentIds.Contains(x.Id))
             );
 
             var participantHasWebChatEnabled = await _agentPluginRepository.AnyAsync(

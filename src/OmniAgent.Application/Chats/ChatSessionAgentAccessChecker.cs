@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using OmniAgent.Agents;
+using OmniAgent.Sharing;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Uow;
@@ -29,21 +30,21 @@ public class ChatSessionAgentAccessChecker : ITransientDependency
     }
 
     /// <summary>
-    /// Agents the user does not own and may no longer use through a role share.
+    /// Agents the user does not own and may no longer use through a share.
     /// </summary>
     public async Task<HashSet<Guid>> GetBlockedAgentIdsAsync(IEnumerable<Guid> agentIds, Guid userId)
     {
         var ids = agentIds.Distinct().ToList();
-        var foreignAgents = await _agentRepository.GetListAsync(x => ids.Contains(x.Id) && x.UserId != userId);
+        var access = await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.View);
 
-        if (foreignAgents.Count == 0)
+        if (access.CanAccessAll)
         {
             return [];
         }
 
-        var sharedAgentIds = await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Use);
+        var foreignAgents = await _agentRepository.GetListAsync(x => ids.Contains(x.Id) && x.UserId != userId);
 
-        return foreignAgents.Select(x => x.Id).Except(sharedAgentIds).ToHashSet();
+        return foreignAgents.Select(x => x.Id).Except(access.SharedAgentIds).ToHashSet();
     }
 
     public async Task<bool> IsAgentUsableInSessionAsync(Guid sessionId, Guid agentId)

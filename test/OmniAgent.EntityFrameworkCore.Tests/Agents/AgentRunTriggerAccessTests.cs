@@ -8,8 +8,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
 using OmniAgent.Permissions;
+using OmniAgent.Sharing;
 using Shouldly;
 using Volo.Abp.Authorization;
+using Volo.Abp.Authorization.Permissions;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.EventBus.Local;
@@ -38,6 +40,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
     {
         var grant = _grant = new PermissionGrant();
         services.Replace(ServiceDescriptor.Singleton<IAuthorizationService>(provider => new PermissionAuthorizationService(provider, grant)));
+        services.Replace(ServiceDescriptor.Singleton<IPermissionChecker>(new TestPermissionChecker(grant)));
     }
 
     [Fact]
@@ -152,7 +155,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
-    public async Task Rerun_Should_Reject_A_Shared_User_Without_TriggerShared()
+    public async Task Rerun_Should_Reject_A_Shared_User_Without_A_Run_Share()
     {
         _grant!.Upsert = false;
         _grant.TriggerShared = false;
@@ -161,7 +164,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
-                await ShareAgentAsync(automation.AgentId);
+                await ShareAgentAsync(automation.AgentId, ResourceCapability.View);
                 var run = await CreateRunAsync(automation);
                 var reruns = new List<AutomationRerunEventData>();
 
@@ -200,7 +203,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
-    public async Task Resume_Should_Reject_A_Shared_User_Without_TriggerShared()
+    public async Task Resume_Should_Reject_A_Shared_User_Without_A_Run_Share()
     {
         _grant!.Upsert = false;
         _grant.TriggerShared = false;
@@ -209,7 +212,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
-                await ShareAgentAsync(automation.AgentId);
+                await ShareAgentAsync(automation.AgentId, ResourceCapability.View);
                 var run = await CreateRunAsync(automation, AgentRunStatus.Failed, CompletedStep());
                 var resumes = new List<AutomationResumeEventData>();
 
@@ -227,7 +230,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
     public async Task Resume_Should_Reject_A_Run_Of_Another_Users_Automation_Without_A_Share()
     {
         _grant!.Upsert = false;
-        _grant.TriggerShared = true;
+        _grant.TriggerShared = false;
 
         await WithUnitOfWorkAsync(
             async () =>
@@ -242,6 +245,25 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                 }
 
                 resumes.ShouldBeEmpty();
+            }
+        );
+    }
+
+    [Fact]
+    public async Task TriggerShared_Should_Allow_Rerun_Without_A_Share()
+    {
+        _grant!.Upsert = false;
+        _grant.TriggerShared = true;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
+                var run = await CreateRunAsync(automation);
+
+                await AutomationService.RerunAsync(run.Id);
+
+                (await Automations.GetAsync(automation.Id)).Status.ShouldBe(AutomationStatus.Pending);
             }
         );
     }
@@ -274,7 +296,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
     public async Task Revoked_Share_Should_Block_Rerun_But_Not_Stop_The_Active_Run()
     {
         _grant!.Upsert = false;
-        _grant.TriggerShared = true;
+        _grant.TriggerShared = false;
 
         await WithUnitOfWorkAsync(
             async () =>
@@ -291,8 +313,11 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
 
                 reruns.ShouldHaveSingleItem();
 
-                await ServiceProvider.GetRequiredService<IRepository<AgentShare, Guid>>()
-                    .DeleteAsync(x => x.AgentId == automation.AgentId, autoSave: true);
+                await ServiceProvider.GetRequiredService<IRepository<ResourceShare, Guid>>()
+                    .DeleteAsync(
+                        x => x.ResourceType == ResourceType.Agent && x.ResourceId == automation.AgentId,
+                        autoSave: true
+                    );
 
                 using (Subscribe<AutomationRerunEventData>(reruns.Add))
                 {
@@ -307,7 +332,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
-    public async Task Cancel_Should_Follow_The_Trigger_Policy_For_A_Shared_User()
+    public async Task Cancel_Should_Follow_The_Run_Capability_For_A_Shared_User()
     {
         _grant!.Upsert = false;
         _grant.TriggerShared = false;
@@ -316,7 +341,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
-                await ShareAgentAsync(automation.AgentId);
+                await ShareAgentAsync(automation.AgentId, ResourceCapability.View);
                 var run = await CreateRunAsync(automation, AgentRunStatus.Running);
 
                 await Should.ThrowAsync<EntityNotFoundException>(() => RunService.CancelAsync(run.Id));
@@ -473,7 +498,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             OutputSummary = "done"
         };
 
-    private async Task ShareAgentAsync(Guid agentId)
+    private async Task ShareAgentAsync(Guid agentId, ResourceCapability capabilities = ResourceCapability.View | ResourceCapability.Run)
     {
         var role = await ServiceProvider.GetRequiredService<IRepository<IdentityRole, Guid>>()
             .InsertAsync(new IdentityRole(Guid.NewGuid(), $"team-{Guid.NewGuid():N}"), autoSave: true);
@@ -482,8 +507,18 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
         user.AddRole(role.Id);
         await ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>().InsertAsync(user, autoSave: true);
 
-        await ServiceProvider.GetRequiredService<IRepository<AgentShare, Guid>>()
-            .InsertAsync(new AgentShare(Guid.NewGuid()) { AgentId = agentId, RoleId = role.Id }, autoSave: true);
+        await ServiceProvider.GetRequiredService<IRepository<ResourceShare, Guid>>()
+            .InsertAsync(
+                new ResourceShare(Guid.NewGuid())
+                {
+                    ResourceType = ResourceType.Agent,
+                    ResourceId = agentId,
+                    GranteeType = GranteeType.Role,
+                    GranteeId = role.Id,
+                    Capabilities = capabilities
+                },
+                autoSave: true
+            );
     }
 
     private sealed class PermissionGrant
@@ -491,6 +526,48 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
         public bool Upsert { get; set; }
 
         public bool TriggerShared { get; set; }
+    }
+
+    private sealed class TestPermissionChecker : IPermissionChecker
+    {
+        private readonly PermissionGrant _grant;
+
+        public TestPermissionChecker(PermissionGrant grant)
+        {
+            _grant = grant;
+        }
+
+        public Task<bool> IsGrantedAsync(string name) => Task.FromResult(IsGranted(name));
+
+        public Task<bool> IsGrantedAsync(ClaimsPrincipal? claimsPrincipal, string name) => Task.FromResult(IsGranted(name));
+
+        public Task<MultiplePermissionGrantResult> IsGrantedAsync(string[] names) =>
+            Task.FromResult(Check(names));
+
+        public Task<MultiplePermissionGrantResult> IsGrantedAsync(ClaimsPrincipal? claimsPrincipal, string[] names) =>
+            Task.FromResult(Check(names));
+
+        private MultiplePermissionGrantResult Check(string[] names)
+        {
+            var result = new MultiplePermissionGrantResult();
+
+            foreach (var name in names)
+            {
+                result.Result[name] = IsGranted(name)
+                    ? PermissionGrantResult.Granted
+                    : PermissionGrantResult.Undefined;
+            }
+
+            return result;
+        }
+
+        private bool IsGranted(string name) =>
+            name switch
+            {
+                OmniAgentPermissions.Agents.Upsert => _grant.Upsert,
+                OmniAgentPermissions.Agents.TriggerShared => _grant.TriggerShared,
+                _ => false
+            };
     }
 
     private sealed class PermissionAuthorizationService : IAbpAuthorizationService

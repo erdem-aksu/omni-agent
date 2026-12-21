@@ -12,6 +12,7 @@ using OmniAgent.Data;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
 using OmniAgent.Permissions;
+using OmniAgent.Sharing;
 using Shouldly;
 using Volo.Abp;
 using Volo.Abp.Authorization;
@@ -36,7 +37,7 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
 
     private IChatSessionAppService ChatService => ServiceProvider.GetRequiredService<IChatSessionAppService>();
 
-    private IAgentShareAppService ShareService => ServiceProvider.GetRequiredService<IAgentShareAppService>();
+    private IResourceShareAppService ShareService => ServiceProvider.GetRequiredService<IResourceShareAppService>();
 
     // The test base allows everything; these tests need the real permission checks.
     protected override void AfterAddApplication(IServiceCollection services)
@@ -177,7 +178,7 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
-    public async Task Sharing_Roles_Should_Be_Limited_To_The_Roles_Of_The_Owner()
+    public async Task Share_Options_Should_List_Own_And_Shared_Roles()
     {
         await WithUnitOfWorkAsync(
             async () =>
@@ -189,19 +190,29 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
 
                 using (SignIn(scenario.Owner))
                 {
-                    (await ShareService.GetAsync(scenario.Agent.Id)).Roles.ShouldHaveSingleItem().IsShared.ShouldBeTrue();
-                    await Should.ThrowAsync<EntityNotFoundException>(
-                        () => ShareService.UpdateAsync(
-                            new AgentSharingUpdateDto { AgentId = scenario.Agent.Id, RoleIds = [otherRole.Id] }
-                        )
-                    );
+                    var options = await ShareService.GetOptionsAsync(Request(scenario.Agent.Id));
+                    options.Grantees.Where(x => x.GranteeType == GranteeType.Role)
+                        .ShouldHaveSingleItem().GranteeId.ShouldBe(scenario.Role.Id);
                 }
 
                 using (SignIn(teamUser))
                 {
-                    (await ShareService.GetAsync(teamAgent.Id)).Roles.ShouldHaveSingleItem().Name.ShouldBe(otherRole.Name);
-                    await ShareService.UpdateAsync(new AgentSharingUpdateDto { AgentId = teamAgent.Id, RoleIds = [otherRole.Id] });
-                    (await ShareService.GetAsync(teamAgent.Id)).Roles.ShouldHaveSingleItem().IsShared.ShouldBeTrue();
+                    var options = await ShareService.GetOptionsAsync(Request(teamAgent.Id));
+                    options.Grantees.Where(x => x.GranteeType == GranteeType.Role)
+                        .ShouldHaveSingleItem().GranteeId.ShouldBe(otherRole.Id);
+
+                    await ShareService.GrantAsync(
+                        new ResourceShareGrantDto
+                        {
+                            ResourceType = ResourceType.Agent,
+                            ResourceId = teamAgent.Id,
+                            GranteeType = GranteeType.Role,
+                            GranteeId = otherRole.Id,
+                            Capabilities = ResourceCapability.View
+                        }
+                    );
+
+                    (await ShareService.GetListAsync(Request(teamAgent.Id))).ShouldHaveSingleItem().GranteeId.ShouldBe(otherRole.Id);
                 }
             }
         );
@@ -210,13 +221,14 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
     [Fact]
     public async Task Revoked_Share_Should_Stop_The_Agent_From_Being_Used_In_The_Session()
     {
+        Scenario scenario = null!;
+        ChatSessionDto memberSession = null!;
+        ChatSessionDto ownerSession = null!;
+
         await WithUnitOfWorkAsync(
             async () =>
             {
-                var scenario = await CreateScenarioAsync();
-                var checker = GetRequiredService<ChatSessionAgentAccessChecker>();
-                ChatSessionDto memberSession;
-                ChatSessionDto ownerSession;
+                scenario = await CreateScenarioAsync();
 
                 using (SignIn(scenario.Member))
                 {
@@ -228,19 +240,35 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
                     ownerSession = await ChatService.CreateAsync(new CreateChatSessionDto { AgentId = scenario.Agent.Id });
                 }
 
-                (await checker.IsAgentUsableInSessionAsync(memberSession.Id, scenario.Agent.Id)).ShouldBeTrue();
+                (await IsUsableAsync(memberSession.Id, scenario.Agent.Id)).ShouldBeTrue();
+            }
+        );
 
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
                 using (SignIn(scenario.Owner))
                 {
-                    await ShareService.UpdateAsync(new AgentSharingUpdateDto { AgentId = scenario.Agent.Id, RoleIds = [] });
+                    foreach (var share in await ShareService.GetListAsync(Request(scenario.Agent.Id)))
+                    {
+                        await ShareService.RevokeAsync(share.Id);
+                    }
                 }
+            }
+        );
 
-                (await checker.IsAgentUsableInSessionAsync(memberSession.Id, scenario.Agent.Id)).ShouldBeFalse();
-                (await checker.IsAgentUsableInSessionAsync(ownerSession.Id, scenario.Agent.Id)).ShouldBeTrue();
-                (await checker.IsAgentUsableInSessionAsync(Guid.NewGuid(), scenario.Agent.Id)).ShouldBeFalse();
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                (await IsUsableAsync(memberSession.Id, scenario.Agent.Id)).ShouldBeFalse();
+                (await IsUsableAsync(ownerSession.Id, scenario.Agent.Id)).ShouldBeTrue();
+                (await IsUsableAsync(Guid.NewGuid(), scenario.Agent.Id)).ShouldBeFalse();
             }
         );
     }
+
+    private Task<bool> IsUsableAsync(Guid sessionId, Guid agentId) =>
+        GetRequiredService<ChatSessionAgentAccessChecker>().IsAgentUsableInSessionAsync(sessionId, agentId);
 
     [Fact]
     public async Task Chat_Histories_Should_Stay_Private()
@@ -300,9 +328,18 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
                             new AutomationSaveDto { AgentId = agentId, Automation = ValidAutomation(automationId) }
                         )
                     );
-                    await Should.ThrowAsync<EntityNotFoundException>(() => ShareService.GetAsync(agentId));
-                    await Should.ThrowAsync<EntityNotFoundException>(
-                        () => ShareService.UpdateAsync(new AgentSharingUpdateDto { AgentId = agentId })
+                    await Should.ThrowAsync<AbpAuthorizationException>(() => ShareService.GetListAsync(Request(agentId)));
+                    await Should.ThrowAsync<AbpAuthorizationException>(
+                        () => ShareService.GrantAsync(
+                            new ResourceShareGrantDto
+                            {
+                                ResourceType = ResourceType.Agent,
+                                ResourceId = agentId,
+                                GranteeType = GranteeType.Role,
+                                GranteeId = Guid.NewGuid(),
+                                Capabilities = ResourceCapability.View
+                            }
+                        )
                     );
                     await Should.ThrowAsync<AbpAuthorizationException>(
                         () => ServiceProvider.GetRequiredService<ILibraryAutomationPublicAppService>().ExportAsync(agentId)
@@ -318,6 +355,36 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
                     var logs = await ServiceProvider.GetRequiredService<IAgentLogAppService>()
                         .GetLogsGridPagedListAsync(agentId, new GridPagedResultRequestDto());
                     logs.Total.ShouldBe(0);
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Administrator_Should_Manage_Shares_Of_Another_Users_Agent()
+    {
+        Scenario scenario = null!;
+
+        await WithUnitOfWorkAsync(async () => scenario = await CreateScenarioAsync());
+        await GrantPermissionAsync(OmniAgentPermissions.Agents.Upsert, scenario.Outsider);
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                using (SignIn(scenario.Outsider))
+                {
+                    (await ShareService.GetOptionsAsync(Request(scenario.Agent.Id))).Grantees.ShouldNotBeEmpty();
+
+                    await ShareService.GrantAsync(
+                        new ResourceShareGrantDto
+                        {
+                            ResourceType = ResourceType.Agent,
+                            ResourceId = scenario.Agent.Id,
+                            GranteeType = GranteeType.User,
+                            GranteeId = scenario.Outsider.Id,
+                            Capabilities = ResourceCapability.View
+                        }
+                    );
                 }
             }
         );
@@ -356,7 +423,10 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
 
                 using (SignIn(scenario.Owner))
                 {
-                    await ShareService.UpdateAsync(new AgentSharingUpdateDto { AgentId = scenario.Agent.Id });
+                    foreach (var share in await ShareService.GetListAsync(Request(scenario.Agent.Id)))
+                    {
+                        await ShareService.RevokeAsync(share.Id);
+                    }
                 }
 
                 using (SignIn(scenario.Member))
@@ -498,7 +568,6 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
 
                 using (SignIn(scenario.Owner))
                 {
-                    (await ShareService.GetAsync(scenario.Agent.Id)).BlockingPlugins.ShouldHaveSingleItem();
                     (await ChatService.GetChatableAgentsAsync()).ShouldHaveSingleItem();
                 }
             }
@@ -777,15 +846,28 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
             }
         );
 
-        await InsertAsync(new AgentShare(Guid.NewGuid()) { AgentId = agent.Id, RoleId = role.Id });
+        await InsertAsync(
+            new ResourceShare(Guid.NewGuid())
+            {
+                ResourceType = ResourceType.Agent,
+                ResourceId = agent.Id,
+                GranteeType = GranteeType.Role,
+                GranteeId = role.Id,
+                Capabilities = ResourceCapability.View
+            }
+        );
 
-        return new Scenario(owner, member, outsider, agent, automation);
+        return new Scenario(owner, member, outsider, agent, automation, role);
     }
+
+    private static ResourceShareListRequestDto Request(Guid agentId) =>
+        new() { ResourceType = ResourceType.Agent, ResourceId = agentId };
 
     private sealed record Scenario(
         IdentityUser Owner,
         IdentityUser Member,
         IdentityUser Outsider,
         Agent Agent,
-        Automation Automation);
+        Automation Automation,
+        IdentityRole Role);
 }

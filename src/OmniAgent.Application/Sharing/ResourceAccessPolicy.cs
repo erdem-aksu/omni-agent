@@ -16,10 +16,11 @@ namespace OmniAgent.Sharing;
 
 /// <summary>
 /// Single decision point for "can this actor use this capability on this resource?".
-/// Owner first, then the global permission upper bound, then the union of active shares
-/// for the user and the user's roles. Results are memoized for the lifetime of the scope.
+/// An owner gets everything the definition allows; everybody else gets the union of the
+/// active shares for the user and the user's roles and the capabilities their global
+/// permissions grant. Results are memoized for the lifetime of the service instance.
 /// </summary>
-public class ResourceAccessPolicy : IScopedDependency
+public class ResourceAccessPolicy : ITransientDependency
 {
     private readonly IReadOnlyDictionary<ResourceType, IResourceAccessDefinition> _definitions;
     private readonly IRepository<ResourceShare, Guid> _resourceShareRepository;
@@ -30,6 +31,7 @@ public class ResourceAccessPolicy : IScopedDependency
 
     private readonly ConcurrentDictionary<(Guid UserId, ResourceType ResourceType, Guid ResourceId), bool> _ownerships = new();
     private readonly ConcurrentDictionary<(Guid UserId, ResourceType ResourceType, Guid ResourceId), IReadOnlySet<ResourceCapability>> _capabilities = new();
+    private readonly ConcurrentDictionary<(Guid UserId, ResourceType ResourceType, ResourceCapability Capability), List<Guid>> _sharedResourceIds = new();
     private readonly ConcurrentDictionary<Guid, IReadOnlyList<Guid>> _roleIds = new();
     private readonly ConcurrentDictionary<string, bool> _permissions = new(StringComparer.Ordinal);
 
@@ -139,6 +141,8 @@ public class ResourceAccessPolicy : IScopedDependency
 
         var shares = await GetSharesAsync(userId, resourceType, nonOwnedIds);
         var sharesByResource = shares.ToLookup(x => x.ResourceId);
+        var allowedMask = GetAllowedMask(definition);
+        var globalMask = await GetGlobalMaskAsync(definition);
 
         foreach (var resourceId in nonOwnedIds)
         {
@@ -149,18 +153,12 @@ public class ResourceAccessPolicy : IScopedDependency
                 granted |= share.Capabilities;
             }
 
+            granted = (granted | globalMask) & allowedMask;
             var effective = new HashSet<ResourceCapability>();
 
             foreach (var capability in Enum.GetValues<ResourceCapability>())
             {
-                if (!granted.HasFlag(capability) || !definition.AllowedCapabilities.Contains(capability))
-                {
-                    continue;
-                }
-
-                var permission = definition.RequiredGlobalPermission(capability);
-
-                if (permission == null || await IsPermissionGrantedAsync(permission))
+                if (granted.HasFlag(capability))
                 {
                     effective.Add(capability);
                 }
@@ -172,17 +170,97 @@ public class ResourceAccessPolicy : IScopedDependency
         return result;
     }
 
+    private static ResourceCapability GetAllowedMask(IResourceAccessDefinition definition)
+    {
+        var mask = (ResourceCapability)0;
+
+        foreach (var capability in definition.AllowedCapabilities)
+        {
+            mask |= capability;
+        }
+
+        return mask;
+    }
+
+    private async Task<ResourceCapability> GetGlobalMaskAsync(IResourceAccessDefinition definition)
+    {
+        var mask = (ResourceCapability)0;
+
+        foreach (var capability in definition.AllowedCapabilities)
+        {
+            foreach (var permission in definition.GrantingPermissions(capability))
+            {
+                if (await IsPermissionGrantedAsync(permission))
+                {
+                    mask |= capability;
+                    break;
+                }
+            }
+        }
+
+        return mask;
+    }
+
+    public async Task<bool> IsGrantedForAllAsync(ResourceType resourceType, ResourceCapability capability)
+    {
+        if (!_definitions.TryGetValue(resourceType, out var definition)
+            || !definition.AllowedCapabilities.Contains(capability))
+        {
+            return false;
+        }
+
+        foreach (var permission in definition.GrantingPermissions(capability))
+        {
+            if (await IsPermissionGrantedAsync(permission))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public async Task<List<Guid>> GetSharedResourceIdsAsync(
+        Guid userId,
+        ResourceType resourceType,
+        ResourceCapability capability)
+    {
+        if (!_definitions.TryGetValue(resourceType, out var definition)
+            || !definition.AllowedCapabilities.Contains(capability))
+        {
+            return [];
+        }
+
+        if (_sharedResourceIds.TryGetValue((userId, resourceType, capability), out var cached))
+        {
+            return cached;
+        }
+
+        var sharedResourceIds = (await GetSharesAsync(userId, resourceType, resourceIds: null))
+            .GroupBy(x => x.ResourceId)
+            .Where(
+                group => (group.Aggregate((ResourceCapability)0, (mask, share) => mask | share.Capabilities) & capability)
+                         == capability
+            )
+            .Select(group => group.Key)
+            .ToList();
+
+        _sharedResourceIds[(userId, resourceType, capability)] = sharedResourceIds;
+
+        return sharedResourceIds;
+    }
+
     private async Task<List<ResourceShare>> GetSharesAsync(
         Guid userId,
         ResourceType resourceType,
-        IReadOnlyCollection<Guid> resourceIds)
+        IReadOnlyCollection<Guid>? resourceIds)
     {
         var roleIds = await GetRoleIdsAsync(userId);
         var now = _clock.Now;
 
         return await _resourceShareRepository.GetListAsync(
             x => x.ResourceType == resourceType
-                 && resourceIds.Contains(x.ResourceId)
+                 && (resourceIds == null || resourceIds.Contains(x.ResourceId))
                  && (x.ExpiresAt == null || x.ExpiresAt > now)
                  && (x.GranteeType == GranteeType.User && x.GranteeId == userId
                      || x.GranteeType == GranteeType.Role && roleIds.Contains(x.GranteeId))

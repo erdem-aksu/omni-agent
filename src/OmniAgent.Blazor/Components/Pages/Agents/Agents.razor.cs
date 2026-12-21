@@ -12,6 +12,7 @@ using OmniAgent.Data;
 using OmniAgent.Extensions;
 using OmniAgent.Permissions;
 using OmniAgent.Settings;
+using OmniAgent.Sharing;
 
 namespace OmniAgent.Blazor.Components.Pages.Agents;
 
@@ -244,11 +245,12 @@ public partial class Agents
     }
 
     private Task ShareAsync(AgentListDto entity) =>
-        AppDialogService.OpenAsync<AgentShareModal>(
+        AppDialogService.OpenAsync<ResourceShareModal>(
             $"{L["ShareAgent"]} - {entity.Name}",
             new Dictionary<string, object?>
             {
-                { nameof(AgentShareModal.AgentId), entity.Id }
+                { nameof(ResourceShareModal.ResourceType), ResourceType.Agent },
+                { nameof(ResourceShareModal.ResourceId), entity.Id }
             },
             options: new DialogOptions
             {

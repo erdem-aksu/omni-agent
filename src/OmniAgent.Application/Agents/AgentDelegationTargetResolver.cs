@@ -2,10 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Localization;
 using OmniAgent.Localization;
-using OmniAgent.Permissions;
+using OmniAgent.Sharing;
 using Volo.Abp;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
@@ -19,20 +18,17 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<Automation, Guid> _automationRepository;
     private readonly AgentAccessPolicy _agentAccessPolicy;
-    private readonly IAuthorizationService _authorizationService;
     private readonly IStringLocalizer<OmniAgentResource> _localizer;
 
     public AgentDelegationTargetResolver(
         IRepository<Agent, Guid> agentRepository,
         IRepository<Automation, Guid> automationRepository,
         AgentAccessPolicy agentAccessPolicy,
-        IAuthorizationService authorizationService,
         IStringLocalizer<OmniAgentResource> localizer)
     {
         _agentRepository = agentRepository;
         _automationRepository = automationRepository;
         _agentAccessPolicy = agentAccessPolicy;
-        _authorizationService = authorizationService;
         _localizer = localizer;
     }
 
@@ -40,16 +36,9 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
     {
         var target = await _agentRepository.FindAsync(targetAgentId)
                      ?? throw new UserFriendlyException(_localizer["DelegateTargetNotFound", targetAgentId]);
+        var access = await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.Delegate);
 
-        if (target.UserId == userId
-            || await _authorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert))
-        {
-            return target;
-        }
-
-        var sharedAgentIds = await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Operate);
-
-        return sharedAgentIds.Contains(target.Id)
+        return access.CanAccessAll || target.UserId == userId || access.SharedAgentIds.Contains(target.Id)
             ? target
             : throw new UserFriendlyException(_localizer["DelegateTargetNotShared", target.Name]);
     }
@@ -76,21 +65,12 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
 
     public async Task<List<Guid>> GetAllowedAgentIdsAsync(Guid userId)
     {
-        if (await _authorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Upsert))
-        {
-            return await _agentRepository.AsyncExecuter.ToListAsync(
-                (await _agentRepository.GetQueryableAsync()).Select(x => x.Id)
-            );
-        }
+        var access = await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.Delegate);
 
-        var allowedAgentIds = await _agentRepository.AsyncExecuter.ToListAsync(
-            (await _agentRepository.GetQueryableAsync()).Where(x => x.UserId == userId).Select(x => x.Id)
+        return await _agentRepository.AsyncExecuter.ToListAsync(
+            (await _agentRepository.GetQueryableAsync())
+            .Where(x => access.CanAccessAll || x.UserId == userId || access.SharedAgentIds.Contains(x.Id))
+            .Select(x => x.Id)
         );
-
-        allowedAgentIds.AddRange(
-            (await _agentAccessPolicy.GetSharedAgentIdsAsync(userId, AgentAccessLevel.Operate)).Except(allowedAgentIds)
-        );
-
-        return allowedAgentIds;
     }
 }

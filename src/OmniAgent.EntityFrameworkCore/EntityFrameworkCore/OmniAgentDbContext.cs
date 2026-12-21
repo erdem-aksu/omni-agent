@@ -51,7 +51,6 @@ public class OmniAgentDbContext :
     public DbSet<NodeRegistrationToken> NodeRegistrationTokens { get; set; } = null!;
     public DbSet<Agent> Agents { get; set; } = null!;
     public DbSet<AgentLog> AgentLogs { get; set; } = null!;
-    public DbSet<AgentShare> AgentShares { get; set; } = null!;
     public DbSet<ResourceShare> ResourceShares { get; set; } = null!;
     public DbSet<AgentModelConfig> AgentModelConfigs { get; set; } = null!;
     public DbSet<AgentKnowledge> AgentKnowledges { get; set; } = null!;
@@ -173,20 +172,6 @@ public class OmniAgentDbContext :
                 b.HasMany(e => e.Plugins).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
                 b.HasMany(e => e.Automations).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
                 b.HasMany(e => e.SkillAttachments).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
-            }
-        );
-
-        modelBuilder.Entity<AgentShare>(
-            b =>
-            {
-                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentShares", OmniAgentConsts.DbSchema);
-                b.ConfigureByConvention();
-
-                b.HasOne<Agent>().WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
-                b.HasOne<IdentityRole>().WithMany().HasForeignKey(e => e.RoleId).OnDelete(DeleteBehavior.Cascade);
-
-                b.HasIndex(e => new { e.AgentId, e.RoleId }).IsUnique();
-                b.HasIndex(e => e.RoleId);
             }
         );
 
