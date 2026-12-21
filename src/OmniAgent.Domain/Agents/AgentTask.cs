@@ -9,7 +9,11 @@ public class AgentTask : FullAuditedAggregateRoot<Guid>
 
     public Guid FromAgentId { get; set; }
 
+    public Agent FromAgent { get; set; } = null!;
+
     public Guid ToAgentId { get; set; }
+
+    public Agent ToAgent { get; set; } = null!;
 
     public Guid? ChatSessionId { get; set; }
 

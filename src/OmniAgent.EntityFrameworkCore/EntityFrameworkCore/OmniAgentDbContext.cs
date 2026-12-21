@@ -485,6 +485,9 @@ public class OmniAgentDbContext :
                 b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentTasks", OmniAgentConsts.DbSchema);
                 b.ConfigureByConvention();
 
+                b.HasOne(e => e.FromAgent).WithMany().HasForeignKey(e => e.FromAgentId).OnDelete(DeleteBehavior.Restrict);
+                b.HasOne(e => e.ToAgent).WithMany().HasForeignKey(e => e.ToAgentId).OnDelete(DeleteBehavior.Restrict);
+
                 b.HasIndex(e => new { e.ToAgentId, e.Status });
                 b.HasIndex(e => new { e.OwnerUserId, e.CreationTime });
                 b.HasIndex(e => e.ChatSessionId);

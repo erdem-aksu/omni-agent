@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221181750_AddAutomationRunAgentTaskId";
+    public override string LastMigrationId => "20261221211650_AddAgentTaskAgentForeignKeys";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1123,6 +1123,8 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("ChatSessionId");
+
+                b.HasIndex("FromAgentId");
 
                 b.HasIndex("OwnerUserId", "CreationTime");
 
@@ -4274,6 +4276,25 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("AgentRunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("OmniAgent.Agents.AgentTask", b =>
+            {
+                b.HasOne("OmniAgent.Agents.Agent", "FromAgent")
+                    .WithMany()
+                    .HasForeignKey("FromAgentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("OmniAgent.Agents.Agent", "ToAgent")
+                    .WithMany()
+                    .HasForeignKey("ToAgentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("FromAgent");
+
+                b.Navigation("ToAgent");
             });
 
         modelBuilder.Entity("OmniAgent.Agents.ApprovalNotification", b =>

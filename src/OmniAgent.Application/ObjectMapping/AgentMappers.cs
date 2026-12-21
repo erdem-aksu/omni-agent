@@ -572,3 +572,13 @@ public partial class AutomationStepRunToAutomationStepRunDtoMapper : MapperBase<
 
     public override partial void Map(AutomationStepRun source, AutomationStepRunDto destination);
 }
+
+[Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
+public partial class AgentTaskToAgentTaskDtoMapper : MapperBase<AgentTask, AgentTaskDto>
+{
+    public override partial AgentTaskDto Map(AgentTask source);
+
+    public override partial void Map(AgentTask source, AgentTaskDto destination);
+
+    public partial IQueryable<AgentTaskDto> ProjectTo(IQueryable<AgentTask> source);
+}

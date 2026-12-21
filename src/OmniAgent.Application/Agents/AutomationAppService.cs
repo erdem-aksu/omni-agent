@@ -169,12 +169,12 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         var userId = CurrentUser.GetId();
         var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
 
-        var automations = (await _agentAutomationRepository.GetListAsync())
-            .Where(
-                x => x.GetTargetAgentIds().Contains(agentId)
-                     && (hasPermission || x.UserId == userId)
-            )
-            .OrderBy(x => x.Name)
+        var automations = (await AsyncExecuter.ToListAsync(
+                (await _agentAutomationRepository.GetQueryableAsync())
+                .WhereIf(!hasPermission, x => x.UserId == userId)
+                .OrderBy(x => x.Name)
+            ))
+            .Where(x => x.GetTargetAgentIds().Contains(agentId))
             .ToList();
 
         return automations

@@ -58,48 +58,39 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
 
         await _agentTaskRepository.InsertAsync(entity, autoSave: true);
 
-        return await MapToDtoAsync(entity);
+        return await GetDtoAsync(entity.Id);
     }
 
     public async Task<AgentTaskDto> GetAsync(Guid taskId, Guid userId)
     {
         var entity = await GetOwnedTaskAsync(userId, taskId);
 
-        return await MapToDtoAsync(entity);
+        return await GetDtoAsync(entity.Id);
     }
 
     public async Task<List<AgentTaskDto>> GetUndeliveredForAgentAsync(Guid userId, Guid agentId)
     {
         await EnsureOwnedAgentAsync(userId, agentId);
 
-        var tasks = await _agentTaskRepository.GetListAsync(
-            x => x.OwnerUserId == userId
-                && x.ToAgentId == agentId
-                && (x.Status == AgentTaskStatus.Pending || x.Status == AgentTaskStatus.Delivered));
+        var tasks = (await _agentTaskRepository.GetQueryableAsync())
+            .Where(
+                x => x.OwnerUserId == userId
+                     && x.ToAgentId == agentId
+                     && (x.Status == AgentTaskStatus.Pending || x.Status == AgentTaskStatus.Delivered)
+            )
+            .OrderBy(x => x.CreationTime);
 
-        var result = new List<AgentTaskDto>();
-
-        foreach (var task in tasks.OrderBy(x => x.CreationTime))
-        {
-            result.Add(await MapToDtoAsync(task));
-        }
-
-        return result;
+        return await GetDtosAsync(tasks);
     }
 
     public async Task<List<AgentTaskDto>> ListBySessionAsync(Guid userId, Guid chatSessionId)
     {
-        var tasks = await _agentTaskRepository.GetListAsync(
-            x => x.OwnerUserId == userId && x.ChatSessionId == chatSessionId);
+        var tasks = (await _agentTaskRepository.GetQueryableAsync())
+            .Where(x => x.OwnerUserId == userId && x.ChatSessionId == chatSessionId)
+            .OrderByDescending(x => x.CreationTime)
+            .Take(50);
 
-        var result = new List<AgentTaskDto>();
-
-        foreach (var task in tasks.OrderByDescending(x => x.CreationTime).Take(50))
-        {
-            result.Add(await MapToDtoAsync(task));
-        }
-
-        return result;
+        return await GetDtosAsync(tasks);
     }
 
     public async Task<AgentTaskDto> MarkDeliveredAsync(Guid taskId, Guid userId)
@@ -113,7 +104,7 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
             await _agentTaskRepository.UpdateAsync(entity, autoSave: true);
         }
 
-        return await MapToDtoAsync(entity);
+        return await GetDtoAsync(entity.Id);
     }
 
     public async Task<AgentTaskDto> MarkRunningAsync(Guid taskId, Guid userId)
@@ -127,7 +118,7 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
             await _agentTaskRepository.UpdateAsync(entity, autoSave: true);
         }
 
-        return await MapToDtoAsync(entity);
+        return await GetDtoAsync(entity.Id);
     }
 
     public async Task<AgentTaskDto> CompleteAsync(Guid taskId, Guid userId, bool success, string? result, string? errorMessage)
@@ -143,7 +134,7 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
             await _agentTaskRepository.UpdateAsync(entity, autoSave: true);
         }
 
-        return await MapToDtoAsync(entity);
+        return await GetDtoAsync(entity.Id);
     }
 
     public async Task<AgentTaskDto> CancelAsync(Guid taskId, Guid userId)
@@ -157,7 +148,7 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
             await _agentTaskRepository.UpdateAsync(entity, autoSave: true);
         }
 
-        return await MapToDtoAsync(entity);
+        return await GetDtoAsync(entity.Id);
     }
 
     private async Task<int> ResolveDepthAsync(CreateAgentTaskDto input)
@@ -182,38 +173,14 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
     private async Task<Agent> EnsureOwnedAgentAsync(Guid userId, Guid agentId) =>
         await _agentRepository.GetAsync(x => x.Id == agentId && x.UserId == userId);
 
-    private async Task<AgentTaskDto> MapToDtoAsync(AgentTask entity)
-    {
-        var agentIds = new[] { entity.FromAgentId, entity.ToAgentId }.Distinct().ToList();
-        var agents = await _agentRepository.GetListAsync(x => agentIds.Contains(x.Id));
-        var names = agents.ToDictionary(x => x.Id, x => x.Name);
+    private async Task<AgentTaskDto> GetDtoAsync(Guid taskId) =>
+        (await GetDtosAsync((await _agentTaskRepository.GetQueryableAsync()).Where(x => x.Id == taskId))).Single();
 
-        return new AgentTaskDto
-        {
-            Id = entity.Id,
-            OwnerUserId = entity.OwnerUserId,
-            FromAgentId = entity.FromAgentId,
-            FromAgentName = names.GetValueOrDefault(entity.FromAgentId),
-            ToAgentId = entity.ToAgentId,
-            ToAgentName = names.GetValueOrDefault(entity.ToAgentId),
-            ChatSessionId = entity.ChatSessionId,
-            ParentTaskId = entity.ParentTaskId,
-            CorrelationId = entity.CorrelationId,
-            TaskText = entity.TaskText,
-            ContextJson = entity.ContextJson,
-            Status = entity.Status,
-            Result = entity.Result,
-            ErrorMessage = entity.ErrorMessage,
-            Depth = entity.Depth,
-            DeliveredAt = entity.DeliveredAt,
-            CompletedAt = entity.CompletedAt,
-            CreationTime = entity.CreationTime,
-            CreatorId = entity.CreatorId,
-            LastModificationTime = entity.LastModificationTime,
-            LastModifierId = entity.LastModifierId,
-            IsDeleted = entity.IsDeleted,
-            DeleterId = entity.DeleterId,
-            DeletionTime = entity.DeletionTime
-        };
+    private async Task<List<AgentTaskDto>> GetDtosAsync(IQueryable<AgentTask> tasks)
+    {
+        // Keeps tasks of deleted agents: the soft delete filter would drop them in the required agent joins.
+        using var softDeleteFilter = DataFilter.Disable<ISoftDelete>();
+
+        return await AsyncExecuter.ToListAsync(AppObjectMapper.ProjectTo<AgentTask, AgentTaskDto>(tasks.Where(x => !x.IsDeleted)));
     }
 }

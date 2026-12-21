@@ -277,6 +277,79 @@ public class ChatControlCenterAppServiceTests : OmniAgentEntityFrameworkCoreTest
         });
 
     [Fact]
+    public async Task AgentTask_Lists_Should_Resolve_Agent_Names_And_Limit_Session_Tasks()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var from = await CreateAgentAsync($"list-from-{Guid.NewGuid():N}");
+            var to = await CreateAgentAsync($"list-to-{Guid.NewGuid():N}");
+            var taskRepository = ServiceProvider.GetRequiredService<IRepository<AgentTask, Guid>>();
+            var sessionId = Guid.NewGuid();
+            var baseTime = DateTime.UtcNow.AddHours(-1);
+
+            for (var index = 0; index < 55; index++)
+            {
+                var task = await taskRepository.InsertAsync(
+                    new AgentTask(Guid.NewGuid())
+                    {
+                        OwnerUserId = CurrentUserId,
+                        FromAgentId = from.Id,
+                        ToAgentId = to.Id,
+                        ChatSessionId = sessionId,
+                        CorrelationId = Guid.NewGuid(),
+                        TaskText = $"task-{index:00}",
+                        Status = AgentTaskStatus.Pending
+                    },
+                    autoSave: true
+                );
+
+                task.CreationTime = baseTime.AddMinutes(index);
+                await taskRepository.UpdateAsync(task, autoSave: true);
+            }
+
+            var bySession = await AgentTaskAppService.ListBySessionAsync(CurrentUserId, sessionId);
+
+            bySession.Count.ShouldBe(50);
+            bySession.First().TaskText.ShouldBe("task-54");
+            bySession.Last().TaskText.ShouldBe("task-05");
+            bySession.ShouldAllBe(x => x.FromAgentName == from.Name && x.ToAgentName == to.Name);
+
+            var undelivered = await AgentTaskAppService.GetUndeliveredForAgentAsync(CurrentUserId, to.Id);
+
+            undelivered.Count.ShouldBe(55);
+            undelivered.First().TaskText.ShouldBe("task-00");
+            undelivered.ShouldAllBe(x => x.FromAgentName == from.Name && x.ToAgentName == to.Name);
+        });
+    }
+
+    [Fact]
+    public async Task AgentTask_Should_Stay_Readable_After_Its_Sender_Is_Deleted()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var from = await CreateAgentAsync($"gone-from-{Guid.NewGuid():N}");
+            var to = await CreateAgentAsync($"gone-to-{Guid.NewGuid():N}");
+            var sessionId = Guid.NewGuid();
+            var created = await AgentTaskAppService.CreateAsync(new CreateAgentTaskDto
+            {
+                OwnerUserId = CurrentUserId,
+                FromAgentId = from.Id,
+                ToAgentId = to.Id,
+                ChatSessionId = sessionId,
+                TaskText = "orphaned"
+            });
+
+            await ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>().DeleteAsync(from.Id, autoSave: true);
+
+            var bySession = await AgentTaskAppService.ListBySessionAsync(CurrentUserId, sessionId);
+            var completed = await AgentTaskAppService.CompleteAsync(created.Id, CurrentUserId, true, "done", null);
+
+            bySession.ShouldHaveSingleItem().ToAgentName.ShouldBe(to.Name);
+            completed.Status.ShouldBe(AgentTaskStatus.Completed);
+        });
+    }
+
+    [Fact]
     public async Task PendingAction_Create_Cancel_And_Failed_Execute()
     {
         await WithUnitOfWorkAsync(async () =>
