@@ -13,5 +13,7 @@ public class AgentPluginEventDefinition
 
     public bool IsExternalChannel { get; set; }
 
+    public bool IsAutomationTrigger { get; set; } = true;
+
     public List<string> EventDataFields { get; set; } = [];
 }

@@ -453,7 +453,7 @@ public partial class AutomationUpsert
                 continue;
             }
 
-            AvailableEvents.AddRange(pluginDefinition.EventDefinitions);
+            AvailableEvents.AddRange(pluginDefinition.EventDefinitions.Where(x => x.IsAutomationTrigger));
         }
 
         if (!string.IsNullOrEmpty(EditingEntity.TriggerEventName) && AvailableEvents.All(e => e.Name != EditingEntity.TriggerEventName))

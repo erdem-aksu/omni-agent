@@ -12,6 +12,7 @@ using MudBlazor.Extensions;
 using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Agents.Plugins.Providers;
 using OmniAgent.Blazor.Components.Shared;
 using OmniAgent.Data;
 using OmniAgent.Localization;
@@ -30,6 +31,8 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
     private readonly Guid _agentId = Guid.NewGuid();
     private readonly Guid _targetAgentId = Guid.NewGuid();
     private readonly RecordingUserExceptionInformer _userExceptionInformer = new();
+    private readonly AutomationEditDto _edit;
+    private readonly AgentUpsertDto _agent;
 
     public AutomationUpsertEditorTests()
     {
@@ -39,7 +42,8 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
         ((IServiceCollection) Services).AddSingleton<IUserExceptionInformer>(_userExceptionInformer);
 
         var mapper = Substitute.For<IObjectMapper>();
-        mapper.Map<AgentDto, AgentUpsertDto>(Arg.Any<AgentDto>()).Returns(new AgentUpsertDto { Id = _agentId, Name = "Parent" });
+        _agent = new AgentUpsertDto { Id = _agentId, Name = "Parent" };
+        mapper.Map<AgentDto, AgentUpsertDto>(Arg.Any<AgentDto>()).Returns(_agent);
         ((IServiceCollection) Services).AddSingleton(mapper);
 
         var runService = Substitute.For<IAgentRunAppService>();
@@ -47,37 +51,35 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
         ((IServiceCollection) Services).AddSingleton(runService);
 
         var automationService = Substitute.For<IAutomationAppService>();
-        automationService.GetForEditAsync(_automationId)
-            .Returns(
-                new AutomationEditDto
-                {
-                    Automation = new AutomationUpsertDto
+        _edit = new AutomationEditDto
+        {
+            Automation = new AutomationUpsertDto
+            {
+                Id = _automationId,
+                Name = "Delegating automation",
+                Description = "Delegates.",
+                Steps =
+                [
+                    new AutomationStepUpsertDto
                     {
-                        Id = _automationId,
-                        Name = "Delegating automation",
-                        Description = "Delegates.",
-                        Steps =
+                        Order = 1,
+                        TargetAgentId = _agentId,
+                        Name = "Delegate",
+                        Description = "Do it",
+                        ExecutionType = AutomationStepExecutionType.DelegateToAgent,
+                        Parameters =
                         [
-                            new AutomationStepUpsertDto
+                            new AutomationStepParameterDto
                             {
-                                Order = 1,
-                                TargetAgentId = _agentId,
-                                Name = "Delegate",
-                                Description = "Do it",
-                                ExecutionType = AutomationStepExecutionType.DelegateToAgent,
-                                Parameters =
-                                [
-                                    new AutomationStepParameterDto
-                                    {
-                                        Name = AutomationStepParameterNames.DelegateTargetAgentId,
-                                        Value = _targetAgentId.ToString()
-                                    }
-                                ]
+                                Name = AutomationStepParameterNames.DelegateTargetAgentId,
+                                Value = _targetAgentId.ToString()
                             }
                         ]
                     }
-                }
-            );
+                ]
+            }
+        };
+        automationService.GetForEditAsync(_automationId).Returns(_edit);
         automationService.GetDelegationTargetAgentsAsync()
             .Returns([new NameValueDto<Guid>("Target agent", _targetAgentId)]);
         automationService.GetRunsAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(new PagedListDto<AutomationRunDto>());
@@ -97,10 +99,16 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
         ((IServiceCollection) Services).AddSingleton(tokenProvider);
 
         ((IServiceCollection) Services).AddSingleton(Substitute.For<IValidator<AutomationUpsertDto>>());
+        var pluginOptions = new AgentPluginOptions();
+        pluginOptions.DefinitionProviders.Add<AgentWebChatPluginDefinitionProvider>();
+        pluginOptions.DefinitionProviders.Add<AgentMessagingPluginDefinitionProvider>();
         ((IServiceCollection) Services).AddSingleton(
             new AgentPluginManager(
-                Options.Create(new AgentPluginOptions()),
-                new ServiceCollection().BuildServiceProvider(),
+                Options.Create(pluginOptions),
+                new ServiceCollection()
+                    .AddTransient<AgentWebChatPluginDefinitionProvider>()
+                    .AddTransient<AgentMessagingPluginDefinitionProvider>()
+                    .BuildServiceProvider(),
                 Substitute.For<IStringEncryptionService>()
             )
         );
@@ -166,6 +174,26 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
         var cut = RenderEditor();
 
         cut.Markup.ShouldContain("StepIsLoop");
+    }
+
+    [Fact]
+    public async Task Chat_messages_should_not_be_offered_as_a_trigger()
+    {
+        _edit.Automation.Type = AutomationType.EventTriggered;
+        _agent.Plugins =
+        [
+            new AgentPluginUpsertDto { PluginName = "WebChat", IsEnabled = true },
+            new AgentPluginUpsertDto { PluginName = "AgentMessaging", IsEnabled = true }
+        ];
+
+        var cut = RenderEditor();
+        var search = cut.FindComponents<MudAutocomplete<string>>()
+            .Select(x => x.Instance.SearchFunc)
+            .First(x => x?.Method.Name == "SearchTriggerEvents")!;
+        var offered = (await search(null, default))!.ToList();
+
+        offered.ShouldContain("AgentTaskReceived");
+        offered.ShouldNotContain("ChatMessageReceived");
     }
 
     private IRenderedComponent<AutomationUpsert> RenderEditor()

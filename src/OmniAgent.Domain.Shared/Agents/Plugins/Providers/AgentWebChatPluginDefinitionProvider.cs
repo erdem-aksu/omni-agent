@@ -18,6 +18,7 @@ public class AgentWebChatPluginDefinitionProvider : AgentPluginDefinitionProvide
                     new AgentPluginEventDefinition
                     {
                         Name = "ChatMessageReceived",
+                        IsAutomationTrigger = false,
                         DisplayName = LS("Plugin.WebChat.MessageReceived"),
                         Description = LS("Plugin.WebChat.MessageReceivedDescription"),
                         EventDataFields =
