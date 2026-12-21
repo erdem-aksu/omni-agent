@@ -10,7 +10,9 @@ public static class AutomationRunLimits
 
     public const int DispatchBatchSize = 100;
 
-    public const int SchedulerBatchSize = 50;
+    public const int SchedulerBatchSize = 500;
+
+    public const int SchedulerTickBudgetSeconds = 20;
 
     public const int DefaultAgentCapacity = 5;
 

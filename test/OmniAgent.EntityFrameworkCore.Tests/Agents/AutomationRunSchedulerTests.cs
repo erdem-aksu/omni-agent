@@ -83,6 +83,24 @@ public class AutomationRunSchedulerTests : AutomationRunTestBase
     }
 
     [Fact]
+    public async Task Scheduler_should_keep_the_interval_cadence_anchored_after_a_backlog()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var interval = TimeSpan.FromMinutes(5);
+        var scheduled = DateTime.UtcNow.AddMinutes(-7.5);
+        var automation = await CreateAutomationAsync(agents[0].Id, scheduled, new DateTimeExpression(interval), Step(1));
+
+        await RunSchedulerAsync();
+
+        var storedAutomation = await WithUnitOfWorkAsync(() => Automations.GetAsync(automation.Id));
+
+        storedAutomation.NextExecution.ShouldNotBeNull();
+        storedAutomation.NextExecution.Value.ShouldBeGreaterThan(DateTime.UtcNow);
+        storedAutomation.NextExecution.Value.ShouldBeLessThanOrEqualTo(DateTime.UtcNow.Add(interval));
+        ((storedAutomation.NextExecution.Value - scheduled).Ticks % interval.Ticks).ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Scheduler_should_queue_many_due_automations_and_dispatch_them_within_agent_capacity()
     {
         const int automationCount = 1000;
@@ -127,10 +145,7 @@ public class AutomationRunSchedulerTests : AutomationRunTestBase
             }
         );
 
-        for (var scan = 0; scan < automationCount / 50; scan++)
-        {
-            await RunSchedulerAsync();
-        }
+        await RunSchedulerAsync();
 
         (await WithUnitOfWorkAsync(async () => await Runs.AsyncExecuter.CountAsync(await Runs.GetQueryableAsync()))).ShouldBe(automationCount);
 

@@ -41,14 +41,24 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
 
     public async Task ExecuteAsync()
     {
-        var now = _clock.Now;
+        var deadline = _clock.Now.Add(TimeSpan.FromSeconds(AutomationRunLimits.SchedulerTickBudgetSeconds));
 
-        using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
+        int backfilled;
 
-        await BackfillNextExecutionAsync(now);
-        var createdRunCount = await EnqueueDueAutomationsAsync(now);
+        do
+        {
+            backfilled = await BackfillNextExecutionBatchAsync();
+        } while (backfilled == AutomationRunLimits.SchedulerBatchSize && _clock.Now < deadline);
 
-        await unitOfWork.CompleteAsync();
+        var createdRunCount = 0;
+        int processedCount;
+
+        do
+        {
+            var (processed, created) = await EnqueueDueBatchAsync();
+            processedCount = processed;
+            createdRunCount += created;
+        } while (processedCount == AutomationRunLimits.SchedulerBatchSize && _clock.Now < deadline);
 
         if (createdRunCount > 0)
         {
@@ -56,8 +66,11 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
         }
     }
 
-    private async Task BackfillNextExecutionAsync(DateTime now)
+    private async Task<int> BackfillNextExecutionBatchAsync()
     {
+        using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
+
+        var now = _clock.Now;
         var unscheduled = await _automationRepository.AsyncExecuter.ToListAsync(
             (await _automationRepository.GetQueryableAsync())
             .Where(
@@ -72,15 +85,25 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
 
         foreach (var automation in unscheduled)
         {
-            var next = await CalculateNextExecutionAsync(automation, automation.LastExecution ?? automation.CreationTime);
-            automation.NextExecution = next ?? now.AddYears(1);
+            var scheduledFor = automation.LastExecution ?? automation.CreationTime;
+            var next = await CalculateNextExecutionAsync(automation, scheduledFor, scheduledFor);
+            var value = next ?? now.AddYears(1);
 
-            await _automationRepository.UpdateAsync(automation, autoSave: false);
+            await (await _automationRepository.GetQueryableAsync())
+                .Where(x => x.Id == automation.Id && x.NextExecution == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.NextExecution, (DateTime?) value));
         }
+
+        await unitOfWork.CompleteAsync();
+
+        return unscheduled.Count;
     }
 
-    private async Task<int> EnqueueDueAutomationsAsync(DateTime now)
+    private async Task<(int Processed, int Created)> EnqueueDueBatchAsync()
     {
+        using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
+
+        var now = _clock.Now;
         var due = await _automationRepository.AsyncExecuter.ToListAsync(
             (await _automationRepository.GetQueryableAsync())
             .Where(
@@ -95,17 +118,12 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
             .Take(AutomationRunLimits.SchedulerBatchSize)
         );
 
-        if (due.Count == 0)
-        {
-            return 0;
-        }
-
         var createdRunCount = 0;
 
         foreach (var automation in due)
         {
-            var observedNext = automation.NextExecution;
-            var next = await CalculateNextExecutionAsync(automation, now);
+            var observedNext = automation.NextExecution!.Value;
+            var next = await CalculateNextExecutionAsync(automation, observedNext, now);
 
             var claimed = await (await _automationRepository.GetQueryableAsync())
                 .Where(x => x.Id == automation.Id && x.NextExecution == observedNext)
@@ -127,7 +145,7 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
                     }
                 );
 
-            if (claimed == 0 || observedNext == null || next == null)
+            if (claimed == 0 || next == null)
             {
                 continue;
             }
@@ -147,15 +165,19 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
             }
         }
 
-        return createdRunCount;
+        await unitOfWork.CompleteAsync();
+
+        return (due.Count, createdRunCount);
     }
 
-    // A missed schedule is compensated once and the cadence then resumes from now.
-    private async Task<DateTime?> CalculateNextExecutionAsync(Automation automation, DateTime from)
+    // The cadence stays anchored to the planned time: a backlog only delays the run, it does not shift the
+    // schedule, and a long backlog is fast-forwarded to the first occurrence after notBefore instead of
+    // replaying every missed occurrence.
+    private async Task<DateTime?> CalculateNextExecutionAsync(Automation automation, DateTime scheduledFor, DateTime notBefore)
     {
         if (automation.Interval != null)
         {
-            return from.Add(automation.Interval.ToTimeSpan());
+            return GetNextIntervalOccurrence(scheduledFor, automation.Interval.ToTimeSpan(), notBefore);
         }
 
         if (string.IsNullOrEmpty(automation.Cron))
@@ -165,7 +187,25 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
 
         var timeZone = await GetTimeZoneAsync(automation.UserId);
 
-        return CronExpression.Parse(automation.Cron).GetNextOccurrence(from, timeZone);
+        return CronExpression.Parse(automation.Cron).GetNextOccurrence(scheduledFor > notBefore ? scheduledFor : notBefore, timeZone);
+    }
+
+    private static DateTime? GetNextIntervalOccurrence(DateTime scheduledFor, TimeSpan interval, DateTime notBefore)
+    {
+        if (interval <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
+        var elapsedTicks = notBefore.Ticks - scheduledFor.Ticks;
+        var periods = elapsedTicks <= 0 ? 1 : elapsedTicks / interval.Ticks + 1;
+
+        if (periods > (DateTime.MaxValue.Ticks - scheduledFor.Ticks) / interval.Ticks)
+        {
+            return null;
+        }
+
+        return scheduledFor.AddTicks(periods * interval.Ticks);
     }
 
     // The owner's time zone is what the agent worker used for the cron, so the server keeps the same cadence.
