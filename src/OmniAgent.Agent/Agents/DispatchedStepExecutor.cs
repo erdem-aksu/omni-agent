@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Nodes;
 using OmniAgent.Workers;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Timing;
@@ -21,6 +22,8 @@ public class DispatchedStepExecutor : ITransientDependency
     private readonly AgentStepCapacityGuard _capacity;
     private readonly AgentResourceGuard _resourceGuard;
     private readonly IClock _clock;
+
+    internal TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(NodeConsts.OfflineThresholdSeconds / 3);
 
     public DispatchedStepExecutor(
         IAutomationExecutionEngine executionEngine,
@@ -102,6 +105,9 @@ public class DispatchedStepExecutor : ITransientDependency
 
             StepExecutionResult stepResult;
 
+            using var heartbeatCancellation = CancellationTokenSource.CreateLinkedTokenSource(runCancellation);
+            var heartbeatTask = HeartbeatRunAsync(context.RunId, heartbeatCancellation.Token);
+
             try
             {
                 stepResult = await _executionEngine.ExecuteStepAsync(context, dispatch.Step, runCancellation);
@@ -110,6 +116,11 @@ public class DispatchedStepExecutor : ITransientDependency
             {
                 stepResult = StepExecutionResult.CreateFailure(ex.Message);
                 context.StepResults[dispatch.Step.Order] = stepResult;
+            }
+            finally
+            {
+                await heartbeatCancellation.CancelAsync();
+                await heartbeatTask;
             }
 
             var executionResult = CreateExecutionResult(stepResult, runCancellation);
@@ -248,6 +259,30 @@ public class DispatchedStepExecutor : ITransientDependency
             ToolsUsed = stepResult.ToolsUsed,
             LoopCompleted = stepResult.LoopCompleted
         };
+
+    private async Task HeartbeatRunAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(HeartbeatInterval);
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                try
+                {
+                    await _automationRunAppService.HeartbeatRunForClientAsync(runId);
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // ignore
+        }
+    }
 
     private async Task ReportRunAsync(AgentRunDto run)
     {

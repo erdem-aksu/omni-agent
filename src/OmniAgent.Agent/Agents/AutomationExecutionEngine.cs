@@ -37,7 +37,10 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         _promptBuilder = promptBuilder;
     }
 
-    private async Task<StepExecutionResult?> TryBlockStepAsync(AutomationStepDto step, AutomationExecutionContext context)
+    private async Task<StepExecutionResult?> TryBlockStepAsync(
+        AutomationStepDto step,
+        AutomationExecutionContext context,
+        CancellationToken cancellationToken)
     {
         StepExecutionResult blockedResult;
 
@@ -49,7 +52,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         {
             try
             {
-                if (await _conditionEvaluator.CheckStepConditionAsync(step, context))
+                if (await _conditionEvaluator.CheckStepConditionAsync(step, context, cancellationToken))
                 {
                     return null;
                 }
@@ -84,7 +87,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     {
         if (step.LoopEndOrder.HasValue)
         {
-            if (await TryBlockStepAsync(step, context) is { } blockedLoopStart)
+            if (await TryBlockStepAsync(step, context, cancellationToken) is { } blockedLoopStart)
             {
                 return blockedLoopStart;
             }
@@ -97,7 +100,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
         if (context.LoopStack.Count > 0 && step.Order == context.LoopStack[^1].EndOrder)
         {
-            if (await TryBlockStepAsync(step, context) is { } blockedLoopEnd)
+            if (await TryBlockStepAsync(step, context, cancellationToken) is { } blockedLoopEnd)
             {
                 return blockedLoopEnd;
             }
@@ -121,7 +124,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             return loopEndResult;
         }
 
-        if (await TryBlockStepAsync(step, context) is { } blocked)
+        if (await TryBlockStepAsync(step, context, cancellationToken) is { } blocked)
         {
             return blocked;
         }

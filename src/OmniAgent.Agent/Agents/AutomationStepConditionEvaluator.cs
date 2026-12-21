@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Dynamic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 using Microsoft.SemanticKernel;
@@ -23,7 +24,10 @@ public class AutomationStepConditionEvaluator : ITransientDependency
         _promptBuilder = promptBuilder;
     }
 
-    public async Task<bool> CheckStepConditionAsync(AutomationStepDto step, AutomationExecutionContext context)
+    public async Task<bool> CheckStepConditionAsync(
+        AutomationStepDto step,
+        AutomationExecutionContext context,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(step.Condition))
         {
@@ -32,7 +36,7 @@ public class AutomationStepConditionEvaluator : ITransientDependency
 
         if (step.IsConditionAIAssisted)
         {
-            return await EvaluateConditionWithAIAsync(step, context);
+            return await EvaluateConditionWithAIAsync(step, context, cancellationToken);
         }
 
         return EvaluateConditionDynamically(step.Condition, context);
@@ -84,7 +88,10 @@ public class AutomationStepConditionEvaluator : ITransientDependency
         );
     }
 
-    private async Task<bool> EvaluateConditionWithAIAsync(AutomationStepDto step, AutomationExecutionContext context)
+    private async Task<bool> EvaluateConditionWithAIAsync(
+        AutomationStepDto step,
+        AutomationExecutionContext context,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -163,16 +170,17 @@ public class AutomationStepConditionEvaluator : ITransientDependency
                  """
             );
 
-            var response = await chatService.GetChatMessageContentWithCleanAsync(chatHistory, promptSettings, kernel: context.Kernel);
+            var response = await chatService.GetChatMessageContentWithCleanAsync(chatHistory, promptSettings, context.Kernel, cancellationToken);
 
             context.TotalAIInteractions++;
 
             var responseText = response.Content?.Trim() ?? "false";
             return bool.TryParse(responseText, out var result) && result;
         }
-        catch
+        // An HTTP timeout also surfaces as a cancellation, so only the caller's own one passes through.
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            return false;
+            throw new AutomationConditionException($"Condition '{step.Condition}' could not be evaluated: {ex.Message}", ex);
         }
     }
 }

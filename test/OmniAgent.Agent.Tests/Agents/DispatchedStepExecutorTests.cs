@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.ChatCompletion;
 using NSubstitute;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Localization;
@@ -24,13 +26,13 @@ public class DispatchedStepExecutorTests
     private readonly List<string> _calls = [];
     private readonly List<AgentRunDto> _reports = [];
     private readonly AgentRunCancellationRegistry _runCancellations = new();
+    private readonly IAgentRunAppService _runAppService = Substitute.For<IAgentRunAppService>();
     private readonly DispatchedStepExecutor _executor;
 
     public DispatchedStepExecutorTests()
     {
         var promptBuilder = new AutomationStepPromptBuilder();
-        var runAppService = Substitute.For<IAgentRunAppService>();
-        runAppService
+        _runAppService
             .ReportRunForClientAsync(Arg.Any<AgentRunDto>())
             .Returns(
                 callInfo =>
@@ -58,7 +60,7 @@ public class DispatchedStepExecutorTests
                 new AutomationDelegateService(promptBuilder, new TestStringLocalizer<OmniAgentResource>(), Substitute.For<IClock>()),
                 promptBuilder
             ),
-            runAppService,
+            _runAppService,
             _runCancellations,
             new AgentStepRunRegistry(),
             new AgentStepCapacityGuard(new ConfigurationBuilder().Build()),
@@ -251,6 +253,78 @@ public class DispatchedStepExecutorTests
         calls.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task Dispatch_should_fail_the_step_when_its_ai_condition_cannot_be_evaluated()
+    {
+        var kernel = CreateKernel(
+            CreateChatService(_ => throw new HttpRequestException("rate limited")),
+            Tool("Echo", () => Record("done"))
+        );
+        var dispatch = CreateDispatch(AiConditionStep());
+
+        var result = await _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);
+
+        result.Success.ShouldBeFalse();
+        result.Skipped.ShouldBeFalse();
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain("rate limited");
+        _reports[1].Status.ShouldBe(AgentRunStatus.Failed);
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Dispatch_should_cancel_the_ai_condition_evaluation_with_the_run()
+    {
+        var started = new TaskCompletionSource<bool>();
+        var kernel = CreateKernel(
+            CreateChatService(
+                async token =>
+                {
+                    started.TrySetResult(true);
+                    await Task.Delay(Timeout.Infinite, token);
+
+                    return [];
+                }
+            ),
+            Tool("Echo", () => Record("done"))
+        );
+        var dispatch = CreateDispatch(AiConditionStep());
+
+        var execution = _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);
+        await started.Task;
+        _runCancellations.Cancel(dispatch.RunId);
+        var result = await execution.WaitAsync(TimeSpan.FromSeconds(10));
+
+        result.Skipped.ShouldBeFalse();
+        result.Status.ShouldBe(AgentRunStatus.Cancelled);
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Dispatch_should_heartbeat_the_run_while_the_step_is_running()
+    {
+        var heartbeat = new TaskCompletionSource<Guid>();
+        _runAppService
+            .HeartbeatRunForClientAsync(Arg.Any<Guid>())
+            .Returns(
+                callInfo =>
+                {
+                    heartbeat.TrySetResult(callInfo.Arg<Guid>());
+
+                    return Task.CompletedTask;
+                }
+            );
+        var kernel = CreateKernel(
+            Tool("Slow", async () => (await heartbeat.Task.WaitAsync(TimeSpan.FromSeconds(10))).ToString())
+        );
+        var dispatch = CreateDispatch(Step(1, "Slow"));
+        _executor.HeartbeatInterval = TimeSpan.FromMilliseconds(20);
+
+        var result = await _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);
+
+        result.Success.ShouldBeTrue(result.ErrorMessage);
+        result.Result.ShouldBe(dispatch.RunId.ToString());
+    }
+
     private AgentDto CreateAgent() =>
         new()
         {
@@ -309,6 +383,41 @@ public class DispatchedStepExecutorTests
         kernel.FunctionInvocationFilters.Add(new AgentRunRecorderFilter());
 
         return kernel;
+    }
+
+    private static Kernel CreateKernel(IChatCompletionService chatService, params KernelFunction[] functions)
+    {
+        var builder = Kernel.CreateBuilder();
+        builder.Services.AddSingleton(chatService);
+        var kernel = builder.Build();
+        kernel.ImportPluginFromFunctions("Local", functions);
+
+        return kernel;
+    }
+
+    private static IChatCompletionService CreateChatService(
+        Func<CancellationToken, Task<IReadOnlyList<ChatMessageContent>>> response)
+    {
+        var chatService = Substitute.For<IChatCompletionService>();
+        chatService
+            .GetChatMessageContentsAsync(
+                Arg.Any<ChatHistory>(),
+                Arg.Any<PromptExecutionSettings>(),
+                Arg.Any<Kernel>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(callInfo => response(callInfo.Arg<CancellationToken>()));
+
+        return chatService;
+    }
+
+    private static AutomationStepDto AiConditionStep()
+    {
+        var step = Step(1, "Echo");
+        step.Condition = "the site is down";
+        step.IsConditionAIAssisted = true;
+
+        return step;
     }
 
     private static AutomationStepDto Step(int order, string action, params (string Name, string Value)[] parameters) =>
