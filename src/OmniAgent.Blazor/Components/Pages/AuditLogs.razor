@@ -12,7 +12,7 @@
 <PageHeader Icon="manage_history" Title="@L["AuditLogs"]" Subtitle="@L["AuditLogsPageSubtitle"]"/>
 
 <section class="oa-table">
-    <MudDataGrid @ref="Grid" T="AuditLogDto" ServerData="ServerReload" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true" ShowColumnOptions="true" Class="row-pointer" ExpandSingleRow="true" RowClick="@OnRowClick">
+    <MudDataGrid @ref="Grid" T="AuditLogDto" ServerData="ServerReload" SortDefinitions="_sortDefinitions" SortChanged="@OnSortChanged" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true" ShowColumnOptions="true" Class="row-pointer" ExpandSingleRow="true" RowClick="@OnRowClick">
         <Columns>
             <HierarchyColumn T="AuditLogDto"/>
             <PropertyColumn Property="@(x => x.Id)" Title="ID" Hidden="true"/>

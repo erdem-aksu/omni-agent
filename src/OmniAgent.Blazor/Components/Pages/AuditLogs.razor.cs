@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
@@ -19,6 +20,14 @@ public partial class AuditLogs
     private MudDataGrid<AuditLogDto> Grid { get; set; } = null!;
 
     private AuditLogDto? _expandedItem;
+
+    private Dictionary<string, SortDefinition<AuditLogDto>> _sortDefinitions = new()
+    {
+        [nameof(AuditLogDto.ExecutionTime)] = new(nameof(AuditLogDto.ExecutionTime), Descending: true, Index: 0, SortFunc: x => x.ExecutionTime)
+    };
+
+    private void OnSortChanged(Dictionary<string, SortDefinition<AuditLogDto>> sortDefinitions) =>
+        _sortDefinitions = sortDefinitions;
 
     private async Task OnRowClick(DataGridRowClickEventArgs<AuditLogDto> args)
     {

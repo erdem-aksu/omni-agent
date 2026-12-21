@@ -30,6 +30,14 @@ public partial class EventLogs
 
     private EventLogDto? _expandedItem;
 
+    private Dictionary<string, SortDefinition<EventLogDto>> _sortDefinitions = new()
+    {
+        [nameof(EventLogDto.TimeStamp)] = new(nameof(EventLogDto.TimeStamp), Descending: true, Index: 0, SortFunc: x => x.TimeStamp)
+    };
+
+    private void OnSortChanged(Dictionary<string, SortDefinition<EventLogDto>> sortDefinitions) =>
+        _sortDefinitions = sortDefinitions;
+
     private async Task OnRowClick(DataGridRowClickEventArgs<EventLogDto> args)
     {
         if (_expandedItem == args.Item)

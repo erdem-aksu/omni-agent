@@ -137,7 +137,9 @@ public class EventLogAppService : OmniAgentAppService, IEventLogAppService
                                 {
                                     var propertyExpression = ExpressionHelper<EventLogDocument>.GetFieldExpression(sort.Property);
                                     propertyType = propertyExpression.ReturnType;
-                                    field = _elastichSearchService.Client.Infer.Field(propertyExpression);
+                                    field = sort.Property == nameof(EventLogDto.TimeStamp)
+                                        ? new Field("@timestamp")
+                                        : _elastichSearchService.Client.Infer.Field(propertyExpression);
                                 }
                                 catch
                                 {

@@ -11,7 +11,7 @@
 <PageHeader Icon="history" Title="@L["EventLogs"]" Subtitle="@L["EventLogsPageSubtitle"]"/>
 
 <section class="oa-table">
-    <MudDataGrid @ref="Grid" T="EventLogDto" ServerData="ServerReload" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true" ShowColumnOptions="true" Class="row-pointer" ExpandSingleRow="true" RowClick="@OnRowClick">
+    <MudDataGrid @ref="Grid" T="EventLogDto" ServerData="ServerReload" SortDefinitions="_sortDefinitions" SortChanged="@OnSortChanged" FilterMode="DataGridFilterMode.ColumnFilterMenu" Filterable="true" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" RowsPerPage="10" Hover="true" Dense="true" Elevation="0" Outlined="true" ShowColumnOptions="true" Class="row-pointer" ExpandSingleRow="true" RowClick="@OnRowClick">
         <Columns>
             <HierarchyColumn T="EventLogDto"/>
             <PropertyColumn Property="@(x => x.Fields.Application)" Title="@L["Application"]"/>
