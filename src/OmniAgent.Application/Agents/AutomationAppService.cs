@@ -334,12 +334,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         await _targetAccessChecker.CheckAsync(access.UserId, automation.GetTargetAgentIds());
 
-        if (automation.Steps.Count == 0)
-        {
-            throw new UserFriendlyException(L["AutomationHasNoSteps"]);
-        }
-
-        var run = await _runStarter.StartAsync(
+        await StartRunAsync(
             new AutomationRunStartInput
             {
                 Automation = automation,
@@ -348,13 +343,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
             }
         );
 
-        if (run == null)
-        {
-            throw new UserFriendlyException(L["AutomationHasNoTargetAgent"]);
-        }
-
-        automation.LastExecution = Clock.Now;
-        await _agentAutomationRepository.UpdateAsync(automation, autoSave: true);
+        await MarkTriggeredAsync(automation, recordExecution: true);
     }
 
     [Authorize]
@@ -409,7 +398,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
 
-        await _runStarter.StartAsync(
+        await StartRunAsync(
             new AutomationRunStartInput
             {
                 Automation = automation,
@@ -419,6 +408,8 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                 TriggerParameters = WithoutMaskedValues(run.TriggerParameters)
             }
         );
+
+        await MarkTriggeredAsync(automation, recordExecution: false);
     }
 
     [Authorize]
@@ -461,7 +452,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         // The resumed run keeps the parent's trigger input but starts with a fresh timeout and budget,
         // because it only performs the remaining steps and the parent's consumed time and tokens are not tracked per step.
-        await _runStarter.StartAsync(
+        await StartRunAsync(
             new AutomationRunStartInput
             {
                 Automation = automation,
@@ -473,6 +464,8 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                 ResumedSteps = steps
             }
         );
+
+        await MarkTriggeredAsync(automation, recordExecution: false);
     }
 
     [Authorize]
@@ -555,15 +548,48 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
             throw new UserFriendlyException(L["AutomationPlanAwaitingApproval"]);
         }
 
+        return automation;
+    }
+
+    private async Task MarkTriggeredAsync(Automation automation, bool recordExecution)
+    {
+        if (!recordExecution && automation.Type != AutomationType.Manual)
+        {
+            return;
+        }
+
         if (automation.Type == AutomationType.Manual)
         {
             automation.Status = AutomationStatus.Pending;
-
-            await _agentAutomationRepository.UpdateAsync(automation, autoSave: true);
         }
 
-        return automation;
+        if (recordExecution)
+        {
+            automation.LastExecution = Clock.Now;
+        }
+
+        await _agentAutomationRepository.UpdateAsync(automation, autoSave: true);
     }
+
+    private async Task StartRunAsync(AutomationRunStartInput input)
+    {
+        var result = await _runStarter.TryStartAsync(input);
+
+        if (result.Run == null)
+        {
+            throw new UserFriendlyException(GetStartFailureMessage(result.FailureReason));
+        }
+    }
+
+    private string GetStartFailureMessage(AutomationRunStartFailureReason? reason) =>
+        reason switch
+        {
+            AutomationRunStartFailureReason.NoSteps => L["AutomationHasNoSteps"],
+            AutomationRunStartFailureReason.MissingTargetAgent => L["AutomationHasNoTargetAgent"],
+            AutomationRunStartFailureReason.TargetAgentNotFound => L["AutomationTargetAgentNotFound"],
+            AutomationRunStartFailureReason.OwnerCannotAccessTargetAgent => L["AutomationOwnerCannotAccessTargetAgent"],
+            _ => L["AutomationCouldNotBeStarted"]
+        };
 
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]

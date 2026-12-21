@@ -6,10 +6,12 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Localization;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Chats;
 using OmniAgent.Data;
 using OmniAgent.EntityFrameworkCore;
+using OmniAgent.Localization;
 using OmniAgent.Nodes;
 using OmniAgent.Permissions;
 using OmniAgent.Sharing;
@@ -388,6 +390,84 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
                 }
             }
         );
+    }
+
+    [Fact]
+    public async Task Automation_List_For_Agent_Should_Respect_Ownership_Unless_The_User_Manages_Agents()
+    {
+        Scenario scenario = null!;
+
+        await WithUnitOfWorkAsync(async () => scenario = await CreateScenarioAsync());
+
+        await WithUnitOfWorkAsync(async () =>
+        {
+            using (SignIn(scenario.Owner))
+            {
+                (await AutomationService.GetForAgentAsync(scenario.Agent.Id))
+                    .ShouldHaveSingleItem().Id.ShouldBe(scenario.Automation.Id);
+            }
+
+            using (SignIn(scenario.Outsider))
+            {
+                (await AutomationService.GetForAgentAsync(scenario.Agent.Id)).ShouldBeEmpty();
+            }
+        });
+
+        await GrantPermissionAsync(OmniAgentPermissions.Agents.Default, scenario.Outsider);
+
+        await WithUnitOfWorkAsync(async () =>
+        {
+            using (SignIn(scenario.Outsider))
+            {
+                (await AutomationService.GetForAgentAsync(scenario.Agent.Id))
+                    .ShouldHaveSingleItem().Id.ShouldBe(scenario.Automation.Id);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task Rerun_Should_Report_When_The_Automation_Owner_Cannot_Run_A_Target_Agent()
+    {
+        Scenario scenario = null!;
+
+        await WithUnitOfWorkAsync(async () => scenario = await CreateScenarioAsync());
+
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var automation = await InsertAsync(
+                new Automation(Guid.NewGuid())
+                {
+                    UserId = scenario.Member.Id,
+                    Name = "Member automation",
+                    Description = "Targets an agent shared without the run capability.",
+                    Type = AutomationType.Manual,
+                    IsActive = true,
+                    Steps = [new AutomationStep { Order = 1, Name = "Run", TargetAgentId = scenario.Agent.Id }]
+                }
+            );
+
+            var run = await InsertAsync(
+                new AutomationRun(Guid.NewGuid())
+                {
+                    AutomationId = automation.Id,
+                    OwnerUserId = scenario.Member.Id,
+                    AutomationName = automation.Name,
+                    TriggerType = AutomationType.Manual,
+                    Status = AutomationRunStatus.Failed
+                }
+            );
+
+            using (SignIn(scenario.Member))
+            {
+                var exception = await Should.ThrowAsync<UserFriendlyException>(
+                    async () => await AutomationService.RerunAsync(run.Id)
+                );
+
+                exception.Message.ShouldBe(
+                    ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>()["AutomationOwnerCannotAccessTargetAgent"]
+                );
+            }
+        });
     }
 
     [Fact]

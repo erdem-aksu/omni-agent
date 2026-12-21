@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 using OmniAgent.Data;
 using OmniAgent.EntityFrameworkCore;
+using OmniAgent.Localization;
 using OmniAgent.Nodes;
 using Shouldly;
 using Volo.Abp;
@@ -185,6 +187,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         await WithUnitOfWorkAsync(async () =>
         {
             var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
+            var localizer = ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
             var automation = await automationRepository.InsertAsync(
                 new Automation(Guid.NewGuid())
                 {
@@ -197,11 +200,43 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
                 autoSave: true
             );
 
-            await Should.ThrowAsync<UserFriendlyException>(
+            var exception = await Should.ThrowAsync<UserFriendlyException>(
                 async () => await AutomationService.TriggerManualAutomationAsync(
                     new TriggerManualAutomationRequestDto { AutomationId = automation.Id }
                 )
             );
+
+            exception.Message.ShouldBe(localizer["AutomationHasNoSteps"]);
+        });
+    }
+
+    [Fact]
+    public async Task Manual_Trigger_Should_Reject_A_Step_Without_A_Target_Agent()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
+            var localizer = ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
+            var automation = await automationRepository.InsertAsync(
+                new Automation(Guid.NewGuid())
+                {
+                    UserId = CurrentUserId,
+                    Name = "No target",
+                    Description = "Has a step without a target.",
+                    Type = AutomationType.Manual,
+                    IsActive = true,
+                    Steps = [new AutomationStep { Order = 1, Name = "No target" }]
+                },
+                autoSave: true
+            );
+
+            var exception = await Should.ThrowAsync<UserFriendlyException>(
+                async () => await AutomationService.TriggerManualAutomationAsync(
+                    new TriggerManualAutomationRequestDto { AutomationId = automation.Id }
+                )
+            );
+
+            exception.Message.ShouldBe(localizer["AutomationHasNoTargetAgent"]);
         });
     }
 
@@ -302,6 +337,74 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             var runs = await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id });
             runs.TotalCount.ShouldBe(2);
             runs.Items.Single(x => x.Id != first.Id).ParentRunId.ShouldBe(first.Id);
+        });
+    }
+
+    [Fact]
+    public async Task Rerun_Should_Report_A_Deleted_Target_Agent_And_Keep_The_Automation_Status()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync();
+            var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
+            var runRepository = ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
+            var localizer = ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
+
+            var first = (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).Items.Single();
+            var automation = await automationRepository.GetAsync(id);
+            automation.Status = AutomationStatus.Completed;
+            await automationRepository.UpdateAsync(automation, autoSave: true);
+
+            await ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>().DeleteAsync(agent, autoSave: true);
+
+            var exception = await Should.ThrowAsync<UserFriendlyException>(
+                async () => await AutomationService.RerunAsync(first.Id)
+            );
+
+            exception.Message.ShouldBe(localizer["AutomationTargetAgentNotFound"]);
+            (await automationRepository.GetAsync(id)).Status.ShouldBe(AutomationStatus.Completed);
+            (await runRepository.CountAsync(x => x.AutomationId == id)).ShouldBe(1);
+        });
+    }
+
+    [Fact]
+    public async Task Resume_Should_Report_A_Deleted_Target_Agent_And_Keep_The_Automation_Status()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync();
+            var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
+            var runRepository = ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
+            var localizer = ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
+
+            var first = (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).Items.Single();
+            var stored = await runRepository.GetAsync(first.Id);
+            stored.Status = AutomationRunStatus.Failed;
+            await runRepository.UpdateAsync(stored, autoSave: true);
+
+            var stepRepository = ServiceProvider.GetRequiredService<IRepository<AutomationStepRun, Guid>>();
+            var step = await stepRepository.GetAsync(x => x.AutomationRunId == first.Id);
+            step.Status = AutomationStepStatus.Completed;
+            step.Result = "done";
+            await stepRepository.UpdateAsync(step, autoSave: true);
+
+            var automation = await automationRepository.GetAsync(id);
+            automation.Status = AutomationStatus.Completed;
+            await automationRepository.UpdateAsync(automation, autoSave: true);
+
+            await ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>().DeleteAsync(agent, autoSave: true);
+
+            var exception = await Should.ThrowAsync<UserFriendlyException>(
+                async () => await AutomationService.ResumeAsync(first.Id)
+            );
+
+            exception.Message.ShouldBe(localizer["AutomationTargetAgentNotFound"]);
+            (await automationRepository.GetAsync(id)).Status.ShouldBe(AutomationStatus.Completed);
+            (await runRepository.CountAsync(x => x.AutomationId == id)).ShouldBe(1);
         });
     }
 

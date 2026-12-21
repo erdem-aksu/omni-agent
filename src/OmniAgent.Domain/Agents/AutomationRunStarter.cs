@@ -39,7 +39,10 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         _logger = logger;
     }
 
-    public async Task<AutomationRun?> StartAsync(AutomationRunStartInput input)
+    public async Task<AutomationRun?> StartAsync(AutomationRunStartInput input) =>
+        (await TryStartAsync(input)).Run;
+
+    public async Task<AutomationRunStartResult> TryStartAsync(AutomationRunStartInput input)
     {
         if (!input.CommitImmediately)
         {
@@ -47,13 +50,13 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         }
 
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
-        var run = await StartCoreAsync(input);
+        var result = await StartCoreAsync(input);
         await unitOfWork.CompleteAsync();
 
-        return run;
+        return result;
     }
 
-    private async Task<AutomationRun?> StartCoreAsync(AutomationRunStartInput input)
+    private async Task<AutomationRunStartResult> StartCoreAsync(AutomationRunStartInput input)
     {
         var automation = input.Automation;
         var now = _clock.Now;
@@ -63,7 +66,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         {
             _logger.LogWarning("Automation {AutomationId} was not queued because it has no steps", automation.Id);
 
-            return null;
+            return AutomationRunStartResult.Failed(AutomationRunStartFailureReason.NoSteps);
         }
 
         var targets = ResolveStepTargets(steps);
@@ -75,7 +78,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
                 automation.Id
             );
 
-            return null;
+            return AutomationRunStartResult.Failed(AutomationRunStartFailureReason.MissingTargetAgent);
         }
 
         var targetIds = targets.Values.OfType<Guid>().Distinct().ToList();
@@ -87,7 +90,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         {
             _logger.LogWarning("Automation {AutomationId} targets an agent that no longer exists", automation.Id);
 
-            return null;
+            return AutomationRunStartResult.Failed(AutomationRunStartFailureReason.TargetAgentNotFound);
         }
 
         try
@@ -102,14 +105,14 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
                 automation.Id
             );
 
-            return null;
+            return AutomationRunStartResult.Failed(AutomationRunStartFailureReason.OwnerCannotAccessTargetAgent);
         }
 
         var run = CreateRun(input, automation, steps, targets, agents, now);
 
         await _automationRunRepository.InsertAsync(run, autoSave: true);
 
-        return run;
+        return AutomationRunStartResult.Started(run);
     }
 
     private AutomationRun CreateRun(
