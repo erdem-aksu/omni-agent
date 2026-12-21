@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221105244_RemoveFileWatchAutomationFields";
+    public override string LastMigrationId => "20261221120939_ApprovalRequestOwner";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1293,6 +1293,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("LastModifierId");
 
                 b.Property<Guid?>("NodeId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("OwnerUserId")
                     .HasColumnType("uuid");
 
                 b.Property<string>("PluginName")

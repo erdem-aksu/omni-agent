@@ -16,6 +16,8 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
 
     public string Description { get; set; } = null!;
 
+    public Guid? UserId { get; set; }
+
     public AutomationType Type { get; set; }
 
     public AutomationPriority Priority { get; set; } = AutomationPriority.Normal;
@@ -70,6 +72,7 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
             Id = Id,
             Name = Name,
             Description = Description,
+            UserId = UserId,
             Type = Type,
             Priority = Priority,
             Status = Status,

@@ -18,6 +18,8 @@ public sealed class AgentRunScope : IDisposable
 
     public int? StepOrder { get; }
 
+    public Guid? OwnerUserId { get; }
+
     public bool SideEffectOccurred => Volatile.Read(ref _sideEffectCount) > 0;
 
     public bool SideEffectsReplayable
@@ -35,12 +37,14 @@ public sealed class AgentRunScope : IDisposable
         AgentRunScope? previous,
         AgentRunTracker? tracker,
         int? stepOrder,
+        Guid? ownerUserId,
         Action<AgentRunScope?> restore)
     {
         AutomationId = automationId;
         Previous = previous;
         Tracker = tracker ?? previous?.Tracker;
         StepOrder = stepOrder ?? previous?.StepOrder;
+        OwnerUserId = ownerUserId ?? previous?.OwnerUserId;
         _restore = restore;
     }
 

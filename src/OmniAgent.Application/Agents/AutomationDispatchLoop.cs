@@ -568,6 +568,7 @@ public class AutomationDispatchLoop : ITransientDependency
         return new AgentStepDispatchDto
         {
             TargetAgentId = step.TargetAgentId!.Value,
+            OwnerUserId = run.OwnerUserId,
             AutomationId = run.AutomationId,
             AutomationName = run.AutomationName,
             AutomationType = run.TriggerType,

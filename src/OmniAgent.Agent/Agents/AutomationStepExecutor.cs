@@ -51,7 +51,7 @@ public class AutomationStepExecutor : ITransientDependency
         AutomationStepIteration? iteration = null)
     {
         using var executionScope = BeginChatExecutionScope(context);
-        using var automationScope = AgentRunContext.Begin(context.Automation.Id);
+        using var automationScope = AgentRunContext.Begin(context.Automation.Id, ownerUserId: context.Automation.UserId);
         if (string.IsNullOrWhiteSpace(step.Action))
         {
             return StepExecutionResult.CreateFailure("Action is required for direct tool execution");
@@ -132,7 +132,7 @@ public class AutomationStepExecutor : ITransientDependency
         string? continuationPrompt = null)
     {
         using var executionScope = BeginChatExecutionScope(context);
-        using var automationScope = AgentRunContext.Begin(context.Automation.Id);
+        using var automationScope = AgentRunContext.Begin(context.Automation.Id, ownerUserId: context.Automation.UserId);
         if (context.IsDryRun)
         {
             return StepExecutionResult.CreateSuccess($"DRY RUN: AI-assisted {(!string.IsNullOrEmpty(step.Action) ? step.Action : "execution")} executed successfully");

@@ -106,7 +106,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
     {
         var entity = await _approvalDecisionManager.FindAsync(x => x.Id == input.Id);
 
-        if (entity == null || !await CanDecideForAgentAsync(entity.AgentId))
+        if (entity == null || !await CanDecideForRequestAsync(entity))
         {
             throw new UserFriendlyException(L["ApprovalRequestNotFound"]);
         }
@@ -197,6 +197,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
                 AgentId = input.AgentId,
                 NodeId = node.Id,
                 ChatSessionId = chatSessionId,
+                OwnerUserId = input.OwnerUserId,
                 PluginName = input.PluginName,
                 Action = input.Action,
                 AnswerRequired = input.AnswerRequired,
@@ -250,6 +251,7 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
                   && request.ExpiresAtUtc > now
                   && (chatSessionId == null || request.ChatSessionId == chatSessionId)
                   && (access.CanAccessAll
+                      || request.OwnerUserId == userId
                       || (agent != null
                           && (agent.UserId == userId
                               || approverAgentIds.Contains(agent.Id)
@@ -270,10 +272,8 @@ public class ApprovalAppService : OmniAgentAppService, IApprovalAppService
     private async Task<bool> CanDecideForAllAsync() =>
         (await _agentAccessPolicy.GetScopeAsync(CurrentUser.GetId(), ResourceCapability.Approve)).CanAccessAll;
 
-    private Task<bool> CanDecideForAgentAsync(Guid? agentId) =>
-        agentId.HasValue
-            ? _approvalAccessPolicy.CanDecideForWebUserAsync(agentId.Value, CurrentUser.Id)
-            : Task.FromResult(false);
+    private Task<bool> CanDecideForRequestAsync(ApprovalRequest request) =>
+        _approvalAccessPolicy.CanDecideForWebUserAsync(request, CurrentUser.Id);
 
     private async Task<ApprovalRequestStatus> GetStatusAsync(ApprovalRequest entity)
     {

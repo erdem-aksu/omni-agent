@@ -104,6 +104,7 @@ public class RemoteApprovalGate : IAgentApprovalGate, ITransientDependency
                 Token = token,
                 ExternalId = externalId,
                 AgentId = agentId,
+                OwnerUserId = AgentRunContext.OwnerUserId,
                 ChatSessionId = Guid.TryParse(ChatExecutionContext.Current?.SessionId, out var sessionId) ? sessionId : null,
                 PluginName = pluginName,
                 Action = action,

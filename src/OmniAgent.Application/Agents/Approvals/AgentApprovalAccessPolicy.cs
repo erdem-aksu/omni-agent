@@ -9,10 +9,10 @@ using Volo.Abp.Domain.Repositories;
 namespace OmniAgent.Agents.Approvals;
 
 /// <summary>
-/// The one rule for deciding an approval, shared by the web page and the channels: the Approve
-/// capability on the agent (owner, a share, or Agents.Approve), or an <see cref="AgentApprover"/>
-/// record for the agent. The web user is matched by ABP user id, a channel by its external user and
-/// recipient ids.
+/// The one rule for deciding an approval, shared by the web page and the channels: the owner of the
+/// automation that requested it, the Approve capability on the agent (owner, a share, or
+/// Agents.Approve), or an <see cref="AgentApprover"/> record for the agent. The web user is matched
+/// by ABP user id, a channel by its external user and recipient ids.
 /// </summary>
 public class AgentApprovalAccessPolicy : ITransientDependency
 {
@@ -27,11 +27,11 @@ public class AgentApprovalAccessPolicy : ITransientDependency
         _approverRepository = approverRepository;
     }
 
-    public Task<bool> CanDecideForWebUserAsync(Guid agentId, Guid? userId) =>
-        CanDecideAsync(agentId, userId, userId?.ToString(), channel: null, recipientId: null);
+    public Task<bool> CanDecideForWebUserAsync(ApprovalRequest request, Guid? userId) =>
+        CanDecideAsync(request, userId, userId?.ToString(), channel: null, recipientId: null);
 
-    public Task<bool> CanDecideOnChannelAsync(Guid agentId, string channel, string userId, string recipientId) =>
-        CanDecideAsync(agentId, userId: null, userId, channel, recipientId);
+    public Task<bool> CanDecideOnChannelAsync(ApprovalRequest request, string channel, string userId, string recipientId) =>
+        CanDecideAsync(request, userId: null, userId, channel, recipientId);
 
     public async Task<List<Guid>> GetApproverAgentIdsAsync(Guid userId)
     {
@@ -46,12 +46,22 @@ public class AgentApprovalAccessPolicy : ITransientDependency
     }
 
     private async Task<bool> CanDecideAsync(
-        Guid agentId,
+        ApprovalRequest request,
         Guid? userId,
         string? approverUserId,
         string? channel,
         string? recipientId)
     {
+        if (userId.HasValue && request.OwnerUserId == userId)
+        {
+            return true;
+        }
+
+        if (request.AgentId is not { } agentId)
+        {
+            return false;
+        }
+
         if (userId.HasValue
             && (await _resourceAccessPolicy.GetCapabilitiesAsync(userId.Value, ResourceType.Agent, agentId))
             .Contains(ResourceCapability.Approve))

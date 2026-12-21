@@ -16,9 +16,11 @@ public static class AgentRunContext
 
     public static int? StepOrder => Current.Value?.StepOrder;
 
-    public static AgentRunScope Begin(Guid automationId, AgentRunTracker? tracker = null, int? stepOrder = null)
+    public static Guid? OwnerUserId => Current.Value?.OwnerUserId;
+
+    public static AgentRunScope Begin(Guid automationId, AgentRunTracker? tracker = null, int? stepOrder = null, Guid? ownerUserId = null)
     {
-        var scope = new AgentRunScope(automationId, Current.Value, tracker, stepOrder, previous => Current.Value = previous);
+        var scope = new AgentRunScope(automationId, Current.Value, tracker, stepOrder, ownerUserId, previous => Current.Value = previous);
         Current.Value = scope;
 
         return scope;

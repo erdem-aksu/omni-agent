@@ -374,6 +374,78 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         );
     }
 
+    [Fact]
+    public async Task Automation_Owner_Should_See_And_Decide_The_Approval_Without_Agent_Access()
+    {
+        var requestId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var now = ServiceProvider.GetRequiredService<IClock>().Now;
+                var (agent, node) = await CreateAgentAsync(Guid.NewGuid());
+                requestId = (await InsertRequestAsync(
+                    agent.Id,
+                    node.Id,
+                    ApprovalRequestStatus.Pending,
+                    now,
+                    now.AddMinutes(5),
+                    ownerUserId: CurrentUserId
+                )).Id;
+            }
+        );
+
+        var pending = await WithUnitOfWorkAsync(
+            () => ApprovalService.GetPendingGridPagedListAsync(new GridPagedResultRequestDto())
+        );
+
+        pending.Data.ShouldContain(x => x.Id == requestId);
+
+        await WithUnitOfWorkAsync(() => ApprovalService.DecideAsync(new ApprovalDecideDto { Id = requestId, Approved = true }));
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var request = await ServiceProvider.GetRequiredService<IRepository<ApprovalRequest, Guid>>().GetAsync(requestId);
+
+                request.Status.ShouldBe(ApprovalRequestStatus.Approved);
+                request.DecidedById.ShouldBe(CurrentUserId);
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Another_Automations_Owner_Should_Not_See_Or_Decide_The_Approval()
+    {
+        var requestId = Guid.Empty;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var now = ServiceProvider.GetRequiredService<IClock>().Now;
+                var (agent, node) = await CreateAgentAsync(Guid.NewGuid());
+                requestId = (await InsertRequestAsync(
+                    agent.Id,
+                    node.Id,
+                    ApprovalRequestStatus.Pending,
+                    now,
+                    now.AddMinutes(5),
+                    ownerUserId: Guid.NewGuid()
+                )).Id;
+            }
+        );
+
+        var pending = await WithUnitOfWorkAsync(
+            () => ApprovalService.GetPendingGridPagedListAsync(new GridPagedResultRequestDto())
+        );
+
+        pending.Data.ShouldNotContain(x => x.Id == requestId);
+
+        await Should.ThrowAsync<UserFriendlyException>(
+            () => WithUnitOfWorkAsync(() => ApprovalService.DecideAsync(new ApprovalDecideDto { Id = requestId, Approved = true }))
+        );
+    }
+
     private async Task<(Agent Agent, Node Node)> CreateAgentAsync(Guid? ownerId = null)
     {
         var userId = ownerId ?? CurrentUserId;
@@ -419,7 +491,8 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         DateTime requestedAtUtc,
         DateTime expiresAtUtc,
         Guid? chatSessionId = null,
-        bool answerRequired = false) =>
+        bool answerRequired = false,
+        Guid? ownerUserId = null) =>
         ServiceProvider.GetRequiredService<IRepository<ApprovalRequest, Guid>>().InsertAsync(
             new ApprovalRequest
             {
@@ -427,6 +500,7 @@ public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
                 AgentId = agentId,
                 NodeId = nodeId,
                 ChatSessionId = chatSessionId,
+                OwnerUserId = ownerUserId,
                 PluginName = "FileSystem",
                 Action = "Delete 'file'",
                 AnswerRequired = answerRequired,

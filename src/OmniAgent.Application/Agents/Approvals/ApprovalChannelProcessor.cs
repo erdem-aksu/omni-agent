@@ -238,7 +238,7 @@ public class ApprovalChannelProcessor : ITransientDependency
 
         if (request == null
             || !await _approvalAccessPolicy.CanDecideOnChannelAsync(
-                notification.AgentId,
+                request,
                 channel.Name,
                 response.UserId,
                 response.RecipientId

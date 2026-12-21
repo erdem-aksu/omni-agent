@@ -109,6 +109,7 @@ public class DispatchedStepExecutor : ITransientDependency
                 Name = dispatch.AutomationName,
                 Description = dispatch.Step.Description ?? dispatch.AutomationName,
                 Type = dispatch.AutomationType,
+                UserId = dispatch.OwnerUserId,
                 Steps = [dispatch.Step],
                 MaxModelRequestsPerStep = dispatch.MaxModelRequestsPerStep,
                 DryRun = dispatch.DryRun

@@ -56,7 +56,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         );
         context.RunTracker = tracker;
 
-        using var runScope = AgentRunContext.Begin(context.Automation.Id, tracker);
+        using var runScope = AgentRunContext.Begin(context.Automation.Id, tracker, ownerUserId: context.Automation.UserId);
         using var activity = AutomationTelemetry.Source.StartActivity("automation.run");
         activity?.SetTag("automation.id", context.Automation.Id);
         activity?.SetTag("automation.name", context.Automation.Name);
@@ -485,7 +485,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     {
         var stopwatch = Stopwatch.StartNew();
 
-        using var runScope = AgentRunContext.Begin(context.Automation.Id, stepOrder: step.Order);
+        using var runScope = AgentRunContext.Begin(context.Automation.Id, stepOrder: step.Order, ownerUserId: context.Automation.UserId);
         using var activity = AutomationTelemetry.Source.StartActivity("automation.step");
         activity?.SetTag("automation.step.order", step.Order);
         activity?.SetTag("automation.step.name", step.Name);

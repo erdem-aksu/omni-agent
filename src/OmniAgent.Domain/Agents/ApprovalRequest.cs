@@ -13,6 +13,8 @@ public class ApprovalRequest : FullAuditedAggregateRoot<Guid>
 
     public Guid? ChatSessionId { get; set; }
 
+    public Guid? OwnerUserId { get; set; }
+
     public string? PluginName { get; set; }
 
     public string Action { get; set; } = null!;

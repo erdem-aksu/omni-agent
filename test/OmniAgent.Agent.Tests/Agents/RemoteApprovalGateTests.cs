@@ -61,17 +61,21 @@ public class RemoteApprovalGateTests : IDisposable
     public async Task Approved_request_should_be_created_for_the_agent_and_let_the_action_run()
     {
         var agentId = Guid.NewGuid();
+        var ownerUserId = Guid.NewGuid();
         var gate = CreateGate(Token, agentId);
         ApprovalCreateDto? created = null;
         _approvalAppService.CreateForClientAsync(Arg.Do<ApprovalCreateDto>(x => created = x)).Returns(Guid.NewGuid());
         _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(Decision(ApprovalRequestStatus.Approved));
         var before = DateTimeOffset.UtcNow;
 
+        using var runScope = AgentRunContext.Begin(Guid.NewGuid(), ownerUserId: ownerUserId);
+
         await gate.EnsureApprovedAsync("Delete file", "FileSystem", 60);
 
         created.ShouldNotBeNull();
         created.Token.ShouldBe(Token);
         created.AgentId.ShouldBe(agentId);
+        created.OwnerUserId.ShouldBe(ownerUserId);
         created.Action.ShouldBe("Delete file");
         created.PluginName.ShouldBe("FileSystem");
         created.AnswerRequired.ShouldBeFalse();
