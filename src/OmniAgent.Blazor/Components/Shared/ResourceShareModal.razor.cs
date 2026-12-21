@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
+using OmniAgent.Extensions;
 using OmniAgent.Sharing;
 
 namespace OmniAgent.Blazor.Components.Shared;
@@ -64,6 +65,9 @@ public partial class ResourceShareModal
     private string GetGranteeName(ResourceShareDto share) =>
         Grantees.FirstOrDefault(x => x.GranteeType == share.GranteeType && x.GranteeId == share.GranteeId)?.Name
         ?? share.GranteeId.ToString();
+
+    private string GetGranteeText(ResourceShareGranteeDto? grantee) =>
+        grantee == null ? string.Empty : $"{grantee.Name} ({grantee.GranteeType.GetLocalizedName(L)})";
 
     private IReadOnlyCollection<ResourceCapability> GetShareCapabilities(ResourceShareDto share) =>
         CapabilityOptions.Where(x => share.Capabilities.HasFlag(x)).ToList();

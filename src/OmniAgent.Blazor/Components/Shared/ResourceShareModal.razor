@@ -18,6 +18,7 @@
                     {
                         <div class="flex items-center gap-2" @key="share.Id">
                             <span class="flex-1 text-sm">@GetGranteeName(share)</span>
+                            <span class="oa-badge oa-badge-light">@share.GranteeType.GetLocalizedName(L)</span>
                             <MudSelect T="ResourceCapability"
                                        MultiSelection="true"
                                        SelectedValues="@GetShareCapabilities(share)"
@@ -38,10 +39,15 @@
             }
             <MudDivider/>
             <div class="flex items-end gap-2">
-                <MudSelect T="ResourceShareGranteeDto" @bind-Value="NewGrantee" Label="@L["ShareGrantee"]" ToStringFunc="@(x => x?.Name ?? string.Empty)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelect T="ResourceShareGranteeDto" @bind-Value="NewGrantee" Label="@L["ShareGrantee"]" ToStringFunc="@GetGranteeText" Variant="Variant.Outlined" Margin="Margin.Dense">
                     @foreach (var grantee in Grantees)
                     {
-                        <MudSelectItem T="ResourceShareGranteeDto" Value="@grantee">@grantee.Name</MudSelectItem>
+                        <MudSelectItem T="ResourceShareGranteeDto" Value="@grantee">
+                            <span class="flex items-center gap-2">
+                                <span>@grantee.Name</span>
+                                <span class="oa-badge oa-badge-light">@grantee.GranteeType.GetLocalizedName(L)</span>
+                            </span>
+                        </MudSelectItem>
                     }
                 </MudSelect>
                 <MudSelect T="ResourceCapability"

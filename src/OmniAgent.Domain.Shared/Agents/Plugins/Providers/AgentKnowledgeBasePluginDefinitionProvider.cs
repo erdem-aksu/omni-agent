@@ -10,7 +10,7 @@ public class AgentKnowledgeBasePluginDefinitionProvider : AgentPluginDefinitionP
                 Name = "KnowledgeBase",
                 DisplayName = LS("Plugin.KnowledgeBase"),
                 Description = LS("Plugin.KnowledgeBaseDescription"),
-                Icon = "database",
+                Icon = "menu_book",
                 DisplayOrder = 31,
                 PluginType = typeof(IAgentKnowledgeBasePlugin)
             }

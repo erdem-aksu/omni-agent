@@ -52,106 +52,108 @@
     </PageHeader>
 
     <div class="flex flex-col gap-4">
-      <div class="flex items-center gap-3 rounded-xl border border-emerald-600/20 bg-emerald-50 px-4 py-2.5 text-emerald-900 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-100" role="status">
-        <i class="material-icons text-lg leading-none text-emerald-600 dark:text-emerald-300">auto_awesome</i>
-        <span class="text-sm font-medium">@GetSummary()</span>
-      </div>
+        <div class="flex items-center gap-3 rounded-2xl border border-emerald-600/20 bg-emerald-50/70 px-4 py-3 text-emerald-900 dark:border-emerald-400/20 dark:bg-emerald-400/[0.06] dark:text-emerald-100" role="status">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-600/10 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300">
+                <i class="material-icons text-lg leading-none">auto_awesome</i>
+            </span>
+            <span class="text-sm font-medium">@GetSummary()</span>
+        </div>
 
-        <section class="oa-card overflow-hidden border-slate-300/70 shadow-md shadow-slate-900/5 dark:shadow-none">
-            <div class="flex items-center gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 dark:border-white/10 dark:bg-white/[0.03]">
+        <section class="oa-card overflow-hidden">
+            <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 dark:border-white/10 dark:bg-white/[0.03]">
                 <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white dark:bg-emerald-400 dark:text-slate-900">1</span>
-                <h2 class="m-0 flex-1 text-base font-semibold tracking-tight">@L["Details"]</h2>
+                <h2 class="m-0 min-w-0 flex-1 text-base font-semibold tracking-tight">@L["Details"]</h2>
                 <MudSwitch T="bool" @bind-Value="@EditingEntity.IsActive" Color="Color.Primary" Label="@L["Active"]" Class="m-0"/>
             </div>
-            <div class="grid grid-cols-1 gap-x-5 gap-y-4 p-5 md:grid-cols-2 lg:grid-cols-3">
-                <div class="lg:col-span-2">
+            <div class="grid gap-4 p-5 md:grid-cols-2">
+                <div class="min-w-0">
                     <label class="mb-1.5 block text-sm font-medium">@L["AutomationName"]</label>
                     <MudTextField T="string" @bind-Value="@EditingEntity.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                     <ValidationMessage For="@(() => EditingEntity.Name)" class="oa-field-error"/>
                 </div>
-
-                <div class="md:col-span-2 lg:col-span-3">
+                <div class="min-w-0">
                     <label class="mb-1.5 block text-sm font-medium">@L["AutomationDescription"]</label>
                     <MudTextField T="string" @bind-Value="@EditingEntity.Description" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2" Class="max-h-48 min-h-10"/>
                     <ValidationMessage For="@(() => EditingEntity.Description)" class="oa-field-error"/>
                 </div>
             </div>
             <div class="border-t border-slate-200 dark:border-white/10">
-                <button type="button" class="m-0 flex w-full appearance-none items-center gap-3 border-0 bg-transparent px-5 py-3 text-left" aria-expanded="@ShowSettings" @onclick="@(() => ShowSettings = !ShowSettings)">
+                <button type="button" class="flex w-full items-center gap-3 border-0 bg-transparent px-5 py-3 text-left" aria-expanded="@ShowSettings" @onclick="@(() => ShowSettings = !ShowSettings)">
+                    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-muted dark:bg-white/5">
+                        <i class="material-icons text-base leading-none">tune</i>
+                    </span>
                     <span class="min-w-0 flex-1">
-                        <span class="m-0 block text-sm font-semibold tracking-tight">@L["Settings"]</span>
+                        <span class="block text-sm font-semibold tracking-tight">@L["Settings"]</span>
                         <span class="block text-xs text-muted">@L["AutomationSettingsSubtitle"]</span>
                     </span>
                     <i class="material-icons text-xl leading-none text-muted">@(ShowSettings ? "expand_less" : "expand_more")</i>
                 </button>
-                <div class="@(ShowSettings ? "grid grid-cols-1 gap-4 px-5 pb-5 sm:grid-cols-2 lg:grid-cols-4" : "hidden")">
-                    <div>
+                <div class="@(ShowSettings ? "grid gap-4 border-t border-slate-200 px-5 py-5 dark:border-white/10 sm:grid-cols-2 lg:grid-cols-4" : "hidden")">
+                    <div class="min-w-0">
                         <label class="mb-1.5 block text-sm font-medium">@L["AutomationPriority"]</label>
-                        <div class="flex divide-x divide-slate-300 overflow-hidden rounded-lg border border-slate-300 dark:divide-white/15 dark:border-white/15" role="radiogroup" aria-label="@L["AutomationPriority"]">
+                        <div class="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="@L["AutomationPriority"]">
                             @foreach (var priority in GetEnumSelectList<AutomationPriority>())
                             {
                                 var selected = EditingEntity.Priority == priority.Value;
-                                <button type="button" role="radio" aria-checked="@selected" class="flex-1 border-0 px-2 py-2.5 text-center text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => EditingEntity.Priority = priority.Value)">@priority.Name</button>
+                                <button type="button" role="radio" aria-checked="@selected" class="rounded-lg border px-2 py-2 text-center text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-900" : "border-slate-300 bg-white text-slate-700 hover:border-emerald-400 hover:bg-emerald-50/60 dark:border-white/15 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => EditingEntity.Priority = priority.Value)">@priority.Name</button>
                             }
                         </div>
                         <ValidationMessage For="@(() => EditingEntity.Priority)" class="oa-field-error"/>
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <label class="mb-1.5 block text-sm font-medium">@L["StepExecutionMode"]</label>
-                        <div class="flex divide-x divide-slate-300 overflow-hidden rounded-lg border border-slate-300 dark:divide-white/15 dark:border-white/15" role="radiogroup" aria-label="@L["StepExecutionMode"]">
+                        <div class="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="@L["StepExecutionMode"]">
                             @foreach (var stepMode in GetEnumSelectList<StepExecutionMode>())
                             {
                                 var selected = EditingEntity.StepMode == stepMode.Value;
-                                <button type="button" role="radio" aria-checked="@selected" class="flex-1 border-0 px-2 py-2.5 text-center text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => EditingEntity.StepMode = stepMode.Value)">@stepMode.Name</button>
+                                <button type="button" role="radio" aria-checked="@selected" class="rounded-lg border px-2 py-2 text-center text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-900" : "border-slate-300 bg-white text-slate-700 hover:border-emerald-400 hover:bg-emerald-50/60 dark:border-white/15 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => EditingEntity.StepMode = stepMode.Value)">@stepMode.Name</button>
                             }
                         </div>
                         <ValidationMessage For="@(() => EditingEntity.StepMode)" class="oa-field-error"/>
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <label class="mb-1.5 block text-sm font-medium">@L["MaxRetries"]</label>
                         <MudNumericField T="int" @bind-Value="@EditingEntity.MaxRetries" Min="0" Max="10" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                         <ValidationMessage For="@(() => EditingEntity.MaxRetries)" class="oa-field-error"/>
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <label class="mb-1.5 block text-sm font-medium">@L["TimeoutSeconds"]</label>
                         <MudNumericField T="int?" @bind-Value="TimeoutSeconds" Min="0" Max="3600" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                         <ValidationMessage For="@(() => EditingEntity.Timeout)" class="oa-field-error"/>
                     </div>
-                    <div class="sm:col-span-1">
-                        <MudCheckBox T="bool" @bind-Value="@EditingEntity.DryRun" Color="Color.Primary" Label="@L["DryRun"]"/>
-                    </div>
-                    <div class="sm:col-span-1">
-                        <MudCheckBox T="bool" @bind-Value="@EditingEntity.ContinueOnStepFailure" Color="Color.Primary" Label="@L["ContinueOnStepFailure"]"/>
-                    </div>
-                    <div>
+                    <div class="min-w-0">
                         <label class="mb-1.5 block text-sm font-medium">@L["MaxTokens"]</label>
                         <MudNumericField T="long?" @bind-Value="@EditingEntity.MaxTokens" Min="1" Step="1000" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                         <ValidationMessage For="@(() => EditingEntity.MaxTokens)" class="oa-field-error"/>
                         <p class="mt-1 block text-xs text-muted">@L["BudgetEmptyHelp"]</p>
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <label class="mb-1.5 block text-sm font-medium">@L["MaxToolCalls"]</label>
                         <MudNumericField T="int?" @bind-Value="@EditingEntity.MaxToolCalls" Min="1" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                         <ValidationMessage For="@(() => EditingEntity.MaxToolCalls)" class="oa-field-error"/>
                         <p class="mt-1 block text-xs text-muted">@L["BudgetEmptyHelp"]</p>
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <label class="mb-1.5 block text-sm font-medium">@L["MaxModelRequestsPerStep"]</label>
                         <MudNumericField T="int?" @bind-Value="@EditingEntity.MaxModelRequestsPerStep" Min="1" Max="@AgentRunLimits.MaxModelRequestsPerStepLimit" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                         <ValidationMessage For="@(() => EditingEntity.MaxModelRequestsPerStep)" class="oa-field-error"/>
                         <p class="mt-1 block text-xs text-muted">@L["DefaultFromSettingsHelp"]</p>
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <label class="mb-1.5 block text-sm font-medium">@L["MaxConsecutiveFailures"]</label>
                         <MudNumericField T="int?" @bind-Value="@EditingEntity.MaxConsecutiveFailures" Min="0" Max="@AgentRunLimits.MaxConsecutiveFailuresLimit" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                         <ValidationMessage For="@(() => EditingEntity.MaxConsecutiveFailures)" class="oa-field-error"/>
                         <p class="mt-1 block text-xs text-muted">@L["MaxConsecutiveFailuresHelp"]</p>
                     </div>
+                    <div class="flex flex-wrap items-center gap-x-8 gap-y-1 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-2 dark:border-white/10 dark:bg-white/[0.02] sm:col-span-2 lg:col-span-4">
+                        <MudCheckBox T="bool" @bind-Value="@EditingEntity.DryRun" Color="Color.Primary" Label="@L["DryRun"]" Dense="true" Class="m-0"/>
+                        <MudCheckBox T="bool" @bind-Value="@EditingEntity.ContinueOnStepFailure" Color="Color.Primary" Label="@L["ContinueOnStepFailure"]" Dense="true" Class="m-0"/>
+                    </div>
                 </div>
             </div>
         </section>
 
-        <section class="oa-card overflow-hidden border-slate-300/70 shadow-md shadow-slate-900/5 dark:shadow-none">
+        <section class="oa-card overflow-hidden">
             <div class="flex items-center gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 dark:border-white/10 dark:bg-white/[0.03]">
                 <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white dark:bg-emerald-400 dark:text-slate-900">2</span>
                 <div class="min-w-0 flex-1">
@@ -160,184 +162,191 @@
                 </div>
             </div>
             <div class="flex flex-col gap-4 p-5">
-            <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-                @foreach (var option in TriggerOptions)
-                {
-                    <button type="button" class="flex w-full items-start justify-start gap-3 rounded-xl border p-3 text-left transition-all focus-visible:ring-2 focus-visible:ring-emerald-500 @GetTriggerTileClass(EditingEntity.Type == option.Type)" aria-pressed="@(EditingEntity.Type == option.Type)" @onclick="@(() => SelectTrigger(option.Type))">
-                        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg @(EditingEntity.Type == option.Type ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300")">
-                            <i class="material-icons text-xl leading-none">@AutomationTypeIcons.Get(option.Type)</i>
-                        </span>
-                        <span class="min-w-0">
-                            <span class="block text-sm font-semibold leading-tight">@option.Type.GetLocalizedName(L)</span>
-                            <span class="mt-1 line-clamp-2 block text-xs leading-snug opacity-75">@L[option.HintKey]</span>
-                        </span>
-                    </button>
-                }
-            </div>
-            <ValidationMessage For="@(() => EditingEntity.Type)" class="oa-field-error"/>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    @foreach (var option in TriggerOptions)
+                    {
+                        <button type="button" class="flex w-full items-start justify-start gap-3 rounded-xl border p-4 text-left transition-all focus-visible:ring-2 focus-visible:ring-emerald-500 @GetTriggerTileClass(EditingEntity.Type == option.Type)" aria-pressed="@(EditingEntity.Type == option.Type)" @onclick="@(() => SelectTrigger(option.Type))">
+                            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg @(EditingEntity.Type == option.Type ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300")">
+                                <i class="material-icons text-xl leading-none">@AutomationTypeIcons.Get(option.Type)</i>
+                            </span>
+                            <span class="min-w-0">
+                                <span class="block text-sm font-semibold leading-tight">@option.Type.GetLocalizedName(L)</span>
+                                <span class="mt-1 block text-xs leading-relaxed opacity-75">@L[option.HintKey]</span>
+                            </span>
+                        </button>
+                    }
+                </div>
+                <ValidationMessage For="@(() => EditingEntity.Type)" class="oa-field-error"/>
 
-            <div class="flex flex-col gap-4 empty:hidden">
-                @if (EditingEntity.Type == AutomationType.Api)
-                {
-                    <div class="rounded-xl border border-l-4 border-slate-200 border-l-emerald-500 bg-slate-50 p-4 dark:border-white/10 dark:border-l-emerald-400 dark:bg-white/5">
-                        <div class="grid gap-4 lg:grid-cols-2">
-                            @if (EditingEntity.Id is not null)
-                            {
-                                <div>
-                                    <label class="mb-1.5 block text-sm font-medium">@L["ApiTriggerUrl"]</label>
-                                    <MudTextField T="string" Value="@GetApiUrl()" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                    <p class="mt-1 block text-xs text-muted">@L["ApiTriggerUrlHelpText"]</p>
-                                    <label class="mb-1.5 mt-3 block text-sm font-medium">@L["WebhookUrl"]</label>
-                                    <MudTextField T="string" Value="@GetWebhookUrl()" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                <div class="flex flex-col gap-4 empty:hidden">
+                    @if (EditingEntity.Type == AutomationType.Api)
+                    {
+                        <div class="rounded-xl border border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50/70 p-4 dark:border-white/10 dark:border-l-emerald-400 dark:bg-white/[0.03]">
+                            <div class="grid gap-4 lg:grid-cols-2">
+                                @if (EditingEntity.Id is not null)
+                                {
+                                    <div class="flex min-w-0 flex-col gap-3">
+                                        <div>
+                                            <label class="mb-1.5 block text-sm font-medium">@L["ApiTriggerUrl"]</label>
+                                            <MudTextField T="string" Value="@GetApiUrl()" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                            <p class="mt-1 block text-xs text-muted">@L["ApiTriggerUrlHelpText"]</p>
+                                        </div>
+                                        <div>
+                                            <label class="mb-1.5 block text-sm font-medium">@L["WebhookUrl"]</label>
+                                            <MudTextField T="string" Value="@GetWebhookUrl()" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                            <p class="mt-1 block text-xs text-muted">@L["WebhookHelpText"]</p>
+                                        </div>
+                                    </div>
+                                }
+                                <div class="flex min-w-0 flex-col gap-2 @(EditingEntity.Id is null ? "lg:col-span-2" : "")">
+                                    <label class="mb-1.5 block text-sm font-medium">@L["ApiKey"]</label>
+                                    <div class="flex items-start gap-2">
+                                        <MudTextField T="string" @bind-Value="@EditingEntity.ApiKey" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-1"/>
+                                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@GenerateApiKeyClick">@L["Generate"]</MudButton>
+                                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Clear" Disabled="@string.IsNullOrEmpty(EditingEntity.ApiKey)" OnClick="@ClearApiKeyClick">@L["Clear"]</MudButton>
+                                    </div>
+                                    <p class="mt-1 block text-xs text-muted">@L["ApiKeyHelpText"]</p>
+                                    <ValidationMessage For="@(() => EditingEntity.ApiKey)" class="oa-field-error"/>
                                 </div>
-                            }
-                            <div class="@(EditingEntity.Id is null ? "lg:col-span-2" : "")">
-                                <label class="mb-1.5 block text-sm font-medium">@L["ApiKey"]</label>
-                                <div class="flex items-start gap-2">
-                                    <MudTextField T="string" @bind-Value="@EditingEntity.ApiKey" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-1"/>
-                                    <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@GenerateApiKeyClick">@L["Generate"]</MudButton>
-                                    <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Clear" Disabled="@string.IsNullOrEmpty(EditingEntity.ApiKey)" OnClick="@ClearApiKeyClick">@L["Clear"]</MudButton>
-                                </div>
-                                <p class="mt-1 block text-xs text-muted">@L["ApiKeyHelpText"]</p>
-                                <p class="mt-1 block text-xs text-muted">@L["WebhookHelpText"]</p>
-                                <ValidationMessage For="@(() => EditingEntity.ApiKey)" class="oa-field-error"/>
                             </div>
                         </div>
-                    </div>
-                }
+                    }
 
-                @if (EditingEntity.Type is AutomationType.EventTriggered)
-                {
-                    <div class="rounded-xl border border-l-4 border-slate-200 border-l-emerald-500 bg-slate-50 p-4 dark:border-white/10 dark:border-l-emerald-400 dark:bg-white/5">
-                    <div class="max-w-xl">
-                        <label class="mb-1.5 block text-sm font-medium">@L["TriggerEventName"]</label>
-                        <MudAutocomplete T="string" Value="@EditingEntity.TriggerEventName" ValueChanged="@OnTriggerEventChanged" SearchFunc="@SearchTriggerEvents" ToStringFunc="@(eventName => GetTriggerEventDisplayName(eventName ?? string.Empty))" CoerceText="false" CoerceValue="true" ResetValueOnEmptyText="true" Margin="Margin.Dense" Variant="Variant.Outlined" Dense="true">
-                            <ItemTemplate Context="eventName">@GetTriggerEventDisplayName(eventName)</ItemTemplate>
-                        </MudAutocomplete>
-                        <p class="mt-1 block text-xs text-muted">@L["EventTriggerNameHelpText"]</p>
-                        <ValidationMessage For="@(() => EditingEntity.TriggerEventName)" class="oa-field-error"/>
-                    </div>
-                    </div>
-                }
-
-                @if (EditingEntity.Type is AutomationType.Scheduled)
-                {
-                    <div class="rounded-xl border border-l-4 border-slate-200 border-l-emerald-500 bg-slate-50 p-4 dark:border-white/10 dark:border-l-emerald-400 dark:bg-white/5">
-                        <div class="flex flex-col gap-3 md:flex-row">
-                            <div class="w-full">
-                                <label class="mb-1.5 block text-sm font-medium">@L["CronExpression"]</label>
-                                <MudTextField T="string" Value="@EditingEntity.Cron" ValueChanged="@OnCronChanged" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                @if (!string.IsNullOrEmpty(EditingEntity.Cron) && ValidatorRef?.GetValidationMessage(_ => EditingEntity.Cron) == null)
-                                {
-                                    <p class="mt-1 block text-xs text-muted">
-                                        @ExpressionDescriptor.GetDescription(EditingEntity.Cron, new Options { ThrowExceptionOnParseError = false, Use24HourTimeFormat = true })
-                                    </p>
-                                }
-                                <ValidationMessage For="@(() => EditingEntity.Cron)" class="oa-field-error"/>
+                    @if (EditingEntity.Type is AutomationType.EventTriggered)
+                    {
+                        <div class="rounded-xl border border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50/70 p-4 dark:border-white/10 dark:border-l-emerald-400 dark:bg-white/[0.03]">
+                            <div class="max-w-2xl">
+                                <label class="mb-1.5 block text-sm font-medium">@L["TriggerEventName"]</label>
+                                <MudAutocomplete T="string" Value="@EditingEntity.TriggerEventName" ValueChanged="@OnTriggerEventChanged" SearchFunc="@SearchTriggerEvents" ToStringFunc="@(eventName => GetTriggerEventDisplayName(eventName ?? string.Empty))" CoerceText="false" CoerceValue="true" ResetValueOnEmptyText="true" Margin="Margin.Dense" Variant="Variant.Outlined" Dense="true">
+                                    <ItemTemplate Context="eventName">@GetTriggerEventDisplayName(eventName)</ItemTemplate>
+                                </MudAutocomplete>
+                                <p class="mt-1 block text-xs text-muted">@L["EventTriggerNameHelpText"]</p>
+                                <ValidationMessage For="@(() => EditingEntity.TriggerEventName)" class="oa-field-error"/>
                             </div>
-                            <p class="self-center text-xs font-medium uppercase tracking-wider text-muted">@L["Or"]</p>
-                            <div class="grid w-full grid-cols-12 gap-x-4 gap-y-0">
-                                <div class="col-span-12 md:col-span-6">
-                                    <label class="mb-1.5 block text-sm font-medium">@L["DateInterval"]</label>
-                                    <MudNumericField T="int?" Value="@(EditingEntity.Interval?.Factor)" ValueChanged="@IntervalFactorCallback" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        </div>
+                    }
+
+                    @if (EditingEntity.Type is AutomationType.Scheduled)
+                    {
+                        <div class="rounded-xl border border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50/70 p-4 dark:border-white/10 dark:border-l-emerald-400 dark:bg-white/[0.03]">
+                            <div class="grid gap-4 lg:grid-cols-2">
+                                <div class="min-w-0">
+                                    <label class="mb-1.5 block text-sm font-medium">@L["CronExpression"]</label>
+                                    <MudTextField T="string" Value="@EditingEntity.Cron" ValueChanged="@OnCronChanged" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                    @if (!string.IsNullOrEmpty(EditingEntity.Cron) && ValidatorRef?.GetValidationMessage(_ => EditingEntity.Cron) == null)
+                                    {
+                                        <p class="mt-1 block text-xs text-muted">
+                                            @ExpressionDescriptor.GetDescription(EditingEntity.Cron, new Options { ThrowExceptionOnParseError = false, Use24HourTimeFormat = true })
+                                        </p>
+                                    }
+                                    <ValidationMessage For="@(() => EditingEntity.Cron)" class="oa-field-error"/>
                                 </div>
-                                <div class="col-span-12 md:col-span-6">
-                                    <label class="mb-1.5 block text-sm font-medium">@L["DateUnit"]</label>
-                                    <MudSelect T="DateTimeExpressionUnit?" Value="@(EditingEntity.Interval?.Interval)" ValueChanged="@IntervalUnitCallback" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                        @foreach (var unit in GetEnumSelectListWithout(DateTimeExpressionUnit.Second, DateTimeExpressionUnit.Month, DateTimeExpressionUnit.Year))
-                                        {
-                                            <MudSelectItem Value="@unit.Value">@unit.Name</MudSelectItem>
-                                        }
-                                    </MudSelect>
-                                </div>
-                                <div class="col-span-12">
+                                <div class="flex min-w-0 flex-col gap-3">
+                                    <div class="flex items-center gap-3">
+                                        <span class="h-px flex-1 bg-slate-200 dark:bg-white/10"></span>
+                                        <span class="text-xs font-medium uppercase tracking-wider text-muted">@L["Or"]</span>
+                                        <span class="h-px flex-1 bg-slate-200 dark:bg-white/10"></span>
+                                    </div>
+                                    <div class="grid gap-3 sm:grid-cols-2">
+                                        <div class="min-w-0">
+                                            <label class="mb-1.5 block text-sm font-medium">@L["DateInterval"]</label>
+                                            <MudNumericField T="int?" Value="@(EditingEntity.Interval?.Factor)" ValueChanged="@IntervalFactorCallback" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                        </div>
+                                        <div class="min-w-0">
+                                            <label class="mb-1.5 block text-sm font-medium">@L["DateUnit"]</label>
+                                            <MudSelect T="DateTimeExpressionUnit?" Value="@(EditingEntity.Interval?.Interval)" ValueChanged="@IntervalUnitCallback" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                @foreach (var unit in GetEnumSelectListWithout(DateTimeExpressionUnit.Second, DateTimeExpressionUnit.Month, DateTimeExpressionUnit.Year))
+                                                {
+                                                    <MudSelectItem Value="@unit.Value">@unit.Name</MudSelectItem>
+                                                }
+                                            </MudSelect>
+                                        </div>
+                                    </div>
                                     <ValidationMessage For="@(() => EditingEntity.Interval)" class="oa-field-error"/>
                                 </div>
                             </div>
                         </div>
-                    </div>
-                }
-            </div>
+                    }
+                </div>
             </div>
         </section>
 
-                <section class="oa-card w-full overflow-hidden border-slate-300/70 shadow-md shadow-slate-900/5 dark:shadow-none">
-                    <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 dark:border-white/10 dark:bg-white/[0.03]">
-                        <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white dark:bg-emerald-400 dark:text-slate-900">3</span>
-                        <h2 class="m-0 min-w-0 flex-1 text-base font-semibold tracking-tight">@L["AutomationSteps"]<span class="oa-badge oa-badge-light ml-2 align-middle">@EditingEntity.Steps.Count</span></h2>
-                        <div class="flex flex-row flex-wrap gap-2">
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Hub" Disabled="@(IsGeneratingSteps || EditingEntity.Steps.Count == 0)" OnClick="@OpenFlowPreviewAsync">@L["FlowPreview"]</MudButton>
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.AddCircleOutline" Disabled="@IsGeneratingSteps" OnClick="@AddStepClick">@L["AddStep"]</MudButton>
-                            <MudButton Variant="Variant.Outlined" Color="Color.Info" Size="Size.Small" StartIcon="@Icons.Material.Filled.AutoFixHigh" Disabled="@IsGeneratingSteps" OnClick="@GenerateStepsClick">@(IsGeneratingSteps ? L["Generating"] : L["GenerateStepsWithAI"])</MudButton>
-                        </div>
+        <section class="oa-card overflow-hidden">
+            <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 dark:border-white/10 dark:bg-white/[0.03]">
+                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white dark:bg-emerald-400 dark:text-slate-900">3</span>
+                <h2 class="m-0 min-w-0 flex-1 text-base font-semibold tracking-tight">@L["AutomationSteps"]<span class="oa-badge oa-badge-light ml-2 align-middle">@EditingEntity.Steps.Count</span></h2>
+                <div class="flex flex-row flex-wrap gap-2">
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Hub" Disabled="@(IsGeneratingSteps || EditingEntity.Steps.Count == 0)" OnClick="@OpenFlowPreviewAsync">@L["FlowPreview"]</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.AddCircleOutline" Disabled="@IsGeneratingSteps" OnClick="@AddStepClick">@L["AddStep"]</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Info" Size="Size.Small" StartIcon="@Icons.Material.Filled.AutoFixHigh" Disabled="@IsGeneratingSteps" OnClick="@GenerateStepsClick">@(IsGeneratingSteps ? L["Generating"] : L["GenerateStepsWithAI"])</MudButton>
+                </div>
+            </div>
+            <div class="flex flex-col gap-3 p-5">
+                @if (IsGeneratingSteps)
+                {
+                    <div class="flex flex-col items-center justify-center p-4">
+                        <div class="h-10 w-10 animate-spin rounded-full border-2 border-neutral-300/40 border-t-primary" role="status" aria-label="@L["Loading"]"></div>
+                        <p class="m-0 mt-2 text-xs font-semibold uppercase tracking-widest">@L["GeneratingStepsPleaseWait"]</p>
                     </div>
-                    <div class="flex flex-col gap-3 p-5">
+                }
 
-                    @if (IsGeneratingSteps)
+                @if (!IsGeneratingSteps)
+                {
+                    @if (UniversalAutomationTokens.Any())
                     {
-                        <div class="flex flex-col items-center justify-center p-4">
-                            <div class="h-10 w-10 animate-spin rounded-full border-2 border-neutral-300/40 border-t-primary" role="status" aria-label="@L["Loading"]"></div>
-                            <p class="m-0 mt-2 text-xs font-semibold uppercase tracking-widest">@L["GeneratingStepsPleaseWait"]</p>
-                        </div>
-                    }
-
-                    @if (!IsGeneratingSteps)
-                    {
-                        @if (UniversalAutomationTokens.Any())
-                        {
-                            <div class="oa-alert oa-alert-info w-full">
-                                <div class="flex-1">
-                                    <div class="flex flex-row flex-nowrap items-center gap-3">
-                                        <span class="cursor-pointer" @onclick="@(() => ShowAllowedTokens = !ShowAllowedTokens)">
-                                            @L["AutomationTemplateTokenInfo"]
-                                        </span>
-                                        <i class="material-icons text-base leading-none">@(ShowAllowedTokens ? "expand_less" : "expand_more")</i>
-                                    </div>
-                                    @if (ShowAllowedTokens)
-                                    {
-                                        <div class="mt-2 flex flex-row flex-wrap gap-2">
-                                            @foreach (var token in UniversalAutomationTokens)
+                        <div class="oa-alert oa-alert-info w-full">
+                            <div class="flex-1">
+                                <div class="flex flex-row flex-nowrap items-center gap-3">
+                                    <span class="cursor-pointer" @onclick="@(() => ShowAllowedTokens = !ShowAllowedTokens)">
+                                        @L["AutomationTemplateTokenInfo"]
+                                    </span>
+                                    <i class="material-icons text-base leading-none">@(ShowAllowedTokens ? "expand_less" : "expand_more")</i>
+                                </div>
+                                @if (ShowAllowedTokens)
+                                {
+                                    <div class="mt-2 flex flex-row flex-wrap gap-2">
+                                        @foreach (var token in UniversalAutomationTokens)
+                                        {
+                                            <span class="oa-badge oa-badge-light normal-case">@token</span>
+                                        }
+                                        @if (EditingEntity.Type == AutomationType.EventTriggered && !string.IsNullOrEmpty(EditingEntity.TriggerEventName))
+                                        {
+                                            foreach (var token in AvailableEvents.FirstOrDefault(e => e.Name == EditingEntity.TriggerEventName)?.EventDataFields ?? [])
                                             {
                                                 <span class="oa-badge oa-badge-light normal-case">@token</span>
                                             }
-                                            @if (EditingEntity.Type == AutomationType.EventTriggered && !string.IsNullOrEmpty(EditingEntity.TriggerEventName))
-                                            {
-                                                foreach (var token in AvailableEvents.FirstOrDefault(e => e.Name == EditingEntity.TriggerEventName)?.EventDataFields ?? [])
-                                                {
-                                                    <span class="oa-badge oa-badge-light normal-case">@token</span>
-                                                }
-                                            }
-                                        </div>
-                                    }
-                                </div>
+                                        }
+                                    </div>
+                                }
                             </div>
-                        }
+                        </div>
+                    }
 
-                        var stepLayers = GetStepLayers();
-                        @if (EditingEntity.Steps.Count == 0)
-                        {
-                            <div class="relative flex flex-col gap-3">
-                                <div class="pointer-events-none absolute bottom-2 left-[25px] top-3 w-px bg-slate-300/70 dark:bg-white/15" aria-hidden="true"></div>
-                                <div class="relative z-10 flex items-center gap-3">
-                                    <span class="ml-3 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900">
-                                        <i class="material-icons text-sm leading-none">play_arrow</i>
-                                    </span>
-                                    <span class="text-xs font-semibold uppercase tracking-wider text-muted">@L["Trigger"]</span>
-                                </div>
-                                <div class="relative z-10 flex items-center gap-2 pl-3">
-                                    <button type="button" class="flex items-center gap-1.5 rounded-full border border-dashed border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-500 transition-colors hover:border-emerald-500 hover:text-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none dark:border-white/20 dark:bg-white/10 dark:text-slate-300 dark:hover:border-emerald-400 dark:hover:text-emerald-300" title="@L["InsertStepHere"]" aria-label="@L["InsertStepHere"]" @onclick="@(() => InsertStepAt(0))">
-                                        <i class="material-icons text-sm leading-none">add</i>
-                                        <span>@L["InsertStepHere"]</span>
-                                    </button>
-                                </div>
-                                <p class="m-0 pl-12 text-sm text-muted">@L["NoSteps"]</p>
-                                <div class="relative z-10 flex items-center gap-3">
-                                    <span class="ml-[21px] flex h-2.5 w-2.5 shrink-0 rounded-full bg-slate-300 dark:bg-white/25"></span>
-                                </div>
+                    var stepLayers = GetStepLayers();
+                    @if (EditingEntity.Steps.Count == 0)
+                    {
+                        <div class="relative flex flex-col gap-3">
+                            <div class="pointer-events-none absolute bottom-2 left-[25px] top-3 w-px bg-slate-300/70 dark:bg-white/15" aria-hidden="true"></div>
+                            <div class="relative z-10 flex items-center gap-3">
+                                <span class="ml-3 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900">
+                                    <i class="material-icons text-sm leading-none">play_arrow</i>
+                                </span>
+                                <span class="text-xs font-semibold uppercase tracking-wider text-muted">@L["Trigger"]</span>
                             </div>
-                        }
-                        else
-                        {
+                            <div class="relative z-10 flex items-center gap-2 pl-3">
+                                <button type="button" class="flex items-center gap-1.5 rounded-full border border-dashed border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-500 transition-colors hover:border-emerald-500 hover:text-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none dark:border-white/20 dark:bg-white/10 dark:text-slate-300 dark:hover:border-emerald-400 dark:hover:text-emerald-300" title="@L["InsertStepHere"]" aria-label="@L["InsertStepHere"]" @onclick="@(() => InsertStepAt(0))">
+                                    <i class="material-icons text-sm leading-none">add</i>
+                                    <span>@L["InsertStepHere"]</span>
+                                </button>
+                            </div>
+                            <p class="m-0 pl-12 text-sm text-muted">@L["NoSteps"]</p>
+                            <div class="relative z-10 flex items-center gap-3">
+                                <span class="ml-[21px] flex h-2.5 w-2.5 shrink-0 rounded-full bg-slate-300 dark:bg-white/25"></span>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
                         <div class="relative flex flex-col gap-3">
                             <div class="pointer-events-none absolute bottom-2 left-[25px] top-3 w-px bg-slate-300/70 dark:bg-white/15" aria-hidden="true"></div>
                             <div class="relative z-10 flex items-center gap-3">
@@ -355,394 +364,392 @@
                                     </button>
                                 </div>
                                 <div class="relative flex flex-col gap-3 md:flex-row md:flex-wrap">
-                                @foreach (var step in layer)
-                                {
-                                    var expanded = _expandedSteps.Contains(step);
-                                    <div id="step-@step.Order" class="rounded-xl border bg-white p-3 shadow-sm transition-colors dark:bg-white/[0.03] dark:shadow-none @(expanded ? "border-emerald-500/50 dark:border-emerald-400/40" : "border-slate-200 hover:border-slate-300 dark:border-white/10") @(expanded ? "order-first w-full" : "w-full md:flex-1 md:min-w-[16rem]") @(_highlightedStepOrder == step.Order ? "ring-2 ring-emerald-500" : "")">
-                                <div class="flex w-full flex-row items-center justify-between gap-3">
-                                    <button type="button" class="flex min-w-0 flex-1 items-center gap-3 text-left" @onclick="@(() => ToggleStep(step))">
-                                        <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs font-bold text-slate-700 dark:bg-white/10 dark:text-slate-200">@step.Order</span>
-                                        <span class="min-w-0 flex-1">
-                                            <span class="block truncate text-sm font-semibold">@GetStepTitle(step)</span>
-                                            <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-                                                <span class="min-w-0 truncate">@GetStepSummary(step)</span>
-                                                @if (HasStepValidationIssue(step))
-                                                {
-                                                    <MudTooltip Text="@L["StepNeedsAttention"]">
-                                                        <i class="material-icons shrink-0 text-sm leading-none text-amber-500">warning</i>
+                                    @foreach (var step in layer)
+                                    {
+                                        var expanded = _expandedSteps.Contains(step);
+                                        <div id="step-@step.Order" class="rounded-xl border bg-white shadow-sm transition-colors dark:bg-white/[0.03] dark:shadow-none @(expanded ? "border-emerald-500/50 dark:border-emerald-400/40" : "border-slate-200 hover:border-slate-300 dark:border-white/10") @(expanded ? "order-first w-full" : "w-full md:min-w-[16rem] md:flex-1") @(_highlightedStepOrder == step.Order ? "ring-2 ring-emerald-500" : "")">
+                                            <div class="flex w-full flex-row items-center justify-between gap-2 p-3">
+                                                <button type="button" class="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none" aria-expanded="@expanded" @onclick="@(() => ToggleStep(step))">
+                                                    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold @(expanded ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200")">@step.Order</span>
+                                                    <span class="min-w-0 flex-1">
+                                                        <span class="block truncate text-sm font-semibold">@GetStepTitle(step)</span>
+                                                        <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                                                            <span class="min-w-0 truncate">@GetStepSummary(step)</span>
+                                                            @if (HasStepValidationIssue(step))
+                                                            {
+                                                                <MudTooltip Text="@L["StepNeedsAttention"]">
+                                                                    <i class="material-icons shrink-0 text-sm leading-none text-amber-500">warning</i>
+                                                                </MudTooltip>
+                                                            }
+                                                        </span>
+                                                    </span>
+                                                    <i class="material-icons shrink-0 text-xl leading-none text-muted">@(expanded ? "expand_less" : "expand_more")</i>
+                                                </button>
+                                                <div class="flex shrink-0 items-center gap-0.5">
+                                                    <MudTooltip Text="@L["MoveUp"]">
+                                                        <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="@(step.Order == 1)" OnClick="@(_ => { MoveStepUp(step); return Task.CompletedTask; })" aria-label="@L["MoveUp"]"/>
                                                     </MudTooltip>
-                                                }
-                                            </span>
-                                        </span>
-                                        <i class="material-icons text-xl leading-none text-muted">@(expanded ? "expand_less" : "expand_more")</i>
-                                    </button>
-                                    <div class="flex flex-row gap-1">
-                                        <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="@(step.Order == 1)" OnClick="@(_ => { MoveStepUp(step); return Task.CompletedTask; })"/>
-                                        <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="@(step.Order == EditingEntity.Steps.Count)" OnClick="@(_ => { MoveStepDown(step); return Task.CompletedTask; })"/>
-                                        <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" OnClick="@(_ => { DuplicateStep(step); return Task.CompletedTask; })"/>
-                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(_ => { RemoveStep(step); return Task.CompletedTask; })"/>
-                                    </div>
-                                </div>
-                                <div class="@(expanded ? "mt-3 border-t border-slate-200 pt-3 dark:border-white/10" : "hidden")">
-                                    @{ var hasActionParameters = GetAvailableFunctions(step).Any(f => f.FullyQualifiedName == step.Action && f.Parameters.Count > 0); }
-                                    <div class="grid items-start gap-4 md:grid-cols-2">
-                                    <div class="flex min-w-0 flex-col gap-3">
-
-                                    <div class="grid grid-cols-12 gap-x-4 gap-y-3">
-                                        <div class="col-span-12 sm:col-span-5">
-                                            <label class="mb-1 block text-sm font-medium">@L["StepName"]</label>
-                                            <MudTextField T="string" @bind-Value="step.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                            <ValidationMessage For="@(() => step.Name)" class="oa-field-error"/>
-                                        </div>
-                                        <div class="col-span-12 sm:col-span-7">
-                                            <label class="mb-1 block text-sm font-medium">@L["StepExecutionType"]</label>
-                                            <div class="flex divide-x divide-slate-300 overflow-hidden rounded-lg border border-slate-300 dark:divide-white/15 dark:border-white/15" role="radiogroup" aria-label="@L["StepExecutionType"]">
-                                                @foreach (var executionType in GetEnumSelectList<AutomationStepExecutionType>())
-                                                {
-                                                    var selected = step.ExecutionType == executionType.Value;
-                                                    <button type="button" role="radio" aria-checked="@selected" class="flex-1 border-0 px-2 py-2.5 text-center text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => StepExecutionTypeChangedAsync(step, executionType.Value))">@executionType.Name</button>
-                                                }
-                                            </div>
-                                            <ValidationMessage For="@(() => step.ExecutionType)" class="oa-field-error"/>
-                                        </div>
-                                        @if (AutomationStepTargetRules.RequiresTargetAgent(step.ExecutionType, step.LoopEndOrder))
-                                        {
-                                            <div class="col-span-12 sm:col-span-6">
-                                                <label class="mb-1 block text-sm font-medium">@L["TargetAgent"]</label>
-                                                <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@GetTargetAgent(step)" ValueChanged="@(agent => OnStepTargetChangedAsync(step, agent?.Value))" ItemsProvider="@LoadTargetAgentsAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)"/>
-                                                <ValidationMessage For="@(() => step.TargetAgentId)" class="oa-field-error"/>
-                                            </div>
-                                        }
-                                        <div class="col-span-12 sm:col-span-4">
-                                            <label class="mb-1 block text-sm font-medium">@L["Dependencies"]</label>
-                                            <MudSelect T="int" MultiSelection="true" SelectedValues="@GetDependencies(step)" SelectedValuesChanged="@(values => SetDependencies(step, values))" MultiSelectionTextFunc="@GetDependenciesDisplayText" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                                @foreach (var depStep in EditingEntity.Steps.Where(s => s.Order < step.Order).OrderBy(s => s.Order))
-                                                {
-                                                    <MudSelectItem Value="@depStep.Order">@GetStepTitle(depStep)</MudSelectItem>
-                                                }
-                                            </MudSelect>
-                                        </div>
-                                        <div class="col-span-12 sm:col-span-8">
-                                        <label class="mb-1 block text-sm font-medium">@L["Condition"]</label>
-                                        <MudTextField T="string" @bind-Value="step.Condition" Variant="Variant.Outlined" Margin="Margin.Dense" Class="@($"w-full condition-ai-field{(step.IsConditionAIAssisted ? " condition-ai-on" : "")}")" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Psychology" AdornmentTooltip="@L["UseAIForConditionEvaluation"]" AdornmentAriaLabel="@L["UseAIForConditionEvaluation"]" OnAdornmentClick="@(() => step.IsConditionAIAssisted = !step.IsConditionAIAssisted)"/>
-                                        <p class="mt-1 block text-xs text-muted">@(step.IsConditionAIAssisted ? L["ConditionAiHelp"] : L["ConditionDirectHelp"])</p>
-                                        </div>
-                                        @if (step.ExecutionType == AutomationStepExecutionType.AIAssisted)
-                                        {
-                                            <div class="col-span-12">
-                                                <label class="mb-1 block text-sm font-medium">@L["StepGoalCondition"]</label>
-                                                <MudTextField T="string" Value="@step.GoalCondition" ValueChanged="@(value => SetGoalCondition(step, value))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                <p class="mt-1 block text-xs text-muted">@L["StepGoalConditionHelp"]</p>
-                                                <ValidationMessage For="@(() => step.GoalCondition)" class="oa-field-error"/>
-                                            </div>
-                                            @if (!string.IsNullOrWhiteSpace(step.GoalCondition))
-                                            {
-                                                <div class="col-span-12 sm:col-span-4">
-                                                    <label class="mb-1 block text-sm font-medium">@L["StepMaxGoalRounds"]</label>
-                                                    <MudNumericField T="int?" @bind-Value="step.MaxGoalRounds" Min="1" Max="@AgentRunLimits.MaxStepIterations" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                    <p class="mt-1 block text-xs text-muted">@L["StepMaxGoalRoundsHelp"]</p>
-                                                    <ValidationMessage For="@(() => step.MaxGoalRounds)" class="oa-field-error"/>
+                                                    <MudTooltip Text="@L["MoveDown"]">
+                                                        <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="@(step.Order == EditingEntity.Steps.Count)" OnClick="@(_ => { MoveStepDown(step); return Task.CompletedTask; })" aria-label="@L["MoveDown"]"/>
+                                                    </MudTooltip>
+                                                    <MudTooltip Text="@L["DuplicateStep"]">
+                                                        <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" OnClick="@(_ => { DuplicateStep(step); return Task.CompletedTask; })" aria-label="@L["DuplicateStep"]"/>
+                                                    </MudTooltip>
+                                                    <MudTooltip Text="@L["Delete"]">
+                                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" Class="opacity-60 hover:opacity-100" OnClick="@(_ => { RemoveStep(step); return Task.CompletedTask; })" aria-label="@L["Delete"]"/>
+                                                    </MudTooltip>
                                                 </div>
-                                            }
-                                        }
-                                        <div class="col-span-12">
-                                            <label class="mb-1 block text-sm font-medium">@L["StepForEachItems"]</label>
-                                            <MudTextField T="string" Value="@step.ForEachItems" ValueChanged="@(value => SetForEachItems(step, value))" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@L["StepForEachItemsPlaceholder"]"/>
-                                            <p class="mt-1 block text-xs text-muted">@L["StepForEachItemsHelp"]</p>
-                                        </div>
-                                        @if (!string.IsNullOrWhiteSpace(step.ForEachItems))
-                                        {
-                                            <div class="col-span-12 sm:col-span-4">
-                                                <label class="mb-1 block text-sm font-medium">@L["StepMaxConcurrency"]</label>
-                                                <MudNumericField T="int?" @bind-Value="step.MaxConcurrency" Min="1" Max="@AgentRunLimits.MaxStepConcurrency" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                <p class="mt-1 block text-xs text-muted">@L["StepMaxConcurrencyHelp"]</p>
-                                                <ValidationMessage For="@(() => step.MaxConcurrency)" class="oa-field-error"/>
                                             </div>
-                                        }
-                                        @if (step.ExecutionType == AutomationStepExecutionType.Wait)
-                                        {
-                                            <div class="col-span-12 sm:col-span-4">
-                                                <label class="mb-1 block text-sm font-medium">@L["StepWaitSeconds"]</label>
-                                                <MudNumericField T="int?" @bind-Value="step.WaitSeconds" Min="1" Max="@GetMaxStepTimeoutSeconds()" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                <p class="mt-1 block text-xs text-muted">@L["StepWaitSecondsHelp"]</p>
-                                                <ValidationMessage For="@(() => step.WaitSeconds)" class="oa-field-error"/>
-                                            </div>
-                                            <div class="col-span-12 sm:col-span-8">
-                                                <label class="mb-1 block text-sm font-medium">@L["StepWaitUntilCondition"]</label>
-                                                <MudTextField T="string" Value="@step.WaitUntilCondition" ValueChanged="@(value => SetWaitUntilCondition(step, value))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                <p class="mt-1 block text-xs text-muted">@L["StepWaitUntilConditionHelp"]</p>
-                                                <ValidationMessage For="@(() => step.WaitUntilCondition)" class="oa-field-error"/>
-                                            </div>
-                                            @if (!string.IsNullOrWhiteSpace(step.WaitUntilCondition))
-                                            {
-                                                <div class="col-span-12 sm:col-span-4">
-                                                    <label class="mb-1 block text-sm font-medium">@L["StepWaitTimeoutSeconds"]</label>
-                                                    <MudNumericField T="int?" @bind-Value="step.WaitTimeoutSeconds" Min="1" Max="@GetMaxStepTimeoutSeconds()" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                    <p class="mt-1 block text-xs text-muted">@L["StepWaitTimeoutSecondsHelp"]</p>
-                                                    <ValidationMessage For="@(() => step.WaitTimeoutSeconds)" class="oa-field-error"/>
-                                                </div>
-                                            }
-                                        }
-                                        <div class="col-span-12 sm:col-span-4">
-                                            <label class="mb-1 block text-sm font-medium">@L["StepTimeoutSeconds"]</label>
-                                            <MudNumericField T="int?" @bind-Value="step.TimeoutSeconds" Min="1" Max="@GetMaxStepTimeoutSeconds()" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                            <p class="mt-1 block text-xs text-muted">@L["StepTimeoutSecondsHelp"]</p>
-                                            <ValidationMessage For="@(() => step.TimeoutSeconds)" class="oa-field-error"/>
-                                        </div>
-                                        <div class="col-span-12 sm:col-span-8">
-                                            <label class="mb-1 block text-sm font-medium">@L["StepErrorPolicy"]</label>
-                                            <div class="flex divide-x divide-slate-300 overflow-hidden rounded-lg border border-slate-300 dark:divide-white/15 dark:border-white/15" role="radiogroup" aria-label="@L["StepErrorPolicy"]">
-                                                @foreach (var errorPolicy in GetEnumSelectList<AutomationStepErrorPolicy>())
-                                                {
-                                                    var selected = step.ErrorPolicy == errorPolicy.Value;
-                                                    <button type="button" role="radio" aria-checked="@selected" class="flex-1 border-0 px-2 py-2.5 text-center text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => step.ErrorPolicy = errorPolicy.Value)">@errorPolicy.Name</button>
-                                                }
-                                            </div>
-                                            <p class="mt-1 block text-xs text-muted">@L["StepErrorPolicyHelp"]</p>
-                                        </div>
-                                        @if (step.ErrorPolicy == AutomationStepErrorPolicy.Compensate)
-                                        {
-                                            <div class="col-span-12">
-                                                <label class="mb-1 block text-sm font-medium">@L["CompensateStep"]</label>
-                                                <MudSelect T="int?" @bind-Value="step.CompensateStepOrder" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                                    @foreach (var candidate in EditingEntity.Steps.Where(s => s.Order != step.Order).OrderBy(s => s.Order))
-                                                    {
-                                                        <MudSelectItem T="int?" Value="@((int?) candidate.Order)">@GetStepTitle(candidate)</MudSelectItem>
-                                                    }
-                                                </MudSelect>
-                                                <p class="mt-1 block text-xs text-muted">@L["CompensateStepHelp"]</p>
-                                                <ValidationMessage For="@(() => step.CompensateStepOrder)" class="oa-field-error"/>
-                                            </div>
-                                        }
-                                        <div class="col-span-12">
-                                            <MudSwitch T="bool" Value="@step.LoopEndOrder.HasValue" ValueChanged="@(value => ToggleLoop(step, value))" Color="Color.Primary" Label="@L["StepIsLoop"]"/>
-                                        </div>
-                                        @if (step.LoopEndOrder.HasValue)
-                                        {
-                                            <div class="col-span-12 sm:col-span-4">
-                                                <label class="mb-1 block text-sm font-medium">@L["StepLoopEndStep"]</label>
-                                                <MudSelect T="int?" Value="@step.LoopEndOrder" ValueChanged="@(order => SetLoopEnd(step, order))" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                                    @foreach (var candidate in EditingEntity.Steps.Where(s => s.Order > step.Order).OrderBy(s => s.Order))
-                                                    {
-                                                        <MudSelectItem T="int?" Value="@((int?) candidate.Order)">@GetStepTitle(candidate)</MudSelectItem>
-                                                    }
-                                                </MudSelect>
-                                                <p class="mt-1 block text-xs text-muted">@L["StepLoopEndStepHelp"]</p>
-                                                <ValidationMessage For="@(() => step.LoopEndOrder)" class="oa-field-error"/>
-                                            </div>
-                                            <div class="col-span-12 sm:col-span-4">
-                                                <label class="mb-1 block text-sm font-medium">@L["StepMaxIterations"]</label>
-                                                <MudNumericField T="int?" @bind-Value="step.MaxIterations" Min="1" Max="@AgentRunLimits.MaxLoopIterations" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                <p class="mt-1 block text-xs text-muted">@L["StepMaxIterationsHelp"]</p>
-                                                <ValidationMessage For="@(() => step.MaxIterations)" class="oa-field-error"/>
-                                            </div>
-                                            <div class="col-span-12 sm:col-span-4">
-                                                <label class="mb-1 block text-sm font-medium">@L["StepUntilCondition"]</label>
-                                                <MudTextField T="string" @bind-Value="step.UntilCondition" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                <p class="mt-1 block text-xs text-muted">@L["StepUntilConditionHelp"]</p>
-                                                <ValidationMessage For="@(() => step.UntilCondition)" class="oa-field-error"/>
-                                            </div>
-                                        }
-                                    </div>
-
-                                    <div>
-                                        <label class="mb-1 block text-sm font-medium">@L["StepDescription"]</label>
-                                        <MudTextField T="string" @bind-Value="step.Description" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2" Class="max-h-36 min-h-10 w-full"/>
-                                        <ValidationMessage For="@(() => step.Description)" class="oa-field-error"/>
-                                        @if (step.ExecutionType == AutomationStepExecutionType.HumanInput)
-                                        {
-                                            <p class="mt-1 block text-xs text-muted">@L["HumanInputDescriptionHelp"]</p>
-                                        }
-                                        else if (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent)
-                                        {
-                                            <p class="mt-1 block text-xs text-muted">@L["DelegateTaskDescriptionHelp"]</p>
-                                        }
-                                    </div>
-
-                                    @if (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent)
-                                    {
-                                        <div>
-                                            <label class="mb-1 block text-sm font-medium">@L["DelegateTargetAgent"]</label>
-                                            <MudSelect T="Guid?" Value="@GetDelegateTargetAgentId(step)" ValueChanged="@(agentId => SetDelegateTargetAgentId(step, agentId))" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                                @foreach (var target in DelegationTargets)
-                                                {
-                                                    <MudSelectItem T="Guid?" Value="@((Guid?)target.Value)">@target.Name</MudSelectItem>
-                                                }
-                                            </MudSelect>
-                                            @if (GetDelegateTargetAgentId(step) is { } selectedTarget && DelegationTargets.All(x => x.Value != selectedTarget))
-                                            {
-                                                <p class="mt-1 block text-xs text-amber-600 dark:text-amber-400">@L["DelegateTargetUnavailable"]</p>
-                                            }
-                                            <p class="mt-1 block text-xs text-muted">@L["DelegateTargetAgentHelp"]</p>
-                                        </div>
-                                    }
-                                    </div>
-
-                                    @if (step.ExecutionType is not (AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput or AutomationStepExecutionType.DelegateToAgent or AutomationStepExecutionType.Wait) && step.LoopEndOrder == null)
-                                    {
-                                    <div class="flex min-w-0 flex-col gap-3">
-                                    <div>
-                                        <label class="mb-1 block text-sm font-medium">@L["StepAction"]</label>
-                                        <MudAutocomplete T="AgentFunctionDto" Value="@GetSelectedStepAction(step)" ValueChanged="@(model => OnStepActionChanged(step, model))" SearchFunc="@((value, token) => SearchStepActions(step, value, token))" ToStringFunc="@(function => function?.FullyQualifiedDisplayName ?? string.Empty)" ResetValueOnEmptyText="true" Placeholder="@(step.ExecutionType == AutomationStepExecutionType.AIAssisted ? L["AIAssistedActionPlaceholder"] : L["Select"])" Margin="Margin.Dense" Variant="Variant.Outlined" Dense="true">
-                                            <ItemTemplate Context="function">
-                                                <div class="flex min-w-0 flex-col py-0.5">
-                                                    <div class="flex items-center gap-2">
-                                                        <span class="min-w-0 flex-1 truncate font-medium">@function.DisplayName</span>
-                                                        @if (!string.IsNullOrWhiteSpace(function.PluginDisplayName))
-                                                        {
-                                                            <span class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-white/10 dark:text-slate-300">@function.PluginDisplayName</span>
-                                                        }
+                                            <div class="@(expanded ? "border-t border-slate-200/80 p-3 pt-3 dark:border-white/10" : "hidden")">
+                                                @{ var hasActionParameters = GetAvailableFunctions(step).Any(f => f.FullyQualifiedName == step.Action && f.Parameters.Count > 0); }
+                                                <div class="grid grid-cols-12 items-start gap-x-4 gap-y-4">
+                                                    <div class="col-span-12 min-w-0 sm:col-span-6">
+                                                        <label class="mb-1 block text-sm font-medium">@L["StepName"]</label>
+                                                        <MudTextField T="string" @bind-Value="step.Name" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                        <ValidationMessage For="@(() => step.Name)" class="oa-field-error"/>
                                                     </div>
-                                                    @if (!string.IsNullOrWhiteSpace(function.Description))
+                                                    @if (AutomationStepTargetRules.RequiresTargetAgent(step.ExecutionType, step.LoopEndOrder))
                                                     {
-                                                        <span class="line-clamp-2 text-xs text-muted">@function.Description</span>
-                                                    }
-                                                </div>
-                                            </ItemTemplate>
-                                        </MudAutocomplete>
-                                        @if (GetSelectedStepAction(step) is { } selectedAction && !string.IsNullOrWhiteSpace(selectedAction.Description))
-                                        {
-                                            <p class="mt-1 block text-xs text-muted">@selectedAction.Description</p>
-                                        }
-                                        @if (step.ExecutionType == AutomationStepExecutionType.AIAssisted && string.IsNullOrWhiteSpace(step.Action))
-                                        {
-                                            <p class="mt-1 block text-xs text-muted">@L["AIAssistedActionHelp"]</p>
-                                        }
-                                        <ValidationMessage For="@(() => step.Action)" class="oa-field-error"/>
-                                    </div>
-                                        <section class="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-white/10 dark:bg-white/5">
-                                            <h5 class="m-0 mb-1.5 text-xs font-semibold uppercase tracking-wider text-muted">@L["ActionParameters"]</h5>
-                                            @if (hasActionParameters)
-                                            {
-                                            <div class="flex flex-col gap-1.5">
-                                                @{
-                                                    var selectedFunction = GetAvailableFunctions(step).First(f => f.FullyQualifiedName == step.Action);
-                                                    foreach (var kernelParam in selectedFunction.Parameters)
-                                                    {
-                                                        var param = step.Parameters.FirstOrDefault(p => p.Name == kernelParam.Name);
-
-                                                        if (param == null)
-                                                        {
-                                                            continue;
-                                                        }
-
-                                                        var showToggleInLabel = step.ExecutionType == AutomationStepExecutionType.Direct
-                                                            && !param.IsTemplate
-                                                            && kernelParam.SimplifiedType is not ("number" or "string");
-
-                                                        <div class="min-w-0">
-                                                            <div class="w-full">
-                                                                <label class="mb-0.5 flex items-center gap-1.5 text-sm font-medium">
-                                                                    @if (showToggleInLabel)
-                                                                    {
-                                                                        <MudTooltip Text="@(L["UseTemplateValue"] + " {{AvailableData}}")">
-                                                                            <button type="button" role="checkbox" aria-checked="@param.IsTemplate" aria-label="@param.Name" class="-my-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none @(param.IsTemplate ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-slate-100 text-slate-500 hover:bg-emerald-50 hover:text-emerald-600 dark:bg-white/10 dark:text-slate-300 dark:hover:text-emerald-300")" @onclick="@(() => ParamIsTemplateChangedCallback(param).InvokeAsync(!param.IsTemplate))">
-                                                                                <i class="material-icons text-sm leading-none">data_object</i>
-                                                                            </button>
-                                                                        </MudTooltip>
-                                                                    }
-                                                                    <span>@(param.Name + (kernelParam.IsRequired ? " *" : ""))</span>
-                                                                </label>
-
-                                                                @if (step.ExecutionType == AutomationStepExecutionType.AIAssisted || param.IsTemplate)
-                                                                {
-                                                                    <MudTextField T="string" @bind-Value="@param.Value" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="1" Class="@($"max-h-24 min-h-10 w-full param-template-field{(param.IsTemplate ? " param-template-on" : "")}")" Adornment="@(step.ExecutionType == AutomationStepExecutionType.Direct ? Adornment.End : Adornment.None)" AdornmentIcon="@Icons.Material.Filled.DataObject" AdornmentColor="@(param.IsTemplate ? Color.Primary : Color.Default)" AdornmentTooltip="@(L["UseTemplateValue"] + " {{AvailableData}}")" AdornmentAriaLabel="@param.Name" OnAdornmentClick="@(() => ParamIsTemplateChangedCallback(param).InvokeAsync(!param.IsTemplate))"/>
-                                                                }
-                                                                else if (new[] { "System.DateTime", "System.DateTimeOffset", "System.DateOnly", "System.TimeSpan", "System.TimeOnly" }.Contains(kernelParam.Type))
-                                                                {
-                                                                    if (kernelParam.Type is "System.TimeSpan" or "System.TimeOnly")
-                                                                    {
-                                                                        <MudTimePicker Time="@GetTimeParamValue(param)" TimeChanged="@ParamTimeChanged(param)" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                                    }
-                                                                    else
-                                                                    {
-                                                                        <MudDatePicker Date="@(TypeConversionHelper.ChangeType<DateTime?>(param.Value))" DateChanged="@ParamDateChanged(param)" DateFormat="@(kernelParam.Type == "System.DateOnly" ? "d" : "g")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                                    }
-                                                                }
-                                                                else if (kernelParam.SimplifiedType == "boolean")
-                                                                {
-                                                                    <div class="flex flex-row items-center justify-start gap-3 py-1">
-                                                                        <MudSwitch T="bool" Value="@(TypeConversionHelper.ChangeType<bool>(param.Value))" ValueChanged="@BoolParamSwitchChanged(param)" Color="Color.Primary"/>
-                                                                        <span class="text-sm">@(TypeConversionHelper.ChangeType<bool>(param.Value) ? L["Yes"] : L["No"])</span>
-                                                                    </div>
-                                                                }
-                                                                else if (kernelParam is { SimplifiedType: "enum", EnumValues.Count: > 0 })
-                                                                {
-                                                                    <MudSelect T="string?" @bind-Value="@param.Value" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full">
-                                                                        @foreach (var enumItem in kernelParam.EnumValues)
-                                                                        {
-                                                                            <MudSelectItem Value="@enumItem.Value">@enumItem.Name</MudSelectItem>
-                                                                        }
-                                                                    </MudSelect>
-                                                                }
-                                                                else if (kernelParam.SimplifiedType == "number")
-                                                                {
-                                                                    <MudTextField T="string" @bind-Value="@param.Value" Variant="Variant.Outlined" Margin="Margin.Dense" Class="@($"w-full param-template-field{(param.IsTemplate ? " param-template-on" : "")}")" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.DataObject" AdornmentColor="@(param.IsTemplate ? Color.Primary : Color.Default)" AdornmentTooltip="@(L["UseTemplateValue"] + " {{AvailableData}}")" AdornmentAriaLabel="@param.Name" OnAdornmentClick="@(() => ParamIsTemplateChangedCallback(param).InvokeAsync(!param.IsTemplate))"/>
-                                                                }
-                                                                else if (kernelParam.SimplifiedType == "string")
-                                                                {
-                                                                    <MudTextField T="string" @bind-Value="@param.Value" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="1" Class="@($"max-h-24 min-h-10 w-full param-template-field{(param.IsTemplate ? " param-template-on" : "")}")" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.DataObject" AdornmentColor="@(param.IsTemplate ? Color.Primary : Color.Default)" AdornmentTooltip="@(L["UseTemplateValue"] + " {{AvailableData}}")" AdornmentAriaLabel="@param.Name" OnAdornmentClick="@(() => ParamIsTemplateChangedCallback(param).InvokeAsync(!param.IsTemplate))"/>
-                                                                }
-                                                                else if (kernelParam.Type == "System.Byte[]")
-                                                                {
-                                                                    <div class="flex w-full flex-row items-center justify-between gap-2 py-1">
-                                                                        <InputFile OnChange="@(args => HandleFileUpload(args, param))" class="w-full"/>
-                                                                        @if (!string.IsNullOrEmpty(param.Value))
-                                                                        {
-                                                                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(_ => { param.Value = string.Empty; return Task.CompletedTask; })"/>
-                                                                        }
-                                                                    </div>
-                                                                }
-                                                                else if (kernelParam.IsEnumerableType)
-                                                                {
-                                                                    <StringListInput Values="@DeserializeList(param.Value)" ValuesChanged="@(values => MultipleValuesChanged(values, param))"/>
-                                                                }
-                                                                else if (kernelParam.Type?.Contains("Dictionary") == true)
-                                                                {
-                                                                    var dict = DeserializeDict(param.Value);
-                                                                    <div class="flex flex-col gap-2">
-                                                                        <div class="flex w-full flex-row items-center">
-                                                                            <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@(_ => { AddDictEntry(dict, param); return Task.CompletedTask; })">@L["Add"]</MudButton>
-                                                                        </div>
-
-                                                                        @foreach (var kvp in dict)
-                                                                        {
-                                                                            <div class="flex w-full flex-row items-center justify-between gap-3">
-                                                                                <div class="w-full flex-1">
-                                                                                    <label class="mb-1 block text-sm font-medium">@L["Key"]</label>
-                                                                                    <MudTextField T="string" Value="@kvp.Key" ValueChanged="@(k => UpdateDictKey(dict, kvp.Key, k, param))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                                                </div>
-                                                                                <div class="w-full flex-1">
-                                                                                    <label class="mb-1 block text-sm font-medium">@L["Value"]</label>
-                                                                                    <MudTextField T="string" Value="@kvp.Value" ValueChanged="@(v => UpdateDictValue(dict, kvp.Key, v, param))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                                                                </div>
-                                                                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(_ => { RemoveDictEntry(dict, kvp.Key, param); return Task.CompletedTask; })"/>
-                                                                            </div>
-                                                                        }
-                                                                    </div>
-                                                                }
-
-                                                                @if (!string.IsNullOrEmpty(kernelParam.Description))
-                                                                {
-                                                                    <p class="mt-1 block text-xs text-muted">@kernelParam.Description</p>
-                                                                }
-                                                            </div>
+                                                        <div class="col-span-12 min-w-0 sm:col-span-6">
+                                                            <label class="mb-1 block text-sm font-medium">@L["TargetAgent"]</label>
+                                                            <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@GetTargetAgent(step)" ValueChanged="@(agent => OnStepTargetChangedAsync(step, agent?.Value))" ItemsProvider="@LoadTargetAgentsAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)"/>
+                                                            <ValidationMessage For="@(() => step.TargetAgentId)" class="oa-field-error"/>
                                                         </div>
                                                     }
-                                                }
+                                                    <div class="col-span-12 min-w-0">
+                                                        <label class="mb-1 block text-sm font-medium">@L["StepExecutionType"]</label>
+                                                        <div class="grid grid-cols-2 gap-1.5 xs:grid-cols-3 lg:grid-cols-6" role="radiogroup" aria-label="@L["StepExecutionType"]">
+                                                            @foreach (var executionType in GetEnumSelectList<AutomationStepExecutionType>())
+                                                            {
+                                                                var selected = step.ExecutionType == executionType.Value;
+                                                                <button type="button" role="radio" aria-checked="@selected" class="rounded-lg border px-2 py-2 text-center text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-900" : "border-slate-300 bg-white text-slate-700 hover:border-emerald-400 hover:bg-emerald-50/60 dark:border-white/15 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => StepExecutionTypeChangedAsync(step, executionType.Value))">@executionType.Name</button>
+                                                            }
+                                                        </div>
+                                                        <ValidationMessage For="@(() => step.ExecutionType)" class="oa-field-error"/>
+                                                    </div>
+                                                    <div class="col-span-12 min-w-0">
+                                                        <label class="mb-1 block text-sm font-medium">@L["StepDescription"]</label>
+                                                        <MudTextField T="string" @bind-Value="step.Description" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2" Class="max-h-36 min-h-10 w-full"/>
+                                                        <ValidationMessage For="@(() => step.Description)" class="oa-field-error"/>
+                                                        @if (step.ExecutionType == AutomationStepExecutionType.HumanInput)
+                                                        {
+                                                            <p class="mt-1 block text-xs text-muted">@L["HumanInputDescriptionHelp"]</p>
+                                                        }
+                                                        else if (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent)
+                                                        {
+                                                            <p class="mt-1 block text-xs text-muted">@L["DelegateTaskDescriptionHelp"]</p>
+                                                        }
+                                                    </div>
+                                                    @if (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent)
+                                                    {
+                                                        <div class="col-span-12 min-w-0 sm:col-span-6">
+                                                            <label class="mb-1 block text-sm font-medium">@L["DelegateTargetAgent"]</label>
+                                                            <MudSelect T="Guid?" Value="@GetDelegateTargetAgentId(step)" ValueChanged="@(agentId => SetDelegateTargetAgentId(step, agentId))" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                                @foreach (var target in DelegationTargets)
+                                                                {
+                                                                    <MudSelectItem T="Guid?" Value="@((Guid?)target.Value)">@target.Name</MudSelectItem>
+                                                                }
+                                                            </MudSelect>
+                                                            @if (GetDelegateTargetAgentId(step) is { } selectedTarget && DelegationTargets.All(x => x.Value != selectedTarget))
+                                                            {
+                                                                <p class="mt-1 block text-xs text-amber-600 dark:text-amber-400">@L["DelegateTargetUnavailable"]</p>
+                                                            }
+                                                            <p class="mt-1 block text-xs text-muted">@L["DelegateTargetAgentHelp"]</p>
+                                                        </div>
+                                                    }
+                                                    @if (step.ExecutionType is not (AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput or AutomationStepExecutionType.DelegateToAgent or AutomationStepExecutionType.Wait) && step.LoopEndOrder == null)
+                                                    {
+                                                        <div class="col-span-12 min-w-0">
+                                                            <label class="mb-1 block text-sm font-medium">@L["StepAction"]</label>
+                                                            <MudAutocomplete T="AgentFunctionDto" Value="@GetSelectedStepAction(step)" ValueChanged="@(model => OnStepActionChanged(step, model))" SearchFunc="@((value, token) => SearchStepActions(step, value, token))" ToStringFunc="@(function => function?.FullyQualifiedDisplayName ?? string.Empty)" ResetValueOnEmptyText="true" Placeholder="@(step.ExecutionType == AutomationStepExecutionType.AIAssisted ? L["AIAssistedActionPlaceholder"] : L["Select"])" Margin="Margin.Dense" Variant="Variant.Outlined" Dense="true">
+                                                                <ItemTemplate Context="function">
+                                                                    <div class="flex min-w-0 flex-col py-0.5">
+                                                                        <div class="flex items-center gap-2">
+                                                                            <span class="min-w-0 flex-1 truncate font-medium">@function.DisplayName</span>
+                                                                            @if (!string.IsNullOrWhiteSpace(function.PluginDisplayName))
+                                                                            {
+                                                                                <span class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-white/10 dark:text-slate-300">@function.PluginDisplayName</span>
+                                                                            }
+                                                                        </div>
+                                                                        @if (!string.IsNullOrWhiteSpace(function.Description))
+                                                                        {
+                                                                            <span class="line-clamp-2 text-xs text-muted">@function.Description</span>
+                                                                        }
+                                                                    </div>
+                                                                </ItemTemplate>
+                                                            </MudAutocomplete>
+                                                            @if (GetSelectedStepAction(step) is { } selectedAction && !string.IsNullOrWhiteSpace(selectedAction.Description))
+                                                            {
+                                                                <p class="mt-1 block text-xs text-muted">@selectedAction.Description</p>
+                                                            }
+                                                            @if (step.ExecutionType == AutomationStepExecutionType.AIAssisted && string.IsNullOrWhiteSpace(step.Action))
+                                                            {
+                                                                <p class="mt-1 block text-xs text-muted">@L["AIAssistedActionHelp"]</p>
+                                                            }
+                                                            <ValidationMessage For="@(() => step.Action)" class="oa-field-error"/>
+                                                        </div>
+                                                        <section class="col-span-12 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-white/10 dark:bg-white/5">
+                                                            <h5 class="m-0 mb-2 text-xs font-semibold uppercase tracking-wider text-muted">@L["ActionParameters"]</h5>
+                                                            @if (hasActionParameters)
+                                                            {
+                                                                <div class="flex flex-col gap-2">
+                                                                    @{
+                                                                        var selectedFunction = GetAvailableFunctions(step).First(f => f.FullyQualifiedName == step.Action);
+                                                                        foreach (var kernelParam in selectedFunction.Parameters)
+                                                                        {
+                                                                            var param = step.Parameters.FirstOrDefault(p => p.Name == kernelParam.Name);
+
+                                                                            if (param == null)
+                                                                            {
+                                                                                continue;
+                                                                            }
+
+                                                                            var showToggleInLabel = step.ExecutionType == AutomationStepExecutionType.Direct
+                                                                                && !param.IsTemplate
+                                                                                && kernelParam.SimplifiedType is not ("number" or "string");
+
+                                                                            <div class="min-w-0">
+                                                                                <div class="w-full">
+                                                                                    <label class="mb-0.5 flex items-center gap-1.5 text-sm font-medium">
+                                                                                        @if (showToggleInLabel)
+                                                                                        {
+                                                                                            <MudTooltip Text="@(L["UseTemplateValue"] + " {{AvailableData}}")">
+                                                                                                <button type="button" role="checkbox" aria-checked="@param.IsTemplate" aria-label="@param.Name" class="-my-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none @(param.IsTemplate ? "bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-900" : "bg-slate-100 text-slate-500 hover:bg-emerald-50 hover:text-emerald-600 dark:bg-white/10 dark:text-slate-300 dark:hover:text-emerald-300")" @onclick="@(() => ParamIsTemplateChangedCallback(param).InvokeAsync(!param.IsTemplate))">
+                                                                                                    <i class="material-icons text-sm leading-none">data_object</i>
+                                                                                                </button>
+                                                                                            </MudTooltip>
+                                                                                        }
+                                                                                        <span>@(param.Name + (kernelParam.IsRequired ? " *" : ""))</span>
+                                                                                    </label>
+
+                                                                                    @if (step.ExecutionType == AutomationStepExecutionType.AIAssisted || param.IsTemplate)
+                                                                                    {
+                                                                                        <MudTextField T="string" @bind-Value="@param.Value" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="1" Class="@($"max-h-24 min-h-10 w-full param-template-field{(param.IsTemplate ? " param-template-on" : "")}")" Adornment="@(step.ExecutionType == AutomationStepExecutionType.Direct ? Adornment.End : Adornment.None)" AdornmentIcon="@Icons.Material.Filled.DataObject" AdornmentColor="@(param.IsTemplate ? Color.Primary : Color.Default)" AdornmentTooltip="@(L["UseTemplateValue"] + " {{AvailableData}}")" AdornmentAriaLabel="@param.Name" OnAdornmentClick="@(() => ParamIsTemplateChangedCallback(param).InvokeAsync(!param.IsTemplate))"/>
+                                                                                    }
+                                                                                    else if (new[] { "System.DateTime", "System.DateTimeOffset", "System.DateOnly", "System.TimeSpan", "System.TimeOnly" }.Contains(kernelParam.Type))
+                                                                                    {
+                                                                                        if (kernelParam.Type is "System.TimeSpan" or "System.TimeOnly")
+                                                                                        {
+                                                                                            <MudTimePicker Time="@GetTimeParamValue(param)" TimeChanged="@ParamTimeChanged(param)" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                                                        }
+                                                                                        else
+                                                                                        {
+                                                                                            <MudDatePicker Date="@(TypeConversionHelper.ChangeType<DateTime?>(param.Value))" DateChanged="@ParamDateChanged(param)" DateFormat="@(kernelParam.Type == "System.DateOnly" ? "d" : "g")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                                                        }
+                                                                                    }
+                                                                                    else if (kernelParam.SimplifiedType == "boolean")
+                                                                                    {
+                                                                                        <div class="flex flex-row items-center justify-start gap-3 py-1">
+                                                                                            <MudSwitch T="bool" Value="@(TypeConversionHelper.ChangeType<bool>(param.Value))" ValueChanged="@BoolParamSwitchChanged(param)" Color="Color.Primary"/>
+                                                                                            <span class="text-sm">@(TypeConversionHelper.ChangeType<bool>(param.Value) ? L["Yes"] : L["No"])</span>
+                                                                                        </div>
+                                                                                    }
+                                                                                    else if (kernelParam is { SimplifiedType: "enum", EnumValues.Count: > 0 })
+                                                                                    {
+                                                                                        <MudSelect T="string?" @bind-Value="@param.Value" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="w-full">
+                                                                                            @foreach (var enumItem in kernelParam.EnumValues)
+                                                                                            {
+                                                                                                <MudSelectItem Value="@enumItem.Value">@enumItem.Name</MudSelectItem>
+                                                                                            }
+                                                                                        </MudSelect>
+                                                                                    }
+                                                                                    else if (kernelParam.SimplifiedType == "number")
+                                                                                    {
+                                                                                        <MudTextField T="string" @bind-Value="@param.Value" Variant="Variant.Outlined" Margin="Margin.Dense" Class="@($"w-full param-template-field{(param.IsTemplate ? " param-template-on" : "")}")" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.DataObject" AdornmentColor="@(param.IsTemplate ? Color.Primary : Color.Default)" AdornmentTooltip="@(L["UseTemplateValue"] + " {{AvailableData}}")" AdornmentAriaLabel="@param.Name" OnAdornmentClick="@(() => ParamIsTemplateChangedCallback(param).InvokeAsync(!param.IsTemplate))"/>
+                                                                                    }
+                                                                                    else if (kernelParam.SimplifiedType == "string")
+                                                                                    {
+                                                                                        <MudTextField T="string" @bind-Value="@param.Value" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="1" Class="@($"max-h-24 min-h-10 w-full param-template-field{(param.IsTemplate ? " param-template-on" : "")}")" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.DataObject" AdornmentColor="@(param.IsTemplate ? Color.Primary : Color.Default)" AdornmentTooltip="@(L["UseTemplateValue"] + " {{AvailableData}}")" AdornmentAriaLabel="@param.Name" OnAdornmentClick="@(() => ParamIsTemplateChangedCallback(param).InvokeAsync(!param.IsTemplate))"/>
+                                                                                    }
+                                                                                    else if (kernelParam.Type == "System.Byte[]")
+                                                                                    {
+                                                                                        <div class="flex w-full flex-row items-center justify-between gap-2 py-1">
+                                                                                            <InputFile OnChange="@(args => HandleFileUpload(args, param))" class="w-full"/>
+                                                                                            @if (!string.IsNullOrEmpty(param.Value))
+                                                                                            {
+                                                                                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(_ => { param.Value = string.Empty; return Task.CompletedTask; })"/>
+                                                                                            }
+                                                                                        </div>
+                                                                                    }
+                                                                                    else if (kernelParam.IsEnumerableType)
+                                                                                    {
+                                                                                        <StringListInput Values="@DeserializeList(param.Value)" ValuesChanged="@(values => MultipleValuesChanged(values, param))"/>
+                                                                                    }
+                                                                                    else if (kernelParam.Type?.Contains("Dictionary") == true)
+                                                                                    {
+                                                                                        var dict = DeserializeDict(param.Value);
+                                                                                        <div class="flex flex-col gap-2">
+                                                                                            <div class="flex w-full flex-row items-center">
+                                                                                                <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@(_ => { AddDictEntry(dict, param); return Task.CompletedTask; })">@L["Add"]</MudButton>
+                                                                                            </div>
+
+                                                                                            @foreach (var kvp in dict)
+                                                                                            {
+                                                                                                <div class="flex w-full flex-row items-center justify-between gap-3">
+                                                                                                    <div class="w-full flex-1">
+                                                                                                        <label class="mb-1 block text-sm font-medium">@L["Key"]</label>
+                                                                                                        <MudTextField T="string" Value="@kvp.Key" ValueChanged="@(k => UpdateDictKey(dict, kvp.Key, k, param))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                                                                    </div>
+                                                                                                    <div class="w-full flex-1">
+                                                                                                        <label class="mb-1 block text-sm font-medium">@L["Value"]</label>
+                                                                                                        <MudTextField T="string" Value="@kvp.Value" ValueChanged="@(v => UpdateDictValue(dict, kvp.Key, v, param))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                                                                    </div>
+                                                                                                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(_ => { RemoveDictEntry(dict, kvp.Key, param); return Task.CompletedTask; })"/>
+                                                                                                </div>
+                                                                                            }
+                                                                                        </div>
+                                                                                    }
+
+                                                                                    @if (!string.IsNullOrEmpty(kernelParam.Description))
+                                                                                    {
+                                                                                        <p class="mt-1 block text-xs text-muted">@kernelParam.Description</p>
+                                                                                    }
+                                                                                </div>
+                                                                            </div>
+                                                                        }
+                                                                    }
+                                                                </div>
+                                                            }
+                                                            else
+                                                            {
+                                                                <p class="m-0 text-sm text-muted">@(string.IsNullOrWhiteSpace(step.Action) ? L["ActionParametersSelectAction"] : L["ActionParametersNone"])</p>
+                                                            }
+                                                        </section>
+                                                    }
+                                                    <div class="col-span-12 min-w-0 sm:col-span-6">
+                                                        <label class="mb-1 block text-sm font-medium">@L["Dependencies"]</label>
+                                                        <MudSelect T="int" MultiSelection="true" SelectedValues="@GetDependencies(step)" SelectedValuesChanged="@(values => SetDependencies(step, values))" MultiSelectionTextFunc="@GetDependenciesDisplayText" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                            @foreach (var depStep in EditingEntity.Steps.Where(s => s.Order < step.Order).OrderBy(s => s.Order))
+                                                            {
+                                                                <MudSelectItem Value="@depStep.Order">@GetStepTitle(depStep)</MudSelectItem>
+                                                            }
+                                                        </MudSelect>
+                                                    </div>
+                                                    <div class="col-span-12 min-w-0 sm:col-span-6">
+                                                        <label class="mb-1 block text-sm font-medium">@L["Condition"]</label>
+                                                        <MudTextField T="string" @bind-Value="step.Condition" Variant="Variant.Outlined" Margin="Margin.Dense" Class="@($"w-full condition-ai-field{(step.IsConditionAIAssisted ? " condition-ai-on" : "")}")" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Psychology" AdornmentTooltip="@L["UseAIForConditionEvaluation"]" AdornmentAriaLabel="@L["UseAIForConditionEvaluation"]" OnAdornmentClick="@(() => step.IsConditionAIAssisted = !step.IsConditionAIAssisted)"/>
+                                                        <p class="mt-1 block text-xs text-muted">@(step.IsConditionAIAssisted ? L["ConditionAiHelp"] : L["ConditionDirectHelp"])</p>
+                                                    </div>
+                                                    @if (step.ExecutionType == AutomationStepExecutionType.AIAssisted)
+                                                    {
+                                                        <div class="col-span-12 min-w-0">
+                                                            <label class="mb-1 block text-sm font-medium">@L["StepGoalCondition"]</label>
+                                                            <MudTextField T="string" Value="@step.GoalCondition" ValueChanged="@(value => SetGoalCondition(step, value))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                            <p class="mt-1 block text-xs text-muted">@L["StepGoalConditionHelp"]</p>
+                                                            <ValidationMessage For="@(() => step.GoalCondition)" class="oa-field-error"/>
+                                                        </div>
+                                                        @if (!string.IsNullOrWhiteSpace(step.GoalCondition))
+                                                        {
+                                                            <div class="col-span-12 min-w-0 sm:col-span-4">
+                                                                <label class="mb-1 block text-sm font-medium">@L["StepMaxGoalRounds"]</label>
+                                                                <MudNumericField T="int?" @bind-Value="step.MaxGoalRounds" Min="1" Max="@AgentRunLimits.MaxStepIterations" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                                <p class="mt-1 block text-xs text-muted">@L["StepMaxGoalRoundsHelp"]</p>
+                                                                <ValidationMessage For="@(() => step.MaxGoalRounds)" class="oa-field-error"/>
+                                                            </div>
+                                                        }
+                                                    }
+                                                    <div class="col-span-12 min-w-0 sm:col-span-8">
+                                                        <label class="mb-1 block text-sm font-medium">@L["StepForEachItems"]</label>
+                                                        <MudTextField T="string" Value="@step.ForEachItems" ValueChanged="@(value => SetForEachItems(step, value))" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@L["StepForEachItemsPlaceholder"]"/>
+                                                        <p class="mt-1 block text-xs text-muted">@L["StepForEachItemsHelp"]</p>
+                                                    </div>
+                                                    @if (!string.IsNullOrWhiteSpace(step.ForEachItems))
+                                                    {
+                                                        <div class="col-span-12 min-w-0 sm:col-span-4">
+                                                            <label class="mb-1 block text-sm font-medium">@L["StepMaxConcurrency"]</label>
+                                                            <MudNumericField T="int?" @bind-Value="step.MaxConcurrency" Min="1" Max="@AgentRunLimits.MaxStepConcurrency" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                            <p class="mt-1 block text-xs text-muted">@L["StepMaxConcurrencyHelp"]</p>
+                                                            <ValidationMessage For="@(() => step.MaxConcurrency)" class="oa-field-error"/>
+                                                        </div>
+                                                    }
+                                                    @if (step.ExecutionType == AutomationStepExecutionType.Wait)
+                                                    {
+                                                        <div class="col-span-12 min-w-0 sm:col-span-4">
+                                                            <label class="mb-1 block text-sm font-medium">@L["StepWaitSeconds"]</label>
+                                                            <MudNumericField T="int?" @bind-Value="step.WaitSeconds" Min="1" Max="@GetMaxStepTimeoutSeconds()" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                            <p class="mt-1 block text-xs text-muted">@L["StepWaitSecondsHelp"]</p>
+                                                            <ValidationMessage For="@(() => step.WaitSeconds)" class="oa-field-error"/>
+                                                        </div>
+                                                        <div class="col-span-12 min-w-0 sm:col-span-8">
+                                                            <label class="mb-1 block text-sm font-medium">@L["StepWaitUntilCondition"]</label>
+                                                            <MudTextField T="string" Value="@step.WaitUntilCondition" ValueChanged="@(value => SetWaitUntilCondition(step, value))" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                            <p class="mt-1 block text-xs text-muted">@L["StepWaitUntilConditionHelp"]</p>
+                                                            <ValidationMessage For="@(() => step.WaitUntilCondition)" class="oa-field-error"/>
+                                                        </div>
+                                                        @if (!string.IsNullOrWhiteSpace(step.WaitUntilCondition))
+                                                        {
+                                                            <div class="col-span-12 min-w-0 sm:col-span-4">
+                                                                <label class="mb-1 block text-sm font-medium">@L["StepWaitTimeoutSeconds"]</label>
+                                                                <MudNumericField T="int?" @bind-Value="step.WaitTimeoutSeconds" Min="1" Max="@GetMaxStepTimeoutSeconds()" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                                <p class="mt-1 block text-xs text-muted">@L["StepWaitTimeoutSecondsHelp"]</p>
+                                                                <ValidationMessage For="@(() => step.WaitTimeoutSeconds)" class="oa-field-error"/>
+                                                            </div>
+                                                        }
+                                                    }
+                                                    <div class="col-span-12 min-w-0 sm:col-span-4">
+                                                        <label class="mb-1 block text-sm font-medium">@L["StepTimeoutSeconds"]</label>
+                                                        <MudNumericField T="int?" @bind-Value="step.TimeoutSeconds" Min="1" Max="@GetMaxStepTimeoutSeconds()" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                        <p class="mt-1 block text-xs text-muted">@L["StepTimeoutSecondsHelp"]</p>
+                                                        <ValidationMessage For="@(() => step.TimeoutSeconds)" class="oa-field-error"/>
+                                                    </div>
+                                                    <div class="col-span-12 min-w-0 sm:col-span-8">
+                                                        <label class="mb-1 block text-sm font-medium">@L["StepErrorPolicy"]</label>
+                                                        <div class="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="@L["StepErrorPolicy"]">
+                                                            @foreach (var errorPolicy in GetEnumSelectList<AutomationStepErrorPolicy>())
+                                                            {
+                                                                var selected = step.ErrorPolicy == errorPolicy.Value;
+                                                                <button type="button" role="radio" aria-checked="@selected" class="rounded-lg border px-2 py-2 text-center text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset focus-visible:outline-none @(selected ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-900" : "border-slate-300 bg-white text-slate-700 hover:border-emerald-400 hover:bg-emerald-50/60 dark:border-white/15 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5")" @onclick="@(() => step.ErrorPolicy = errorPolicy.Value)">@errorPolicy.Name</button>
+                                                            }
+                                                        </div>
+                                                        <p class="mt-1 block text-xs text-muted">@L["StepErrorPolicyHelp"]</p>
+                                                    </div>
+                                                    @if (step.ErrorPolicy == AutomationStepErrorPolicy.Compensate)
+                                                    {
+                                                        <div class="col-span-12 min-w-0 sm:col-span-6">
+                                                            <label class="mb-1 block text-sm font-medium">@L["CompensateStep"]</label>
+                                                            <MudSelect T="int?" @bind-Value="step.CompensateStepOrder" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                                @foreach (var candidate in EditingEntity.Steps.Where(s => s.Order != step.Order).OrderBy(s => s.Order))
+                                                                {
+                                                                    <MudSelectItem T="int?" Value="@((int?) candidate.Order)">@GetStepTitle(candidate)</MudSelectItem>
+                                                                }
+                                                            </MudSelect>
+                                                            <p class="mt-1 block text-xs text-muted">@L["CompensateStepHelp"]</p>
+                                                            <ValidationMessage For="@(() => step.CompensateStepOrder)" class="oa-field-error"/>
+                                                        </div>
+                                                    }
+                                                    <div class="col-span-12 border-t border-slate-200/70 pt-1 dark:border-white/10">
+                                                        <MudSwitch T="bool" Value="@step.LoopEndOrder.HasValue" ValueChanged="@(value => ToggleLoop(step, value))" Color="Color.Primary" Label="@L["StepIsLoop"]" Class="m-0"/>
+                                                    </div>
+                                                    @if (step.LoopEndOrder.HasValue)
+                                                    {
+                                                        <div class="col-span-12 min-w-0 sm:col-span-4">
+                                                            <label class="mb-1 block text-sm font-medium">@L["StepLoopEndStep"]</label>
+                                                            <MudSelect T="int?" Value="@step.LoopEndOrder" ValueChanged="@(order => SetLoopEnd(step, order))" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                                                @foreach (var candidate in EditingEntity.Steps.Where(s => s.Order > step.Order).OrderBy(s => s.Order))
+                                                                {
+                                                                    <MudSelectItem T="int?" Value="@((int?) candidate.Order)">@GetStepTitle(candidate)</MudSelectItem>
+                                                                }
+                                                            </MudSelect>
+                                                            <p class="mt-1 block text-xs text-muted">@L["StepLoopEndStepHelp"]</p>
+                                                            <ValidationMessage For="@(() => step.LoopEndOrder)" class="oa-field-error"/>
+                                                        </div>
+                                                        <div class="col-span-12 min-w-0 sm:col-span-4">
+                                                            <label class="mb-1 block text-sm font-medium">@L["StepMaxIterations"]</label>
+                                                            <MudNumericField T="int?" @bind-Value="step.MaxIterations" Min="1" Max="@AgentRunLimits.MaxLoopIterations" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                            <p class="mt-1 block text-xs text-muted">@L["StepMaxIterationsHelp"]</p>
+                                                            <ValidationMessage For="@(() => step.MaxIterations)" class="oa-field-error"/>
+                                                        </div>
+                                                        <div class="col-span-12 min-w-0 sm:col-span-4">
+                                                            <label class="mb-1 block text-sm font-medium">@L["StepUntilCondition"]</label>
+                                                            <MudTextField T="string" @bind-Value="step.UntilCondition" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                            <p class="mt-1 block text-xs text-muted">@L["StepUntilConditionHelp"]</p>
+                                                            <ValidationMessage For="@(() => step.UntilCondition)" class="oa-field-error"/>
+                                                        </div>
+                                                    }
+                                                </div>
                                             </div>
-                                            }
-                                            else
-                                            {
-                                                <p class="m-0 text-sm text-muted">@(string.IsNullOrWhiteSpace(step.Action) ? L["ActionParametersSelectAction"] : L["ActionParametersNone"])</p>
-                                            }
-                                        </section>
-                                    </div>
+                                        </div>
                                     }
-                                    </div>
-                                </div>
-                            </div>
-                                }
                                 </div>
                             }
                             <div class="relative z-10 flex items-center gap-2 pl-3">
@@ -755,10 +762,10 @@
                                 <span class="ml-[21px] flex h-2.5 w-2.5 shrink-0 rounded-full bg-slate-300 dark:bg-white/25"></span>
                             </div>
                         </div>
-                        }
                     }
-                    </div>
-                </section>
+                }
+            </div>
+        </section>
 
         @if (!IsNew)
         {

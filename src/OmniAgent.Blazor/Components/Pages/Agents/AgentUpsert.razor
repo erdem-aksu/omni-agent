@@ -90,6 +90,17 @@
                         }
                     }
                 </MudMenu>
+                <MudMenu Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.MoreVert" Label="@L["ManageAgent"]">
+                    <MudMenuItem Icon="@Icons.Material.Filled.Share" OnClick="@ShareAgentAsync">@L["ShareAgent"]</MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Filled.Groups" OnClick="@OpenApproversAsync">@L["Approvers"]</MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Filled.FileDownload" Href="@($"/api/library/export/{EditingEntity.Id}")">@L["ExportRecipe"]</MudMenuItem>
+                    @if (CanManageAgents)
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Filled.VpnKey" OnClick="@RegenerateClientTokenAsync">@L["RegenerateAgentToken"]</MudMenuItem>
+                    }
+                    <MudDivider/>
+                    <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="@DeleteAgentAsync">@L["Delete"]</MudMenuItem>
+                </MudMenu>
             </section>
         }
 

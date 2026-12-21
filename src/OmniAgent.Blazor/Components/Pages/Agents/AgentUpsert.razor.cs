@@ -7,13 +7,16 @@ using FluentValidation;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
+using MudBlazor;
 using OmniAgent.Agents;
+using OmniAgent.Blazor.Components.Pages.Nodes;
 using OmniAgent.Blazor.Components.Shared;
 using OmniAgent.Data;
 using OmniAgent.Identity;
-using OmniAgent.Permissions;
 using OmniAgent.Nodes;
+using OmniAgent.Permissions;
 using OmniAgent.Settings;
+using OmniAgent.Sharing;
 
 namespace OmniAgent.Blazor.Components.Pages.Agents;
 
@@ -586,6 +589,86 @@ public partial class AgentUpsert
     private Task StartAgentClick(MouseEventArgs _args) => StartAgentAsync();
 
     private Task RefreshClick(MouseEventArgs _args) => RefreshData();
+
+    private Task ShareAgentAsync() =>
+        AppDialogService.OpenAsync<ResourceShareModal>(
+            $"{L["ShareAgent"]} - {EditingEntity!.Name}",
+            new Dictionary<string, object?>
+            {
+                { nameof(ResourceShareModal.ResourceType), ResourceType.Agent },
+                { nameof(ResourceShareModal.ResourceId), EditingEntity.Id!.Value }
+            },
+            options: new DialogOptions
+            {
+                MaxWidth = MaxWidth.Small,
+                FullWidth = true
+            }
+        );
+
+    private Task OpenApproversAsync() =>
+        AppDialogService.OpenAsync<AgentApproversModal>(
+            $"{L["Approvers"]} - {EditingEntity!.Name}",
+            new Dictionary<string, object?>
+            {
+                { nameof(AgentApproversModal.AgentId), EditingEntity.Id!.Value }
+            },
+            options: new DialogOptions
+            {
+                MaxWidth = MaxWidth.Small,
+                FullWidth = true
+            }
+        );
+
+    private async Task RegenerateClientTokenAsync()
+    {
+        if (!await Message.Confirm(L["RegenerateAgentTokenConfirmation"]))
+        {
+            return;
+        }
+
+        try
+        {
+            var token = await AgentAppService.RegenerateClientTokenAsync(EditingEntity!.Id!.Value);
+
+            await AppDialogService.OpenAsync<NodeTokenModal>(
+                L["AgentClientToken"],
+                new Dictionary<string, object?>
+                {
+                    { nameof(NodeTokenModal.Token), token },
+                    { nameof(NodeTokenModal.TokenLabel), L["AgentClientToken"].Value },
+                    { nameof(NodeTokenModal.HelpText), L["AgentClientTokenHelp"].Value }
+                },
+                options: new DialogOptions
+                {
+                    MaxWidth = MaxWidth.Small,
+                    FullWidth = true
+                }
+            );
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
+    }
+
+    private async Task DeleteAgentAsync()
+    {
+        if (!await Message.Confirm(L["DeleteConfirmationMessage", EditingEntity!.Name]))
+        {
+            return;
+        }
+
+        try
+        {
+            await AgentAppService.DeleteAsync(EditingEntity.Id!.Value);
+
+            NavigationManager.NavigateTo("/agents");
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
+    }
 
     private async Task UpgradeAgentVersionAsync()
     {

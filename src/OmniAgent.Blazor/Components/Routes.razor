@@ -10,7 +10,10 @@
     <Found Context="routeData">
         <AuthorizeRouteView RouteData="@routeData">
             <Authorizing>
-                <Loading IsLoading="true" IsDark="@AppThemeService.IsDarkMode"/>
+                @if (_showInitialLoading)
+                {
+                    <Loading IsLoading="true" IsDark="@AppThemeService.IsDarkMode"/>
+                }
             </Authorizing>
             <NotAuthorized>
                 <RedirectToLogin/>
@@ -18,3 +21,18 @@
         </AuthorizeRouteView>
     </Found>
 </Router>
+
+@code {
+
+    // The full-screen loader covers the initial load; later navigations keep the current page visible.
+    private bool _showInitialLoading = true;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _showInitialLoading = false;
+        }
+    }
+
+}

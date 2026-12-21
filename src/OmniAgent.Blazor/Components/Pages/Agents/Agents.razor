@@ -68,8 +68,10 @@
                         </span>
                         <div class="min-w-0 flex-1">
                             <a href="@(item.IsShared ? "/chat" : $"/agents/{item.Id}")" class="line-clamp-1 font-semibold leading-snug text-card-foreground after:absolute after:inset-0 after:content-['']">@item.Name</a>
-                            <span class="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
-                                <span class="inline-block h-2 w-2 shrink-0 rounded-full @GetStatusDotClass(item.Status)"></span>@GetStatusName(item.Status)
+                            <span class="mt-1 flex items-center gap-1.5">
+                                <span class="@($"oa-badge gap-1 {GetStatusBadgeClass(item.Status)}")">
+                                    <i class="material-icons text-[13px] leading-none">circle</i>@GetStatusName(item.Status)
+                                </span>
                             </span>
                             @if (item.IsShared)
                             {
@@ -130,31 +132,7 @@
                         }
                     </div>
 
-                    @if (CanViewAllAgents)
-                    {
-                        <div class="mt-auto flex flex-col gap-0.5 text-xs text-muted">
-                            @if (!string.IsNullOrEmpty(item.UserName))
-                            {
-                                <span class="inline-flex items-center gap-1.5 truncate">
-                                    <i class="material-icons text-sm leading-none">person</i>@item.UserName
-                                </span>
-                            }
-                            @if (!string.IsNullOrEmpty(item.UserEmail))
-                            {
-                                <span class="inline-flex items-center gap-1.5 truncate">
-                                    <i class="material-icons text-sm leading-none">mail</i>@item.UserEmail
-                                </span>
-                            }
-                            @if (!string.IsNullOrEmpty(item.ServerName))
-                            {
-                                <span class="inline-flex items-center gap-1.5 truncate">
-                                    <i class="material-icons text-sm leading-none">dns</i>@item.ServerName
-                                </span>
-                            }
-                        </div>
-                    }
-
-                    <div class="@(CanViewAllAgents ? "" : "mt-auto ")grid grid-cols-2 gap-3 border-t border-slate-200/70 pt-3 text-xs text-muted dark:border-white/10">
+                    <div class="mt-auto flex flex-wrap items-end gap-x-6 gap-y-2 border-t border-slate-200/70 pt-3 text-xs text-muted dark:border-white/10">
                         <div class="min-w-0">
                             <div class="text-[11px] uppercase tracking-wide">@L["CreationDate"]</div>
                             <div class="truncate">@FormatDateTime(item.CreationTime)</div>
@@ -163,6 +141,18 @@
                             <div class="text-[11px] uppercase tracking-wide">@L["ModificationDate"]</div>
                             <div class="truncate">@FormatDateTime(item.LastModificationTime)</div>
                         </div>
+                        @if (CanViewAllAgents && !string.IsNullOrEmpty(item.UserName))
+                        {
+                            <div class="ml-auto flex min-w-0 items-center gap-1.5">
+                                <i class="material-icons text-sm leading-none">person</i>
+                                <span class="truncate">@item.UserName</span>
+                                @if (!string.IsNullOrEmpty(item.ServerName))
+                                {
+                                    <span class="opacity-60">·</span>
+                                    <span class="truncate">@item.ServerName</span>
+                                }
+                            </div>
+                        }
                     </div>
                 </div>
             }

@@ -296,13 +296,12 @@ public partial class Agents
 
     private string GetStatusName(AgentStatus status) => status.GetLocalizedName(L);
 
-    private static string GetStatusDotClass(AgentStatus status) => status switch
+    private static string GetStatusBadgeClass(AgentStatus status) => status switch
     {
-        AgentStatus.Running => "bg-emerald-500",
-        AgentStatus.Error => "bg-red-500",
-        AgentStatus.Creating or AgentStatus.Restarting => "bg-amber-500 animate-pulse",
-        AgentStatus.Suspended => "bg-amber-500",
-        AgentStatus.Stopped => "bg-slate-500",
-        _ => "bg-slate-300 dark:bg-white/20"
+        AgentStatus.Running => "oa-badge-success",
+        AgentStatus.Error => "oa-badge-danger",
+        AgentStatus.Creating or AgentStatus.Restarting or AgentStatus.Suspended => "oa-badge-warning",
+        AgentStatus.Stopped => "oa-badge-light",
+        _ => "oa-badge-light"
     };
 }
