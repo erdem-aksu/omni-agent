@@ -46,6 +46,9 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: ${APP_RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${APP_RABBITMQ_PASSWORD}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     labels:
       - traefik.enable=true
       - traefik.http.middlewares.rabbitmq-${COMPOSE_PROJECT_NAME}-redirectscheme.redirectscheme.scheme=https
