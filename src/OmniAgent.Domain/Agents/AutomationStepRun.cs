@@ -13,9 +13,9 @@ public class AutomationStepRun : Entity<Guid>
 
     public string Name { get; set; } = null!;
 
-    public Guid TargetAgentId { get; set; }
+    public Guid? TargetAgentId { get; set; }
 
-    public string TargetAgentName { get; set; } = null!;
+    public string? TargetAgentName { get; set; }
 
     public Guid AgentRunId { get; set; }
 

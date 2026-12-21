@@ -1319,9 +1319,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
-                b.Property<Guid>("AgentId")
-                    .HasColumnType("uuid");
-
                 b.Property<string>("ApiKey")
                     .HasColumnType("text");
 
@@ -1442,9 +1439,10 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Type")
                     .HasColumnType("integer");
 
-                b.HasKey("Id");
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
 
-                b.HasIndex("AgentId");
+                b.HasKey("Id");
 
                 b.HasIndex("IsActive", "NextExecution");
 
@@ -1454,9 +1452,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("OmniAgent.Agents.AutomationRun", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("AgentId")
                     .HasColumnType("uuid");
 
                 b.Property<Guid>("AutomationId")
@@ -1530,8 +1525,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("AgentId");
-
                 b.HasIndex("ParentRunId");
 
                 b.HasIndex("AutomationId", "StartTime");
@@ -1592,11 +1585,10 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
-                b.Property<Guid>("TargetAgentId")
+                b.Property<Guid?>("TargetAgentId")
                     .HasColumnType("uuid");
 
                 b.Property<string>("TargetAgentName")
-                    .IsRequired()
                     .HasMaxLength(256)
                     .HasColumnType("character varying(256)");
 
@@ -4279,25 +4271,8 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("OmniAgent.Agents.Automation", b =>
-            {
-                b.HasOne("OmniAgent.Agents.Agent", "Agent")
-                    .WithMany("Automations")
-                    .HasForeignKey("AgentId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.Navigation("Agent");
-            });
-
         modelBuilder.Entity("OmniAgent.Agents.AutomationRun", b =>
             {
-                b.HasOne("OmniAgent.Agents.Agent", null)
-                    .WithMany()
-                    .HasForeignKey("AgentId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
                 b.HasOne("OmniAgent.Agents.Automation", null)
                     .WithMany()
                     .HasForeignKey("AutomationId")
@@ -4801,8 +4776,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("OmniAgent.Agents.Agent", b =>
             {
-                b.Navigation("Automations");
-
                 b.Navigation("Knowledges");
 
                 b.Navigation("LibraryAutomation");

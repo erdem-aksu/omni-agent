@@ -12,8 +12,6 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
 {
     public string ConcurrencyStamp { get; set; } = null!;
 
-    public Guid AgentId { get; set; }
-
     public string Name { get; set; } = null!;
 
     public string Description { get; set; } = null!;
@@ -70,7 +68,6 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
         var clone = new AutomationDto
         {
             Id = Id,
-            AgentId = AgentId,
             Name = Name,
             Description = Description,
             Type = Type,

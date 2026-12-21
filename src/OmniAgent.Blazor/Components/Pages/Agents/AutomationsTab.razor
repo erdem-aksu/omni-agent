@@ -5,12 +5,12 @@
 <div class="mb-5 flex items-start justify-between flex-wrap gap-3">
     <div>
         <h3 class="text-lg font-semibold tracking-tight">@L["Automations"]</h3>
-        <p class="mt-0.5 text-sm text-muted">@L["AutomationsDescription"]</p>
+        <p class="mt-0.5 text-sm text-muted">@L["AutomationsTargetingAgent"]</p>
     </div>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircleOutline" OnClick="@AddAutomationClick">@L["AddAutomation"]</MudButton>
 </div>
 
-@if (Agent.Automations.Count > 0)
+@if (_automations.Count > 0)
 {
     var automations = GetFilteredAutomations();
     var pageIndex = Math.Min(_page, Math.Max(0, (automations.Count - 1) / _pageSize));
@@ -35,13 +35,13 @@
                         <span class="@($"oa-badge {(automation.IsActive ? "oa-badge-success" : "oa-badge-light")}")">@(automation.IsActive ? L["Active"] : L["Inactive"])</span>
                     </Badges>
                     <Actions>
-                        @if (automation.Type == AutomationType.Manual && automation.IsActive && automation.Id.HasValue)
+                        @if (automation.Type == AutomationType.Manual && automation.IsActive)
                         {
-                            <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@(() => TriggerManualAutomationAsync(automation.Id!.Value))">@L["Run"]</MudButton>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@(() => TriggerManualAutomationAsync(automation.Id))">@L["Run"]</MudButton>
                         }
-                        @if (automation.Status == AutomationStatus.AwaitingPlanApproval && automation.Id.HasValue)
+                        @if (automation.Status == AutomationStatus.AwaitingPlanApproval)
                         {
-                            <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" StartIcon="@Icons.Material.Filled.CheckCircle" OnClick="@(() => ApprovePlanAsync(automation.Id!.Value))">@L["ApprovePlan"]</MudButton>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" StartIcon="@Icons.Material.Filled.CheckCircle" OnClick="@(() => ApprovePlanAsync(automation.Id))">@L["ApprovePlan"]</MudButton>
                         }
                         <ItemActionsMenu OnEdit="@(() => OpenAutomation(automation))" OnDelete="@(() => DeleteAutomation(automation))"/>
                     </Actions>
@@ -54,10 +54,6 @@
                             <div>
                                 <dt>@L["Status"]</dt>
                                 <dd><span class="@($"oa-badge {GetStatusBadgeClass(automation.Status)}")">@automation.Status.GetLocalizedName(L)</span></dd>
-                            </div>
-                            <div>
-                                <dt>@L["Priority"]</dt>
-                                <dd>@automation.Priority.GetLocalizedName(L)</dd>
                             </div>
                         </dl>
                     </ChildContent>

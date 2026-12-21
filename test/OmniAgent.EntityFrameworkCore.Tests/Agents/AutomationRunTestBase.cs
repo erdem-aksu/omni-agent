@@ -73,6 +73,40 @@ public abstract class AutomationRunTestBase : OmniAgentEntityFrameworkCoreTestBa
             await Runs.UpdateAsync(run, autoSave: true);
         });
 
+    protected async Task<Agent> CreateAgentAsync(Guid userId) =>
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var userRepository = ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>();
+
+            if (!await userRepository.AnyAsync(x => x.Id == userId))
+            {
+                await userRepository.InsertAsync(new IdentityUser(userId, $"user-{userId:N}", $"{userId:N}@test.local"), autoSave: true);
+            }
+
+            var node = new Node
+            {
+                Name = $"node-{Guid.NewGuid():N}",
+                Host = "localhost",
+                Config = "{}",
+                MaxAgents = 10
+            };
+
+            await ServiceProvider.GetRequiredService<IRepository<Node, Guid>>().InsertAsync(node, autoSave: true);
+
+            var agent = new Agent(Guid.NewGuid())
+            {
+                Name = $"agent-{Guid.NewGuid():N}",
+                Version = "latest",
+                Status = AgentStatus.Stopped,
+                UserId = userId,
+                NodeId = node.Id
+            };
+
+            await Agents.InsertAsync(agent, autoSave: true);
+
+            return agent;
+        });
+
     protected async Task<List<Agent>> CreateAgentsAsync(int count) =>
         await WithUnitOfWorkAsync(async () =>
         {
@@ -123,14 +157,14 @@ public abstract class AutomationRunTestBase : OmniAgentEntityFrameworkCoreTestBa
             {
                 var automation = new Automation
                 {
-                    AgentId = agentId,
+                    UserId = CurrentUserId,
                     Name = $"automation-{Guid.NewGuid():N}",
                     Description = "Runs the automation.",
                     Type = nextExecution == null ? AutomationType.Manual : AutomationType.Scheduled,
                     IsActive = true,
                     NextExecution = nextExecution,
                     Interval = interval,
-                    Steps = [.. steps],
+                    Steps = steps.Select(x => EnsureTarget(x, agentId)).ToList(),
                     Timeout = TimeSpan.FromHours(1)
                 };
 
@@ -139,6 +173,13 @@ public abstract class AutomationRunTestBase : OmniAgentEntityFrameworkCoreTestBa
                 return automation;
             }
         );
+
+    private static AutomationStep EnsureTarget(AutomationStep step, Guid agentId)
+    {
+        step.TargetAgentId ??= agentId;
+
+        return step;
+    }
 
     protected async Task<AutomationRun> QueueRunAsync(params AutomationStep[] steps)
     {

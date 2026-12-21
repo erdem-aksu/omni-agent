@@ -23,6 +23,7 @@ public class LibraryAutomationCreatedAppService : OmniAgentAppService, ILibraryA
     private readonly IRepository<LibraryAutomation, Guid> _templateRepository;
     private readonly IRepository<LibraryAutomationCategory, Guid> _categoryRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
+    private readonly IRepository<Automation, Guid> _automationRepository;
     private readonly IBlobContainer _blobContainer;
     private readonly IFileUrlProvider _fileUrlProvider;
     private readonly LibraryAutomationFromAgentBuilder _templateBuilder;
@@ -32,6 +33,7 @@ public class LibraryAutomationCreatedAppService : OmniAgentAppService, ILibraryA
         IRepository<LibraryAutomation, Guid> templateRepository,
         IRepository<LibraryAutomationCategory, Guid> categoryRepository,
         IRepository<Agent, Guid> agentRepository,
+        IRepository<Automation, Guid> automationRepository,
         IBlobContainer blobContainer,
         IFileUrlProvider fileUrlProvider,
         LibraryAutomationFromAgentBuilder templateBuilder,
@@ -40,6 +42,7 @@ public class LibraryAutomationCreatedAppService : OmniAgentAppService, ILibraryA
         _templateRepository = templateRepository;
         _categoryRepository = categoryRepository;
         _agentRepository = agentRepository;
+        _automationRepository = automationRepository;
         _blobContainer = blobContainer;
         _fileUrlProvider = fileUrlProvider;
         _templateBuilder = templateBuilder;
@@ -216,7 +219,6 @@ public class LibraryAutomationCreatedAppService : OmniAgentAppService, ILibraryA
             .Include(x => x.ModelConfig)
             .Include(x => x.McpServers)
             .Include(x => x.Plugins)
-            .Include(x => x.Automations)
         ) ?? throw new EntityNotFoundException(typeof(Agent), agentId);
 
         var template = await _templateRepository.FindAsync(x => x.AgentId == agentId)
@@ -330,7 +332,11 @@ public class LibraryAutomationCreatedAppService : OmniAgentAppService, ILibraryA
             template.Status = input.Status;
         }
 
-        _templateBuilder.BuildLibraryAutomationFromAgent(template, agent);
+        var automations = (await _automationRepository.GetListAsync())
+            .Where(x => x.GetTargetAgentIds().Contains(agent.Id))
+            .ToList();
+
+        _templateBuilder.BuildLibraryAutomationFromAgent(template, agent, automations);
 
         if (isNew)
         {

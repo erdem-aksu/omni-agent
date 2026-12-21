@@ -275,10 +275,11 @@ public class AgentRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 
         var automation = new Automation
         {
-            AgentId = agent.Id,
+            UserId = CurrentUserId,
             Name = "Nightly",
             Description = "Runs",
-            MaxConsecutiveFailures = maxConsecutiveFailures
+            MaxConsecutiveFailures = maxConsecutiveFailures,
+            Steps = [new AutomationStep { Order = 1, Name = "Run", TargetAgentId = agent.Id }]
         };
 
         await Automations.InsertAsync(automation, autoSave: true);

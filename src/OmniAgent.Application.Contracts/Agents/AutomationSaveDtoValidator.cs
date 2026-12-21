@@ -8,7 +8,6 @@ public class AutomationSaveDtoValidator : FluentValidatorBase<AutomationSaveDto>
 {
     public AutomationSaveDtoValidator(IAbpLazyServiceProvider lazyServiceProvider) : base(lazyServiceProvider)
     {
-        RuleFor(t => t.AgentId).NotEmpty();
         RuleFor(t => t.Automation).SetValidator(new AutomationUpsertDtoValidator(LazyServiceProvider));
     }
 }

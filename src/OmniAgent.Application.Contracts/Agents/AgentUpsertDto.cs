@@ -35,8 +35,6 @@ public class AgentUpsertDto : EntityDto<Guid?>, IHasConcurrencyStamp
 
     public List<AgentToolPolicyRule> ToolPolicies { get; set; } = [];
 
-    public List<AutomationUpsertDto> Automations { get; set; } = [];
-
     public List<Guid>? SkillIds { get; set; }
 
     /// <summary>

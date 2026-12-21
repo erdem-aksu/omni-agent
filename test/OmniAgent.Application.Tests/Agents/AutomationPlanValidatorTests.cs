@@ -64,7 +64,7 @@ public class AutomationPlanValidatorTests
 
         AutomationPlanValidator.Validate(kernel, [step]);
 
-        step.Description.ShouldContain("[Runs the local tool 'Local-Run' directly]");
+        step.Description.ShouldNotBeNull().ShouldContain("[Runs the local tool 'Local-Run' directly]");
     }
 
     [Fact]

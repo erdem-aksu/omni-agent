@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -63,7 +64,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
 
                 (await Automations.GetAsync(automation.Id)).Status.ShouldBe(AutomationStatus.Pending);
                 var rerun = reruns.ShouldHaveSingleItem();
-                rerun.AgentId.ShouldBe(automation.AgentId);
+                rerun.AgentId.ShouldBe(GetTargetAgentId(automation));
                 rerun.AutomationId.ShouldBe(automation.Id);
                 rerun.TriggerEventName.ShouldBe(run.TriggerEventName);
                 rerun.EventData.ShouldBe(run.TriggerEventData);
@@ -164,7 +165,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
-                await ShareAgentAsync(automation.AgentId, ResourceCapability.View);
+                await ShareAgentAsync(GetTargetAgentId(automation), ResourceCapability.View);
                 var run = await CreateRunAsync(automation);
                 var reruns = new List<AutomationRerunEventData>();
 
@@ -188,7 +189,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
-                await ShareAgentAsync(automation.AgentId);
+                await ShareAgentAsync(GetTargetAgentId(automation));
                 var run = await CreateRunAsync(automation);
                 var reruns = new List<AutomationRerunEventData>();
 
@@ -212,7 +213,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
-                await ShareAgentAsync(automation.AgentId, ResourceCapability.View);
+                await ShareAgentAsync(GetTargetAgentId(automation), ResourceCapability.View);
                 var run = await CreateRunAsync(automation, AgentRunStatus.Failed, CompletedStep());
                 var resumes = new List<AutomationResumeEventData>();
 
@@ -278,7 +279,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
-                await ShareAgentAsync(automation.AgentId);
+                await ShareAgentAsync(GetTargetAgentId(automation));
                 var run = await CreateRunAsync(automation, AgentRunStatus.Failed, CompletedStep());
                 var resumes = new List<AutomationResumeEventData>();
 
@@ -302,7 +303,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
-                await ShareAgentAsync(automation.AgentId);
+                await ShareAgentAsync(GetTargetAgentId(automation));
                 var run = await CreateRunAsync(automation, AgentRunStatus.Running);
                 var reruns = new List<AutomationRerunEventData>();
 
@@ -315,7 +316,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
 
                 await ServiceProvider.GetRequiredService<IRepository<ResourceShare, Guid>>()
                     .DeleteAsync(
-                        x => x.ResourceType == ResourceType.Agent && x.ResourceId == automation.AgentId,
+                        x => x.ResourceType == ResourceType.Agent && x.ResourceId == GetTargetAgentId(automation),
                         autoSave: true
                     );
 
@@ -341,7 +342,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
-                await ShareAgentAsync(automation.AgentId, ResourceCapability.View);
+                await ShareAgentAsync(GetTargetAgentId(automation), ResourceCapability.View);
                 var run = await CreateRunAsync(automation, AgentRunStatus.Running);
 
                 await Should.ThrowAsync<EntityNotFoundException>(() => RunService.CancelAsync(run.Id));
@@ -398,7 +399,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
 
                 (await Runs.GetAsync(run.Id)).Status.ShouldBe(AgentRunStatus.Cancelled);
                 var cancel = cancels.ShouldHaveSingleItem();
-                cancel.AgentId.ShouldBe(automation.AgentId);
+                cancel.AgentId.ShouldBe(GetTargetAgentId(automation));
                 cancel.RunId.ShouldBe(run.Id);
             }
         );
@@ -449,12 +450,13 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
 
         var automation = new Automation
         {
-            AgentId = agent.Id,
+            UserId = ownerId,
             Name = $"automation-{Guid.NewGuid():N}",
             Description = "Runs",
             Type = type,
             IsActive = true,
-            Status = AutomationStatus.Completed
+            Status = AutomationStatus.Completed,
+            Steps = [new AutomationStep { Order = 1, Name = "Step 1", TargetAgentId = agent.Id }]
         };
 
         await Automations.InsertAsync(automation, autoSave: true);
@@ -469,7 +471,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
     {
         var run = new AgentRun(Guid.NewGuid())
         {
-            AgentId = automation.AgentId,
+            AgentId = GetTargetAgentId(automation),
             AutomationId = automation.Id,
             AutomationName = automation.Name,
             TriggerType = automation.Type,
@@ -488,6 +490,9 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
 
         return Runs.InsertAsync(run, autoSave: true);
     }
+
+    private static Guid GetTargetAgentId(Automation automation) =>
+        automation.Steps.First(x => x.TargetAgentId.HasValue).TargetAgentId!.Value;
 
     private static AgentStepRun CompletedStep() =>
         new(Guid.NewGuid())

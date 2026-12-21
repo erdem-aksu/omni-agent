@@ -2,16 +2,26 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Localization;
 using OmniAgent.Clock;
 using OmniAgent.Localization;
+using OmniAgent.Sharing;
 using Shouldly;
+using Volo.Abp.Authorization.Permissions;
+using Volo.Abp.Domain.Repositories;
 using Xunit;
 
 namespace OmniAgent.Agents;
 
 public class AutomationRunDispatchTests : AutomationRunTestBase
 {
+    // The test base allows everything; this class needs the real permission checks for the share test.
+    protected override void AfterAddApplication(IServiceCollection services)
+    {
+        services.Replace(ServiceDescriptor.Transient<IPermissionChecker, PermissionChecker>());
+    }
+
     [Fact]
     public async Task Dispatch_should_complete_a_step_and_release_the_next_one()
     {
@@ -151,7 +161,7 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         var step = stored.Steps.Single();
 
         stored.Status.ShouldBe(AutomationRunStatus.Failed);
-        stored.ErrorMessage.ShouldBe(localizer["AutomationTargetAgentOffline", step.TargetAgentName].Value);
+        stored.ErrorMessage.ShouldBe(localizer["AutomationTargetAgentOffline", step.TargetAgentName!].Value);
         step.Status.ShouldBe(AutomationStepStatus.Failed);
     }
 
@@ -197,7 +207,7 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         stored.Status.ShouldBe(AutomationRunStatus.Cancelled);
         stored.Steps.ShouldAllBe(x => x.Status == AutomationStepStatus.Cancelled);
         (await GetRunAsync(child.Id)).Status.ShouldBe(AutomationRunStatus.Cancelled);
-        Dispatcher.Cancelled.ShouldContain((step.TargetAgentId, step.AgentRunId));
+        Dispatcher.Cancelled.ShouldContain((step.TargetAgentId!.Value, step.AgentRunId));
     }
 
     [Fact]
@@ -263,5 +273,77 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         stored.Status.ShouldBe(AutomationRunStatus.Failed);
         stored.ErrorMessage.ShouldBe("boom");
         stored.Steps.Single(x => x.Order == 3).Status.ShouldBe(AutomationStepStatus.Completed);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_use_the_target_agent_of_each_step()
+    {
+        var agents = await CreateAgentsAsync(2);
+        var first = Step(1);
+        first.TargetAgentId = agents[0].Id;
+        var second = Step(2);
+        second.TargetAgentId = agents[1].Id;
+        var automation = await CreateAutomationAsync(
+            agents[0].Id,
+            DateTime.UtcNow.AddMinutes(-1),
+            new DateTimeExpression(TimeSpan.FromMinutes(5)),
+            first,
+            second
+        );
+
+        await RunSchedulerAsync();
+
+        var run = await GetRunForAutomationAsync(automation.Id);
+        run.Steps.OrderBy(x => x.Order).Select(x => x.TargetAgentId).ShouldBe([agents[0].Id, agents[1].Id]);
+
+        await DispatchOnceAsync();
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.Select(x => x.TargetAgentId).ShouldBe([agents[0].Id, agents[1].Id]);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_recheck_target_access_and_fail_the_run_when_the_share_is_revoked()
+    {
+        var target = await CreateAgentAsync(Guid.NewGuid());
+        var shareRepository = ServiceProvider.GetRequiredService<IRepository<ResourceShare, Guid>>();
+        var share = await WithUnitOfWorkAsync(
+            () => shareRepository.InsertAsync(
+                new ResourceShare(Guid.NewGuid())
+                {
+                    ResourceType = ResourceType.Agent,
+                    ResourceId = target.Id,
+                    GranteeType = GranteeType.User,
+                    GranteeId = CurrentUserId,
+                    Capabilities = ResourceCapability.Run
+                },
+                autoSave: true
+            )
+        );
+
+        var step = Step(1);
+        step.TargetAgentId = target.Id;
+        var automation = await CreateAutomationAsync(
+            target.Id,
+            DateTime.UtcNow.AddMinutes(-1),
+            new DateTimeExpression(TimeSpan.FromMinutes(5)),
+            step
+        );
+
+        await RunSchedulerAsync();
+
+        var run = await GetRunForAutomationAsync(automation.Id);
+
+        await WithUnitOfWorkAsync(() => shareRepository.DeleteAsync(share));
+
+        var dispatched = await DispatchOnceAsync();
+
+        dispatched.ShouldBe(0);
+        Dispatcher.Dispatched.ShouldBeEmpty();
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Failed);
+        stored.ErrorMessage.ShouldNotBeNullOrWhiteSpace();
+        stored.Steps.Single().Status.ShouldBe(AutomationStepStatus.Failed);
     }
 }

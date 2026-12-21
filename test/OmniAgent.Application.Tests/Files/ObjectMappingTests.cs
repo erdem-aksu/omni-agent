@@ -43,22 +43,7 @@ public class ObjectMappingTests
             Name = "agent-1",
             Node = new Nodes.Node { Kind = Nodes.NodeKind.LocalWorker },
             ModelConfig = new Agents.AgentModelConfig { ApiKey = "secret-key" },
-            ResourceLimits = new Agents.AgentResourceLimits { MemoryLimit = 1024 },
-            Automations =
-            [
-                new Agents.Automation
-                {
-                    Name = "automation-1",
-                    Steps =
-                    [
-                        new Agents.AutomationStep
-                        {
-                            Order = 1,
-                            Parameters = [new Agents.AutomationStepParameter { Name = "p1", Value = "v1" }]
-                        }
-                    ]
-                }
-            ]
+            ResourceLimits = new Agents.AgentResourceLimits { MemoryLimit = 1024 }
         };
 
         var pluginManager = new AgentPluginManager(
@@ -75,8 +60,6 @@ public class ObjectMappingTests
         dto.NodeKind.ShouldBe(Nodes.NodeKind.LocalWorker);
         dto.ModelConfig.ApiKey.ShouldBeNull();
         dto.ResourceLimits.MemoryLimit.ShouldBe(1024);
-        dto.Automations.Count.ShouldBe(1);
-        dto.Automations[0].Steps[0].Parameters[0].Name.ShouldBe("p1");
     }
 
     [Fact]

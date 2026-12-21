@@ -8,9 +8,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
 using MudBlazor;
+using MudBlazor.Extensions;
 using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Blazor.Components.Shared;
 using OmniAgent.Data;
 using OmniAgent.Localization;
 using Shouldly;
@@ -49,8 +51,6 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
             .Returns(
                 new AutomationEditDto
                 {
-                    AgentId = _agentId,
-                    AgentName = "Parent",
                     Automation = new AutomationUpsertDto
                     {
                         Id = _automationId,
@@ -61,6 +61,7 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
                             new AutomationStepUpsertDto
                             {
                                 Order = 1,
+                                TargetAgentId = _agentId,
                                 Name = "Delegate",
                                 Description = "Do it",
                                 ExecutionType = AutomationStepExecutionType.DelegateToAgent,
@@ -105,12 +106,20 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
     }
 
     [Fact]
+    public void Agent_step_should_show_the_target_agent_picker()
+    {
+        var cut = RenderEditor();
+
+        cut.FindComponents<VirtualizedAutocomplete<NameValueDto<Guid>>>().ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public void Delegate_step_should_show_the_target_agent_picker()
     {
         var cut = RenderEditor();
 
         cut.Markup.ShouldContain("DelegateTargetAgent");
-        cut.FindComponents<MudSelect<Guid?>>().Single().Instance.Value.ShouldBe(_targetAgentId);
+        cut.FindComponents<MudSelect<Guid?>>().Single().Instance.GetState(x => x.Value).ShouldBe(_targetAgentId);
     }
 
     [Fact]

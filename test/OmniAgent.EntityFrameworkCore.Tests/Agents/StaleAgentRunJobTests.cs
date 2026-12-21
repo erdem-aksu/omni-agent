@@ -138,9 +138,10 @@ public class StaleAgentRunJobTests : OmniAgentEntityFrameworkCoreTestBase
 
         var automation = new Automation
         {
-            AgentId = agent.Id,
+            UserId = CurrentUserId,
             Name = "Nightly",
-            Description = "Runs"
+            Description = "Runs",
+            Steps = [new AutomationStep { Order = 1, Name = "Run", TargetAgentId = agent.Id }]
         };
 
         await ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>().InsertAsync(automation, autoSave: true);

@@ -229,20 +229,15 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
 
     private async Task<string> SetAutomationActiveAsync(JsonElement parameters)
     {
-        var agentId = GetRequiredGuid(parameters, "agentId");
         var automationId = GetRequiredGuid(parameters, "automationId");
         var isActive = GetBool(parameters, "isActive", true);
 
-        var agent = await _agentAppService.GetAsync(agentId);
-        var automation = agent.Automations.FirstOrDefault(x => x.Id == automationId)
-            ?? throw new UserFriendlyException(L["ChatManagementAutomationNotFound"]);
+        var edit = await _agentAutomationAppService.GetForEditAsync(automationId);
+        edit.Automation.IsActive = isActive;
 
-        automation.IsActive = isActive;
+        await _agentAutomationAppService.SaveAsync(new AutomationSaveDto { Automation = edit.Automation });
 
-        var upsert = MapAgentToUpsert(agent);
-        await _agentAppService.UpsertAsync(upsert);
-
-        return L["ChatPendingActionAutomationActiveUpdated", automation.Name, isActive ? "active" : "inactive"];
+        return L["ChatPendingActionAutomationActiveUpdated", edit.Automation.Name, isActive ? "active" : "inactive"];
     }
 
     private async Task<string> SetPluginEnabledAsync(JsonElement parameters)
@@ -323,19 +318,32 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         }
 
         var upsert = MapAgentToUpsert(agent);
-        upsert.Automations.Add(new AutomationUpsertDto
-        {
-            Name = name,
-            Description = description,
-            Type = automationType,
-            Cron = automationType == AutomationType.Scheduled ? cron : null,
-            TriggerEventName = automationType == AutomationType.EventTriggered ? triggerEventName : null,
-            IsActive = GetBool(parameters, "isActive", true),
-            StepMode = ParseEnum<StepExecutionMode>(GetOptionalString(parameters, "stepMode"), StepExecutionMode.Sequential),
-            Steps = steps
-        });
 
         await _agentAppService.UpsertAsync(upsert);
+
+        foreach (var step in steps.Where(
+                     x => x.TargetAgentId == null && AutomationStepTargetRules.RequiresTargetAgent(x.ExecutionType, x.LoopEndOrder)
+                 ))
+        {
+            step.TargetAgentId = agent.Id;
+        }
+
+        await _agentAutomationAppService.SaveAsync(
+            new AutomationSaveDto
+            {
+                Automation = new AutomationUpsertDto
+                {
+                    Name = name,
+                    Description = description,
+                    Type = automationType,
+                    Cron = automationType == AutomationType.Scheduled ? cron : null,
+                    TriggerEventName = automationType == AutomationType.EventTriggered ? triggerEventName : null,
+                    IsActive = GetBool(parameters, "isActive", true),
+                    StepMode = ParseEnum<StepExecutionMode>(GetOptionalString(parameters, "stepMode"), StepExecutionMode.Sequential),
+                    Steps = steps
+                }
+            }
+        );
 
         return L["ChatPendingActionAutomationCreated", name, agent.Name];
     }
@@ -400,9 +408,20 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
                 ChatSystemPrompt = GetOptionalString(parameters, "chatSystemPrompt")
             },
             Plugins = plugins,
-            Automations = automations,
             McpServers = []
         });
+
+        foreach (var automation in automations)
+        {
+            foreach (var step in automation.Steps.Where(
+                         x => x.TargetAgentId == null && AutomationStepTargetRules.RequiresTargetAgent(x.ExecutionType, x.LoopEndOrder)
+                     ))
+            {
+                step.TargetAgentId = created.Id;
+            }
+
+            await _agentAutomationAppService.SaveAsync(new AutomationSaveDto { Automation = automation });
+        }
 
         return L["ChatPendingActionAgentCreated", created.Name];
     }
@@ -444,7 +463,6 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
             IsEnabled = plugin.IsEnabled,
             Configuration = CleanEncryptedConfiguration(plugin.PluginName, plugin.Configuration)
         }).ToList(),
-        Automations = agent.Automations.Select(MapAutomationToUpsert).ToList(),
         ToolPolicies = agent.ToolPolicies
     };
 
@@ -501,33 +519,10 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         EmbeddingDimension = modelConfig.EmbeddingDimension
     };
 
-    private static AutomationUpsertDto MapAutomationToUpsert(AutomationDto automation) => new()
-    {
-        Id = automation.Id,
-        ConcurrencyStamp = automation.ConcurrencyStamp,
-        Name = automation.Name,
-        Description = automation.Description,
-        Type = automation.Type,
-        Priority = automation.Priority,
-        Status = automation.Status,
-        Cron = automation.Cron,
-        Interval = automation.Interval,
-        StartDate = automation.StartDate,
-        EndDate = automation.EndDate,
-        Steps = automation.Steps.Select(MapStepToUpsert).ToList(),
-        StepMode = automation.StepMode,
-        ContinueOnStepFailure = automation.ContinueOnStepFailure,
-        MaxRetries = automation.MaxRetries,
-        Timeout = automation.Timeout,
-        IsActive = automation.IsActive,
-        DryRun = automation.DryRun,
-        TriggerEventName = automation.TriggerEventName,
-        ApiKey = automation.ApiKey
-    };
-
     private static AutomationStepUpsertDto MapStepToUpsert(AutomationStepDto step) => new()
     {
         Order = step.Order,
+        TargetAgentId = step.TargetAgentId,
         Name = step.Name,
         Description = step.Description,
         Action = step.Action,

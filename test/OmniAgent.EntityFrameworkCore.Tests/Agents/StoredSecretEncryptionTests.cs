@@ -57,6 +57,7 @@ public class StoredSecretEncryptionTests : OmniAgentEntityFrameworkCoreTestBase
             {
                 var db = await GetDbContextAsync();
 
+#pragma warning disable EF1002
                 await db.Database.ExecuteSqlRawAsync(
                     $"UPDATE \"{TableName<Automation>(db)}\" SET \"ApiKey\" = {{0}} WHERE \"Id\" = {{1}}",
                     "legacy-key",
@@ -67,6 +68,7 @@ public class StoredSecretEncryptionTests : OmniAgentEntityFrameworkCoreTestBase
                     "[{\"Name\":\"Authorization\",\"Value\":\"legacy\"}]",
                     server.Id
                 );
+#pragma warning restore EF1002
             }
         );
 
@@ -95,11 +97,12 @@ public class StoredSecretEncryptionTests : OmniAgentEntityFrameworkCoreTestBase
         };
         var automation = new Automation(Guid.NewGuid())
         {
-            AgentId = agent.Id,
+            UserId = userId,
             Name = "api",
             Description = "api",
             Type = AutomationType.Api,
-            ApiKey = ApiKey
+            ApiKey = ApiKey,
+            Steps = [new AutomationStep { Order = 1, Name = "api", TargetAgentId = agent.Id }]
         };
         var server = new AgentMcpServer(Guid.NewGuid())
         {
@@ -110,10 +113,10 @@ public class StoredSecretEncryptionTests : OmniAgentEntityFrameworkCoreTestBase
             IsActive = true,
             Headers = [new NameValue("Authorization", HeaderValue)]
         };
-        agent.Automations.Add(automation);
         agent.McpServers.Add(server);
 
         await ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>().InsertAsync(agent, autoSave: true);
+        await ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>().InsertAsync(automation, autoSave: true);
 
         return (automation, server);
     }
@@ -129,9 +132,11 @@ public class StoredSecretEncryptionTests : OmniAgentEntityFrameworkCoreTestBase
             {
                 var db = await GetDbContextAsync();
 
+#pragma warning disable EF1002
                 return (await db.Database
                     .SqlQueryRaw<string>($"SELECT \"{column}\" AS \"Value\" FROM \"{TableName<TEntity>(db)}\" WHERE \"Id\" = {{0}}", id)
                     .ToListAsync()).Single();
+#pragma warning restore EF1002
             }
         );
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Volo.Abp.DependencyInjection;
@@ -290,6 +291,56 @@ public class AutomationUpsertDtoValidatorTests : OmniAgentApplicationTestBase<Om
         validator.Validate(roundsWithoutGoal).IsValid.ShouldBeFalse();
     }
 
+    [Fact]
+    public void Agent_step_should_require_a_target_agent_but_control_steps_should_not()
+    {
+        var stepValidator = new AutomationStepUpsertDtoValidator(
+            ServiceProvider.GetRequiredService<IAbpLazyServiceProvider>()
+        );
+
+        stepValidator.Validate(
+            new AutomationStepUpsertDto
+            {
+                Order = 1,
+                Name = "A",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                Action = "Local-A"
+            }
+        ).IsValid.ShouldBeFalse();
+
+        stepValidator.Validate(
+            new AutomationStepUpsertDto
+            {
+                Order = 1,
+                Name = "A",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                Action = "Local-A",
+                TargetAgentId = Guid.NewGuid()
+            }
+        ).IsValid.ShouldBeTrue();
+
+        stepValidator.Validate(
+            new AutomationStepUpsertDto
+            {
+                Order = 1,
+                Name = "Wait",
+                ExecutionType = AutomationStepExecutionType.Wait,
+                WaitSeconds = 1
+            }
+        ).IsValid.ShouldBeTrue();
+
+        stepValidator.Validate(
+            new AutomationStepUpsertDto
+            {
+                Order = 1,
+                Name = "Loop",
+                ExecutionType = AutomationStepExecutionType.Direct,
+                LoopEndOrder = 2,
+                MaxIterations = 1
+            }
+        ).IsValid.ShouldBeTrue();
+    }
+
     private static AutomationStepUpsertDto GoalStep(int? maxGoalRounds) =>
         new()
         {
@@ -298,7 +349,8 @@ public class AutomationUpsertDtoValidatorTests : OmniAgentApplicationTestBase<Om
             Description = "Do it",
             ExecutionType = AutomationStepExecutionType.AIAssisted,
             GoalCondition = "StepResults.Step1.Result == \"ok\"",
-            MaxGoalRounds = maxGoalRounds
+            MaxGoalRounds = maxGoalRounds,
+            TargetAgentId = Guid.NewGuid()
         };
 
     private static AutomationUpsertDto CreateAutomation(params AutomationStepUpsertDto[] steps) =>
@@ -310,6 +362,17 @@ public class AutomationUpsertDtoValidatorTests : OmniAgentApplicationTestBase<Om
             Priority = AutomationPriority.Normal,
             Status = AutomationStatus.Pending,
             StepMode = StepExecutionMode.Sequential,
-            Steps = [.. steps]
+            Steps = steps.Select(
+                    step =>
+                    {
+                        if (AutomationStepTargetRules.RequiresTargetAgent(step.ExecutionType, step.LoopEndOrder))
+                        {
+                            step.TargetAgentId ??= Guid.NewGuid();
+                        }
+
+                        return step;
+                    }
+                )
+                .ToList()
         };
 }

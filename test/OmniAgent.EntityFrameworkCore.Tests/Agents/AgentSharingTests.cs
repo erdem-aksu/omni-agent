@@ -71,7 +71,7 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
                     shared.McpServersCount.ShouldBe(0);
 
                     var automations = await AutomationService.GetPagedListAsync(new AutomationListRequestDto());
-                    automations.Items.ShouldHaveSingleItem().IsShared.ShouldBeTrue();
+                    automations.Items.ShouldBeEmpty();
                     (await AutomationService.GetTargetAgentSelectListAsync(new GridPagedResultRequestDto())).Total.ShouldBe(0);
 
                     (await ChatService.GetChatableAgentsAsync()).ShouldHaveSingleItem().IsShared.ShouldBeTrue();
@@ -325,7 +325,7 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
                     await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.DeleteAsync(automationId));
                     await Should.ThrowAsync<EntityNotFoundException>(
                         () => AutomationService.SaveAsync(
-                            new AutomationSaveDto { AgentId = agentId, Automation = ValidAutomation(automationId) }
+                            new AutomationSaveDto { Automation = ValidAutomation(automationId, agentId) }
                         )
                     );
                     await Should.ThrowAsync<AbpAuthorizationException>(() => ShareService.GetListAsync(Request(agentId)));
@@ -746,7 +746,7 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
         await Should.ThrowAsync<EntityNotFoundException>(() => TriggerAsync(scenario));
     }
 
-    private static AutomationUpsertDto ValidAutomation(Guid id) => new()
+    private static AutomationUpsertDto ValidAutomation(Guid id, Guid agentId) => new()
     {
         Id = id,
         Name = "Changed",
@@ -762,6 +762,7 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
             new AutomationStepUpsertDto
             {
                 Order = 1,
+                TargetAgentId = agentId,
                 Name = "Step",
                 Description = "Do something.",
                 ExecutionType = AutomationStepExecutionType.AIAssisted
@@ -837,12 +838,12 @@ public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
         var automation = await InsertAsync(
             new Automation(Guid.NewGuid())
             {
-                AgentId = agent.Id,
+                UserId = owner.Id,
                 Name = "Run me",
                 Description = "Manual automation.",
                 Type = AutomationType.Manual,
                 IsActive = true,
-                Steps = []
+                Steps = [new AutomationStep { Order = 1, Name = "Run", TargetAgentId = agent.Id }]
             }
         );
 

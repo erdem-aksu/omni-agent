@@ -40,6 +40,7 @@ public partial class AgentToAgentDtoMapper : MapperBase<Agent, AgentDto>
     [MapperIgnoreTarget(nameof(AgentDto.Plugins))]
     [MapperIgnoreTarget(nameof(AgentDto.DisabledPlugins))]
     [MapperIgnoreTarget(nameof(AgentDto.Skills))]
+    [MapperIgnoreTarget(nameof(AgentDto.Automations))]
     [MapProperty(nameof(Agent.Node) + "." + nameof(Node.Kind), nameof(AgentDto.NodeKind))]
     public override partial AgentDto Map(Agent source);
 
@@ -47,6 +48,7 @@ public partial class AgentToAgentDtoMapper : MapperBase<Agent, AgentDto>
     [MapperIgnoreTarget(nameof(AgentDto.Plugins))]
     [MapperIgnoreTarget(nameof(AgentDto.DisabledPlugins))]
     [MapperIgnoreTarget(nameof(AgentDto.Skills))]
+    [MapperIgnoreTarget(nameof(AgentDto.Automations))]
     [MapProperty(nameof(Agent.Node) + "." + nameof(Node.Kind), nameof(AgentDto.NodeKind))]
     public override partial void Map(Agent source, AgentDto destination);
 
@@ -67,15 +69,15 @@ public partial class AgentToAgentDtoMapper : MapperBase<Agent, AgentDto>
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
 public partial class AgentToAgentListDtoMapper : MapperBase<Agent, AgentListDto>
 {
-    [MapProperty(nameof(Agent.Automations) + ".Count", nameof(AgentListDto.AutomationsCount))]
     [MapProperty(nameof(Agent.Plugins) + ".Count", nameof(AgentListDto.PluginsCount))]
     [MapProperty(nameof(Agent.McpServers) + ".Count", nameof(AgentListDto.McpServersCount))]
+    [MapperIgnoreTarget(nameof(AgentListDto.AutomationsCount))]
     [MapperIgnoreTarget(nameof(AgentListDto.IsShared))]
     public override partial AgentListDto Map(Agent source);
 
-    [MapProperty(nameof(Agent.Automations) + ".Count", nameof(AgentListDto.AutomationsCount))]
     [MapProperty(nameof(Agent.Plugins) + ".Count", nameof(AgentListDto.PluginsCount))]
     [MapProperty(nameof(Agent.McpServers) + ".Count", nameof(AgentListDto.McpServersCount))]
+    [MapperIgnoreTarget(nameof(AgentListDto.AutomationsCount))]
     [MapperIgnoreTarget(nameof(AgentListDto.IsShared))]
     public override partial void Map(Agent source, AgentListDto destination);
 
@@ -123,7 +125,6 @@ public partial class AgentToAgentUpsertDtoMapper : TwoWayMapperBase<Agent, Agent
     [MapperIgnoreTarget(nameof(Agent.ModelConfig))]
     [MapperIgnoreTarget(nameof(Agent.McpServers))]
     [MapperIgnoreTarget(nameof(Agent.Plugins))]
-    [MapperIgnoreTarget(nameof(Agent.Automations))]
     [MapperIgnoreTarget(nameof(Agent.SkillAttachments))]
     [MapperIgnoreTarget(nameof(Agent.AllowSkillProposals))]
     public override partial Agent ReverseMap(AgentUpsertDto destination);
@@ -131,7 +132,6 @@ public partial class AgentToAgentUpsertDtoMapper : TwoWayMapperBase<Agent, Agent
     [MapperIgnoreTarget(nameof(Agent.ModelConfig))]
     [MapperIgnoreTarget(nameof(Agent.McpServers))]
     [MapperIgnoreTarget(nameof(Agent.Plugins))]
-    [MapperIgnoreTarget(nameof(Agent.Automations))]
     [MapperIgnoreTarget(nameof(Agent.SkillAttachments))]
     [MapperIgnoreTarget(nameof(Agent.AllowSkillProposals))]
     public override partial void ReverseMap(AgentUpsertDto destination, Agent source);
@@ -511,8 +511,10 @@ public partial class AutomationStepToAutomationStepUpdateForClientDtoMapper : Tw
 
     public override partial void Map(AutomationStep source, AutomationStepUpdateForClientDto destination);
 
+    [MapperIgnoreTarget(nameof(AutomationStep.TargetAgentId))]
     public override partial AutomationStep ReverseMap(AutomationStepUpdateForClientDto destination);
 
+    [MapperIgnoreTarget(nameof(AutomationStep.TargetAgentId))]
     public override partial void ReverseMap(AutomationStepUpdateForClientDto destination, AutomationStep source);
 }
 

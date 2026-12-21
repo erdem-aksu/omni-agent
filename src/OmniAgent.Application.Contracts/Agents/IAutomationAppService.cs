@@ -10,9 +10,9 @@ public interface IAutomationAppService : IApplicationService
 {
     Task<AutomationPagedListDto> GetPagedListAsync(AutomationListRequestDto input);
 
-    Task<GridPagedResultDto<NameValueDto<Guid>>> GetAgentSelectListAsync(AutomationAgentSelectRequestDto input);
-
     Task<GridPagedResultDto<NameValueDto<Guid>>> GetTargetAgentSelectListAsync(GridPagedResultRequestDto input);
+
+    Task<List<AutomationDto>> GetForAgentAsync(Guid agentId);
 
     Task<List<NameValueDto<Guid>>> GetDelegationTargetAgentsAsync();
 

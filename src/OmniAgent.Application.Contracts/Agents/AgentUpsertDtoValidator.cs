@@ -39,13 +39,5 @@ public class AgentUpsertDtoValidator : FluentValidatorBase<AgentUpsertDto>
             .WithMessage(L["Validation:ListCountExceedsLimit", 100])
             .WithName(L["ToolPolicies"])
             .ForEach(x => x.SetValidator(new AgentToolPolicyRuleValidator(LazyServiceProvider)));
-
-        RuleFor(t => t.Automations)
-            .Must(x => x.DistinctBy(g => g.Name).Count() == x.Count)
-            .WithMessage(L["Validation:MustBeUnique", L["Automations"]])
-            .Must(m => m is not { Count: > 100 })
-            .WithMessage(L["Validation:ListCountExceedsLimit", 100])
-            .WithName(L["Automations"])
-            .ForEach(x => x.SetValidator(new AutomationUpsertDtoValidator(LazyServiceProvider)));
     }
 }

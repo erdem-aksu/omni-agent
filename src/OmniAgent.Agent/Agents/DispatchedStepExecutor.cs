@@ -106,7 +106,6 @@ public class DispatchedStepExecutor : ITransientDependency
             Automation = new AutomationDto
             {
                 Id = dispatch.AutomationId,
-                AgentId = dispatch.SourceAgentId,
                 Name = dispatch.AutomationName,
                 Description = dispatch.Step.Description ?? dispatch.AutomationName,
                 Type = dispatch.AutomationType,

@@ -25,6 +25,7 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
     private readonly IRepository<Node, Guid> _nodeRepository;
     private readonly IFileUrlProvider _fileUrlProvider;
     private readonly IAgentAppService _agentAppService;
+    private readonly IAutomationAppService _automationAppService;
     private readonly AgentPluginManager _agentPluginManager;
     private readonly AgentHostAccessChecker _agentHostAccessChecker;
 
@@ -34,6 +35,7 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
         IRepository<Node, Guid> serverRepository,
         IFileUrlProvider fileUrlProvider,
         IAgentAppService agentAppService,
+        IAutomationAppService automationAppService,
         AgentPluginManager agentPluginManager,
         AgentHostAccessChecker agentHostAccessChecker)
     {
@@ -42,6 +44,7 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
         _nodeRepository = serverRepository;
         _fileUrlProvider = fileUrlProvider;
         _agentAppService = agentAppService;
+        _automationAppService = automationAppService;
         _agentPluginManager = agentPluginManager;
         _agentHostAccessChecker = agentHostAccessChecker;
     }
@@ -147,13 +150,25 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
         ObjectMapper.Map(template.ModelConfig, agent.ModelConfig);
         ObjectMapper.Map(template.McpServers, agent.McpServers);
 
-        ObjectMapper.Map(template.Automations, agent.Automations);
-
         ObjectMapper.Map(template.Plugins, agent.Plugins);
 
         await _agentRepository.InsertAsync(agent);
 
         await CurrentUnitOfWork!.SaveChangesAsync();
+
+        foreach (var entry in template.Automations)
+        {
+            var automationUpsert = ToAutomationUpsertDto(ObjectMapper.Map<LibraryAutomationEntry, AutomationDto>(entry));
+
+            foreach (var step in automationUpsert.Steps.Where(
+                         x => x.TargetAgentId == null && AutomationStepTargetRules.RequiresTargetAgent(x.ExecutionType, x.LoopEndOrder)
+                     ))
+            {
+                step.TargetAgentId = agent.Id;
+            }
+
+            await _automationAppService.SaveAsync(new AutomationSaveDto { Automation = automationUpsert });
+        }
 
         await (await _templateRepository.GetQueryableAsync())
             .Where(t => t.Id == template.Id)
@@ -175,7 +190,9 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
 
         StripModelConfigSecrets(agent.ModelConfig);
 
-        foreach (var automation in agent.Automations)
+        var automations = await _automationAppService.GetForAgentAsync(agentId);
+
+        foreach (var automation in automations)
         {
             automation.ApiKey = null;
         }
@@ -210,7 +227,7 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
                 ModelConfig = agent.ModelConfig,
                 McpServers = agent.McpServers,
                 Plugins = agent.Plugins,
-                Automations = agent.Automations,
+                Automations = automations,
                 Skills = skills
             }
         };
@@ -281,13 +298,27 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
             ResourceLimits = recipe.Agent.ResourceLimits,
             ModelConfig = ToModelConfigUpsertDto(recipe.Agent.ModelConfig),
             McpServers = recipe.Agent.McpServers.Select(ToMcpServerUpsertDto).ToList(),
-            Plugins = recipe.Agent.Plugins.Select(ToPluginUpsertDto).ToList(),
-            Automations = recipe.Agent.Automations.Select(ToAutomationUpsertDto).ToList()
+            Plugins = recipe.Agent.Plugins.Select(ToPluginUpsertDto).ToList()
         };
 
         upsertDto.SkillIds = await ImportSkillsAsync(recipe.Agent.Skills);
 
         var created = await _agentAppService.UpsertAsync(upsertDto);
+
+        foreach (var automation in recipe.Agent.Automations)
+        {
+            var automationUpsert = ToAutomationUpsertDto(automation);
+
+            foreach (var step in automationUpsert.Steps.Where(
+                         x => x.TargetAgentId == null && AutomationStepTargetRules.RequiresTargetAgent(x.ExecutionType, x.LoopEndOrder)
+                     ))
+            {
+                step.TargetAgentId = created.Id;
+            }
+
+            await _automationAppService.SaveAsync(new AutomationSaveDto { Automation = automationUpsert });
+        }
+
         return created.Id;
     }
 

@@ -12,6 +12,7 @@ using OmniAgent.Permissions;
 using OmniAgent.Sharing;
 using Volo.Abp;
 using Volo.Abp.Auditing;
+using Volo.Abp.Authorization;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.EventBus.Distributed;
@@ -31,6 +32,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     private readonly IDistributedEventBus _distributedEventBus;
     private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly IAgentDelegationTargetResolver _agentDelegationTargetResolver;
+    private readonly IAutomationTargetAccessChecker _targetAccessChecker;
 
     public AutomationAppService(
         IRepository<Agent, Guid> agentRepository,
@@ -40,16 +42,18 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         IAutomationPlanningService agentAutomationPlanningService,
         IDistributedEventBus distributedEventBus,
         AgentAccessPolicy agentAccessPolicy,
-        IAgentDelegationTargetResolver agentDelegationTargetResolver)
+        IAgentDelegationTargetResolver agentDelegationTargetResolver,
+        IAutomationTargetAccessChecker targetAccessChecker)
     {
-        _agentDelegationTargetResolver = agentDelegationTargetResolver;
-        _agentAccessPolicy = agentAccessPolicy;
         _agentRepository = agentRepository;
         _agentAutomationRepository = agentAutomationRepository;
         _automationRunRepository = automationRunRepository;
         _stringEncryptionService = stringEncryptionService;
         _agentAutomationPlanningService = agentAutomationPlanningService;
         _distributedEventBus = distributedEventBus;
+        _agentAccessPolicy = agentAccessPolicy;
+        _agentDelegationTargetResolver = agentDelegationTargetResolver;
+        _targetAccessChecker = targetAccessChecker;
     }
 
     [Authorize]
@@ -60,75 +64,122 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         var userId = CurrentUser.GetId();
         var search = input.Search?.Trim().ToLowerInvariant();
 
-        var query = (await GetAccessibleQueryAsync(includeAllUsers, input.IncludeSystem))
-            .WhereIf(input.AgentId.HasValue, x => x.AgentId == input.AgentId)
+        var query = (await _agentAutomationRepository.GetQueryableAsync())
+            .Where(x => includeAllUsers || x.UserId == userId)
+            .WhereIf(!input.IncludeSystem, x => !x.IsSystem)
             .WhereIf(input.HasExecution, x => x.LastExecution != null)
             .WhereIf(
                 !string.IsNullOrEmpty(search),
                 x => x.Name.ToLower().Contains(search!)
                      || (x.Description != null && x.Description.ToLower().Contains(search!))
-                     || x.Agent.Name.ToLower().Contains(search!)
             );
 
-        var activeCounts = (await AsyncExecuter.ToListAsync(
-            query.GroupBy(x => x.IsActive).Select(g => new { IsActive = g.Key, Count = g.Count() })
-        )).ToDictionary(x => x.IsActive, x => x.Count);
+        IReadOnlyList<Automation> items;
+        int totalCount;
+        int activeCount;
+        int pausedCount;
 
-        var page = await query
-            .WhereIf(input.IsActive.HasValue, x => x.IsActive == input.IsActive)
-            .ToPagedListAsync<Automation, Automation>(
-                input,
-                AsyncExecuter,
-                query: q => q.OrderBy(x => x.Agent.Name).ThenBy(x => x.Name)
-            );
-
-        var items = page.Items
-            .Select(
-                x => new ManagedAutomationSummaryDto
-                {
-                    Id = x.Id,
-                    AgentId = x.AgentId,
-                    AgentName = x.Agent.Name,
-                    Name = x.Name,
-                    Description = x.Description,
-                    Type = x.Type,
-                    IsActive = x.IsActive,
-                    IsSystem = x.IsSystem,
-                    Status = x.Status,
-                    Cron = x.Cron,
-                    TriggerEventName = x.TriggerEventName,
-                    StepCount = x.Steps.Count,
-                    LastExecution = x.LastExecution,
-                    NextExecution = x.NextExecution,
-                    IsShared = !includeAllUsers && x.Agent.UserId != userId
-                }
-            )
-            .ToList();
-
-        return new AutomationPagedListDto(items, page.TotalCount, page.PageSize, page.PageIndex)
+        if (input.TargetAgentId.HasValue)
         {
-            ActiveCount = activeCounts.GetValueOrDefault(true),
-            PausedCount = activeCounts.GetValueOrDefault(false)
+            var targetAgentId = input.TargetAgentId.Value;
+            var matching = (await AsyncExecuter.ToListAsync(query))
+                .Where(x => x.Steps.Any(s => s.TargetAgentId == targetAgentId))
+                .ToList();
+
+            activeCount = matching.Count(x => x.IsActive);
+            pausedCount = matching.Count(x => !x.IsActive);
+
+            var filtered = matching
+                .WhereIf(input.IsActive.HasValue, x => x.IsActive == input.IsActive!.Value)
+                .OrderBy(x => x.Name)
+                .ToList();
+
+            totalCount = filtered.Count;
+            items = filtered.Skip(input.PageIndex * input.PageSize).Take(input.PageSize).ToList();
+        }
+        else
+        {
+            var activeCounts = (await AsyncExecuter.ToListAsync(
+                query.GroupBy(x => x.IsActive).Select(g => new { IsActive = g.Key, Count = g.Count() })
+            )).ToDictionary(x => x.IsActive, x => x.Count);
+
+            activeCount = activeCounts.GetValueOrDefault(true);
+            pausedCount = activeCounts.GetValueOrDefault(false);
+
+            var page = await query
+                .WhereIf(input.IsActive.HasValue, x => x.IsActive == input.IsActive)
+                .ToPagedListAsync<Automation, Automation>(
+                    input,
+                    AsyncExecuter,
+                    query: q => q.OrderBy(x => x.Name)
+                );
+
+            totalCount = page.TotalCount;
+            items = page.Items;
+        }
+
+        var targetAgentIds = items.SelectMany(x => x.GetTargetAgentIds()).Distinct().ToList();
+        var agentNames = targetAgentIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : (await _agentRepository.GetListAsync(x => targetAgentIds.Contains(x.Id))).ToDictionary(x => x.Id, x => x.Name);
+
+        return new AutomationPagedListDto(
+            items.Select(
+                    x => new ManagedAutomationSummaryDto
+                    {
+                        Id = x.Id,
+                        UserId = x.UserId,
+                        Name = x.Name,
+                        Description = x.Description,
+                        Type = x.Type,
+                        IsActive = x.IsActive,
+                        IsSystem = x.IsSystem,
+                        Status = x.Status,
+                        Cron = x.Cron,
+                        TriggerEventName = x.TriggerEventName,
+                        StepCount = x.Steps.Count,
+                        LastExecution = x.LastExecution,
+                        NextExecution = x.NextExecution,
+                        TargetAgents = x.GetTargetAgentIds()
+                            .Select(id => new AutomationTargetAgentDto { Id = id, Name = agentNames.GetValueOrDefault(id, id.ToString()) })
+                            .ToList()
+                    }
+                )
+                .ToList(),
+            totalCount,
+            input.PageSize,
+            input.PageIndex
+        )
+        {
+            ActiveCount = activeCount,
+            PausedCount = pausedCount
         };
-    }
-
-    [Authorize]
-    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
-    public async Task<GridPagedResultDto<NameValueDto<Guid>>> GetAgentSelectListAsync(AutomationAgentSelectRequestDto input)
-    {
-        var includeAllUsers = input.IncludeAllUsers && await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
-
-        var agents = (await GetAccessibleQueryAsync(includeAllUsers, input.IncludeSystem))
-            .Select(x => x.Agent)
-            .Distinct();
-
-        return await ToAgentSelectListAsync(agents, input);
     }
 
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task<GridPagedResultDto<NameValueDto<Guid>>> GetTargetAgentSelectListAsync(GridPagedResultRequestDto input) =>
         await ToAgentSelectListAsync(await GetTargetAgentQueryAsync(), input);
+
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task<List<AutomationDto>> GetForAgentAsync(Guid agentId)
+    {
+        var userId = CurrentUser.GetId();
+        var hasPermission = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
+
+        var automations = (await _agentAutomationRepository.GetListAsync())
+            .Where(
+                x => x.GetTargetAgentIds().Contains(agentId)
+                     && (hasPermission || x.UserId == userId)
+            )
+            .OrderBy(x => x.Name)
+            .ToList();
+
+        return automations
+            .Select(x => ObjectMapper.Map<Automation, AutomationDto>(x))
+            .ToList();
+    }
 
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
@@ -141,17 +192,17 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
             return [];
         }
 
-        var targetAgentIds = await AsyncExecuter.ToListAsync(
-            (await _agentAutomationRepository.GetQueryableAsync())
-            .Where(x => allowedAgentIds.Contains(x.AgentId))
-            .Where(
-                x => x.IsActive
-                     && x.Type == AutomationType.EventTriggered
-                     && x.TriggerEventName == "AgentTaskReceived"
-            )
-            .Select(x => x.AgentId)
-            .Distinct()
+        var taskReceivedAutomations = await _agentAutomationRepository.GetListAsync(
+            x => x.IsActive
+                 && x.Type == AutomationType.EventTriggered
+                 && x.TriggerEventName == "AgentTaskReceived"
         );
+
+        var targetAgentIds = taskReceivedAutomations
+            .SelectMany(x => x.GetTargetAgentIds())
+            .Where(allowedAgentIds.Contains)
+            .Distinct()
+            .ToList();
 
         if (targetAgentIds.Count == 0)
         {
@@ -179,23 +230,10 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     private async Task<IQueryable<Agent>> GetTargetAgentQueryAsync()
     {
         var userId = CurrentUser.GetId();
-        var access = await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.Delegate);
+        var access = await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.Run);
 
         return (await _agentRepository.GetQueryableAsync())
             .Where(x => access.CanAccessAll || x.UserId == userId || access.SharedAgentIds.Contains(x.Id));
-    }
-
-    private async Task<IQueryable<Automation>> GetAccessibleQueryAsync(bool includeAllUsers, bool includeSystem)
-    {
-        var userId = CurrentUser.GetId();
-
-        var sharedAgentIds = !includeAllUsers
-            ? (await _agentAccessPolicy.GetScopeAsync(userId, ResourceCapability.View)).SharedAgentIds
-            : [];
-
-        return (await _agentAutomationRepository.WithDetailsAsync(x => x.Agent))
-            .Where(x => includeAllUsers || x.Agent.UserId == userId || sharedAgentIds.Contains(x.AgentId))
-            .WhereIf(!includeSystem, x => !x.IsSystem);
     }
 
     [Authorize]
@@ -204,7 +242,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     {
         var automation = await GetAccessibleAutomationAsync(id, forWrite: false);
 
-        return ToEditDto(automation, automation.Agent.Name);
+        return ToEditDto(automation);
     }
 
     [Authorize]
@@ -217,25 +255,26 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         {
             var existing = await GetAccessibleAutomationAsync(id, forWrite: true);
 
-            await ValidateDelegationStepsAsync(existing.AgentId, input.Automation.Steps);
+            await ValidateTargetAccessAsync(existing.UserId, input.Automation.Steps);
+            await ValidateDelegationStepsAsync(input.Automation.Steps);
             AutomationMerger.MapToExisting(ObjectMapper, input.Automation, existing);
 
             await _agentAutomationRepository.UpdateAsync(existing, autoSave: true);
 
-            return ToEditDto(existing, existing.Agent.Name);
+            return ToEditDto(existing);
         }
 
-        var agent = await AsyncExecuter.FirstOrDefaultAsync((await GetTargetAgentQueryAsync()).Where(x => x.Id == input.AgentId))
-                    ?? throw new EntityNotFoundException(typeof(Agent), input.AgentId);
+        var userId = CurrentUser.GetId();
 
-        await ValidateDelegationStepsAsync(agent.Id, input.Automation.Steps);
+        await ValidateTargetAccessAsync(userId, input.Automation.Steps);
+        await ValidateDelegationStepsAsync(input.Automation.Steps);
 
         var created = AutomationMerger.Create(ObjectMapper, input.Automation);
-        created.AgentId = agent.Id;
+        created.UserId = userId;
 
         await _agentAutomationRepository.InsertAsync(created, autoSave: true);
 
-        return ToEditDto(created, agent.Name);
+        return ToEditDto(created);
     }
 
     [Authorize]
@@ -260,8 +299,12 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 
         var automation = await _agentAutomationRepository.GetAsync(input.Id);
+        var callerAgentId = GetCallerAgentId();
 
-        CheckCallerAgent(automation.AgentId);
+        if (automation.Steps.All(x => x.TargetAgentId != callerAgentId))
+        {
+            throw new AbpAuthorizationException(L["AgentClientNotAuthorized"]);
+        }
 
         ObjectMapper.Map(input, automation);
 
@@ -284,10 +327,10 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task ApprovePlanAsync(Guid id)
     {
-        var access = await GetTriggerAccessAsync();
+        var userId = CurrentUser.GetId();
+        var canManageAll = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.Agents.Default);
         var automation = await _agentAutomationRepository.GetAsync(
-            x => x.Id == id
-                 && (access.CanAccessAll || x.Agent.UserId == access.UserId || access.SharedAgentIds.Contains(x.AgentId))
+            x => x.Id == id && (canManageAll || x.UserId == userId)
         );
 
         if (automation.Status != AutomationStatus.AwaitingPlanApproval)
@@ -317,12 +360,22 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 
-        var automation = await PrepareTriggerAsync(await GetTriggerAccessAsync(), input.AutomationId, manualOnly: true);
+        var access = await GetTriggerAccessAsync();
+        var automation = await PrepareTriggerAsync(access, input.AutomationId, manualOnly: true);
+
+        await _targetAccessChecker.CheckAsync(access.UserId, automation.GetTargetAgentIds());
+
+        var hostAgentId = ResolveHostAgentId(automation);
+
+        if (hostAgentId == Guid.Empty)
+        {
+            throw new UserFriendlyException(L["AutomationHasNoTargetAgent"]);
+        }
 
         await _distributedEventBus.PublishAsync(
             new AutomationManualTriggerEventData
             {
-                AgentId = automation.AgentId,
+                AgentId = hostAgentId,
                 AutomationId = automation.Id,
                 Parameters = transformedParameters
             },
@@ -341,10 +394,12 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
 
+        await _targetAccessChecker.CheckAsync(access.UserId, automation.GetTargetAgentIds());
+
         await _distributedEventBus.PublishAsync(
             new AutomationRerunEventData
             {
-                AgentId = automation.AgentId,
+                AgentId = run.AgentId,
                 AutomationId = automation.Id,
                 TriggerEventName = run.TriggerEventName,
                 EventData = WithoutMaskedValues(run.TriggerEventData),
@@ -392,12 +447,14 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
 
+        await _targetAccessChecker.CheckAsync(access.UserId, automation.GetTargetAgentIds());
+
         // The resumed run keeps the parent's trigger input but starts with a fresh timeout and budget,
         // because it only performs the remaining steps and the parent's consumed time and tokens are not tracked per step.
         await _distributedEventBus.PublishAsync(
             new AutomationResumeEventData
             {
-                AgentId = automation.AgentId,
+                AgentId = run.AgentId,
                 AutomationId = automation.Id,
                 ParentRunId = run.Id,
                 TriggerEventName = run.TriggerEventName,
@@ -446,10 +503,28 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     {
         var automation = await _agentAutomationRepository.GetAsync(
             x => x.Id == automationId
-                 && (access.CanAccessAll || x.Agent.UserId == access.UserId || access.SharedAgentIds.Contains(x.AgentId))
                  && (!manualOnly || x.Type == AutomationType.Manual)
                  && x.IsActive
         );
+
+        if (!access.CanAccessAll && automation.UserId != access.UserId)
+        {
+            var isSharedTarget = automation.GetTargetAgentIds().Any(id => access.SharedAgentIds.Contains(id));
+
+            if (!isSharedTarget)
+            {
+                throw new EntityNotFoundException(typeof(Automation), automationId);
+            }
+
+            try
+            {
+                await _targetAccessChecker.CheckAsync(access.UserId, automation.GetTargetAgentIds());
+            }
+            catch (Exception ex) when (ex is not EntityNotFoundException)
+            {
+                throw new EntityNotFoundException(typeof(Automation), automationId);
+            }
+        }
 
         if (automation.Status == AutomationStatus.AwaitingPlanApproval)
         {
@@ -526,7 +601,13 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         };
     }
 
-    private async Task ValidateDelegationStepsAsync(Guid agentId, List<AutomationStepUpsertDto> steps)
+    private async Task ValidateTargetAccessAsync(Guid userId, List<AutomationStepUpsertDto> steps) =>
+        await _targetAccessChecker.CheckAsync(
+            userId,
+            steps.Where(x => x.TargetAgentId.HasValue).Select(x => x.TargetAgentId!.Value).Distinct().ToList()
+        );
+
+    private async Task ValidateDelegationStepsAsync(List<AutomationStepUpsertDto> steps)
     {
         var delegationSteps = steps.Where(x => x.ExecutionType == AutomationStepExecutionType.DelegateToAgent).ToList();
 
@@ -548,7 +629,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                 throw new UserFriendlyException(L["DelegateTargetRequired"]);
             }
 
-            if (targetAgentId == agentId)
+            if (targetAgentId == step.TargetAgentId)
             {
                 throw new UserFriendlyException(L["DelegateTargetSelf"]);
             }
@@ -560,25 +641,22 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     private async Task<Automation> GetAccessibleAutomationAsync(Guid id, bool forWrite)
     {
         var userId = CurrentUser.GetId();
-        var access = await _agentAccessPolicy.GetScopeAsync(
-            userId,
-            forWrite ? ResourceCapability.Edit : ResourceCapability.ReadData
+        var hasPermission = await AuthorizationService.IsGrantedAsync(
+            forWrite ? OmniAgentPermissions.Agents.Upsert : OmniAgentPermissions.Agents.Default
         );
 
-        var query = (await _agentAutomationRepository.WithDetailsAsync(x => x.Agent))
-            .Where(
-                x => x.Id == id
-                     && (access.CanAccessAll || x.Agent.UserId == userId || access.SharedAgentIds.Contains(x.AgentId))
-            );
+        var query = (await _agentAutomationRepository.GetQueryableAsync())
+            .Where(x => x.Id == id && (hasPermission || x.UserId == userId));
 
         return await AsyncExecuter.FirstOrDefaultAsync(query)
                ?? throw new EntityNotFoundException(typeof(Automation), id);
     }
 
-    private AutomationEditDto ToEditDto(Automation automation, string agentName) => new()
+    private static Guid ResolveHostAgentId(Automation automation) =>
+        automation.GetTargetAgentIds().FirstOrDefault();
+
+    private AutomationEditDto ToEditDto(Automation automation) => new()
     {
-        AgentId = automation.AgentId,
-        AgentName = agentName,
         IsSystem = automation.IsSystem,
         Automation = ObjectMapper.Map<Automation, AutomationUpsertDto>(automation)
     };

@@ -70,32 +70,6 @@
                     <ValidationMessage For="@(() => EditingEntity.Name)" class="oa-field-error"/>
                 </div>
 
-                <div>
-                    <label class="mb-1.5 block text-sm font-medium">@L["RunOn"]</label>
-                    @if (IsNew)
-                    {
-                        if (!HasTargetAgents)
-                        {
-                            <div class="oa-alert oa-alert-info m-0 flex items-center gap-3" role="status">
-                                <span class="flex-1 text-sm">@L["NoAgentsForAutomation"]</span>
-                                <MudButton Variant="Variant.Text" Size="Size.Small" Href="/agents/new">@L["CreateAgent"]</MudButton>
-                            </div>
-                        }
-                        else
-                        {
-                            <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@SelectedAgent" ValueChanged="@OnAgentChanged" ItemsProvider="@LoadTargetAgentsAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)"/>
-                        }
-                    }
-                    else
-                    {
-                        <a href="@($"/agents/{ExistingAgentId}")" class="inline-flex items-center gap-2 rounded-full border border-slate-200/70 px-3 py-1.5 text-sm font-medium hover:border-emerald-300 hover:text-emerald-700 dark:border-white/10 dark:hover:border-emerald-400/40 dark:hover:text-emerald-300">
-                            <i class="material-icons text-base leading-none">hub</i>
-                            @AgentName
-                        </a>
-                    }
-                    @if (IsNew) { <p class="mt-1 block text-xs text-muted">@L["RunOnHelpText"]</p> }
-                </div>
-
                 <div class="md:col-span-2 lg:col-span-3">
                     <label class="mb-1.5 block text-sm font-medium">@L["AutomationDescription"]</label>
                     <MudTextField T="string" @bind-Value="@EditingEntity.Description" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2" Class="max-h-48 min-h-10"/>
@@ -410,7 +384,7 @@
                                     </div>
                                 </div>
                                 <div class="@(expanded ? "mt-3 border-t border-slate-200 pt-3 dark:border-white/10" : "hidden")">
-                                    @{ var hasActionParameters = AvailableFunctions.Any(f => f.FullyQualifiedName == step.Action && f.Parameters.Count > 0); }
+                                    @{ var hasActionParameters = GetAvailableFunctions(step).Any(f => f.FullyQualifiedName == step.Action && f.Parameters.Count > 0); }
                                     <div class="grid items-start gap-4 md:grid-cols-2">
                                     <div class="flex min-w-0 flex-col gap-3">
 
@@ -431,6 +405,14 @@
                                             </div>
                                             <ValidationMessage For="@(() => step.ExecutionType)" class="oa-field-error"/>
                                         </div>
+                                        @if (AutomationStepTargetRules.RequiresTargetAgent(step.ExecutionType, step.LoopEndOrder))
+                                        {
+                                            <div class="col-span-12 sm:col-span-6">
+                                                <label class="mb-1 block text-sm font-medium">@L["TargetAgent"]</label>
+                                                <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@GetTargetAgent(step)" ValueChanged="@(agent => OnStepTargetChangedAsync(step, agent?.Value))" ItemsProvider="@LoadTargetAgentsAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)"/>
+                                                <ValidationMessage For="@(() => step.TargetAgentId)" class="oa-field-error"/>
+                                            </div>
+                                        }
                                         <div class="col-span-12 sm:col-span-4">
                                             <label class="mb-1 block text-sm font-medium">@L["Dependencies"]</label>
                                             <MudSelect T="int" MultiSelection="true" SelectedValues="@GetDependencies(step)" SelectedValuesChanged="@(values => SetDependencies(step, values))" MultiSelectionTextFunc="@GetDependenciesDisplayText" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -601,7 +583,7 @@
                                     <div class="flex min-w-0 flex-col gap-3">
                                     <div>
                                         <label class="mb-1 block text-sm font-medium">@L["StepAction"]</label>
-                                        <MudAutocomplete T="AgentFunctionDto" Value="@GetSelectedStepAction(step)" ValueChanged="@(model => OnStepActionChanged(step, model))" SearchFunc="@SearchStepActions" ToStringFunc="@(function => function?.FullyQualifiedDisplayName ?? string.Empty)" ResetValueOnEmptyText="true" Placeholder="@(step.ExecutionType == AutomationStepExecutionType.AIAssisted ? L["AIAssistedActionPlaceholder"] : L["Select"])" Margin="Margin.Dense" Variant="Variant.Outlined" Dense="true">
+                                        <MudAutocomplete T="AgentFunctionDto" Value="@GetSelectedStepAction(step)" ValueChanged="@(model => OnStepActionChanged(step, model))" SearchFunc="@((value, token) => SearchStepActions(step, value, token))" ToStringFunc="@(function => function?.FullyQualifiedDisplayName ?? string.Empty)" ResetValueOnEmptyText="true" Placeholder="@(step.ExecutionType == AutomationStepExecutionType.AIAssisted ? L["AIAssistedActionPlaceholder"] : L["Select"])" Margin="Margin.Dense" Variant="Variant.Outlined" Dense="true">
                                             <ItemTemplate Context="function">
                                                 <div class="flex min-w-0 flex-col py-0.5">
                                                     <div class="flex items-center gap-2">
@@ -634,7 +616,7 @@
                                             {
                                             <div class="flex flex-col gap-1.5">
                                                 @{
-                                                    var selectedFunction = AvailableFunctions.First(f => f.FullyQualifiedName == step.Action);
+                                                    var selectedFunction = GetAvailableFunctions(step).First(f => f.FullyQualifiedName == step.Action);
                                                     foreach (var kernelParam in selectedFunction.Parameters)
                                                     {
                                                         var param = step.Parameters.FirstOrDefault(p => p.Name == kernelParam.Name);
@@ -780,7 +762,7 @@
 
         @if (!IsNew)
         {
-            <AgentRunHistory AutomationId="@Id!.Value" AgentId="@ExistingAgentId" CanTrigger="@(EditingEntity.IsActive)"/>
+            <AgentRunHistory AutomationId="@Id!.Value" CanTrigger="@(EditingEntity.IsActive)"/>
         }
     </div>
 

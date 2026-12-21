@@ -43,8 +43,7 @@ public class ObjectMapperBootTests : OmniAgentApplicationTestBase<OmniAgentAppli
                 User = new Volo.Abp.Identity.IdentityUser(System.Guid.NewGuid(), "boot-user", "boot@test.com"),
                 Node = new OmniAgent.Nodes.Node { Name = "boot-server" },
                 ModelConfig = new AgentModelConfig { Type = "OpenAI", Model = "boot-model" },
-                Plugins = new List<AgentPlugin> { new(), new() },
-                Automations = new List<Automation> { new() }
+                Plugins = new List<AgentPlugin> { new(), new() }
             }
         }.AsQueryable();
 
@@ -54,7 +53,6 @@ public class ObjectMapperBootTests : OmniAgentApplicationTestBase<OmniAgentAppli
         dto.ModelConfigModel.ShouldBe("boot-model");
         dto.ModelConfigType.ShouldBe("OpenAI");
         dto.PluginsCount.ShouldBe(2);
-        dto.AutomationsCount.ShouldBe(1);
         dto.McpServersCount.ShouldBe(0);
     }
 

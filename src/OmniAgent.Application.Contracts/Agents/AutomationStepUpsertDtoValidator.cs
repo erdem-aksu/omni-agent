@@ -21,6 +21,11 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
             .WithName(L["ActionParameters"]);
 
         RuleFor(t => t.Order).GreaterThan(0).WithName(L["StepOrder"]);
+        RuleFor(t => t.TargetAgentId)
+            .NotNull()
+            .When(t => AutomationStepTargetRules.RequiresTargetAgent(t.ExecutionType, t.LoopEndOrder))
+            .WithMessage(L["Validation:Required", L["TargetAgent"]])
+            .WithName(L["TargetAgent"]);
         RuleFor(t => t.ExecutionType).IsInEnum().WithName(L["StepExecutionType"]);
         RuleFor(t => t.ForEachItems).MaximumLength(4000).WithName(L["StepForEachItems"]);
         RuleFor(t => t.MaxConcurrency)

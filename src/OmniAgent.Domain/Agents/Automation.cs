@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Linq;
 using OmniAgent.Clock;
 using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Entities.Auditing;
@@ -9,7 +10,7 @@ namespace OmniAgent.Agents;
 
 public class Automation : FullAuditedAggregateRoot<Guid>
 {
-    public Guid AgentId { get; set; }
+    public Guid UserId { get; set; }
 
     public string Name { get; set; } = null!;
 
@@ -64,7 +65,8 @@ public class Automation : FullAuditedAggregateRoot<Guid>
 
     public bool IsSystem { get; set; }
 
-    public Agent Agent { get; set; } = null!;
+    public List<Guid> GetTargetAgentIds() =>
+        Steps.Where(x => x.TargetAgentId.HasValue).Select(x => x.TargetAgentId!.Value).Distinct().ToList();
 
     public Automation()
     {

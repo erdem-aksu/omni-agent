@@ -13,6 +13,29 @@ namespace OmniAgent.Agents;
 public class AutomationRunSchedulerTests : AutomationRunTestBase
 {
     [Fact]
+    public async Task Scheduler_should_create_a_run_for_a_user_owned_automation_with_the_step_target()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var step = Step(1);
+        step.TargetAgentId = agents[0].Id;
+        var automation = await CreateAutomationAsync(
+            agents[0].Id,
+            DateTime.UtcNow.AddMinutes(-1),
+            new DateTimeExpression(TimeSpan.FromMinutes(5)),
+            step
+        );
+
+        automation.UserId.ShouldBe(CurrentUserId);
+
+        await RunSchedulerAsync();
+
+        var run = await GetRunForAutomationAsync(automation.Id);
+        run.OwnerUserId.ShouldBe(CurrentUserId);
+        run.Steps.ShouldHaveSingleItem().TargetAgentId.ShouldBe(agents[0].Id);
+        run.Steps.Single().TargetAgentName.ShouldBe(agents[0].Name);
+    }
+
+    [Fact]
     public async Task Scheduler_should_compensate_a_missed_run_once_and_resume_the_cadence()
     {
         var agents = await CreateAgentsAsync(1);
@@ -64,17 +87,23 @@ public class AutomationRunSchedulerTests : AutomationRunTestBase
             {
                 var automations = Enumerable.Range(0, automationCount)
                     .Select(
-                        index => new Automation
+                        index =>
                         {
-                            AgentId = agents[index % agentCount].Id,
-                            Name = $"automation-{index}",
-                            Description = "Bulk.",
-                            Type = AutomationType.Scheduled,
-                            IsActive = true,
-                            NextExecution = dueTime,
-                            Interval = new DateTimeExpression(TimeSpan.FromMinutes(5)),
-                            Steps = [Step(1)],
-                            Timeout = TimeSpan.FromHours(1)
+                            var step = Step(1);
+                            step.TargetAgentId = agents[index % agentCount].Id;
+
+                            return new Automation
+                            {
+                                UserId = agents[index % agentCount].UserId,
+                                Name = $"automation-{index}",
+                                Description = "Bulk.",
+                                Type = AutomationType.Scheduled,
+                                IsActive = true,
+                                NextExecution = dueTime,
+                                Interval = new DateTimeExpression(TimeSpan.FromMinutes(5)),
+                                Steps = [step],
+                                Timeout = TimeSpan.FromHours(1)
+                            };
                         }
                     )
                     .ToList();

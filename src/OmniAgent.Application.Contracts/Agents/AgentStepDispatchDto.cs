@@ -7,8 +7,6 @@ public class AgentStepDispatchDto
 {
     public Guid TargetAgentId { get; set; }
 
-    public Guid SourceAgentId { get; set; }
-
     public Guid AutomationId { get; set; }
 
     public string AutomationName { get; set; } = null!;

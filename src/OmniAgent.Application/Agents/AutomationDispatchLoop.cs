@@ -23,6 +23,7 @@ public class AutomationDispatchLoop : ITransientDependency
     private readonly IRepository<AutomationStepRun, Guid> _automationStepRunRepository;
     private readonly IRepository<AgentRun, Guid> _agentRunRepository;
     private readonly IAutomationStepDispatcher _dispatcher;
+    private readonly IAutomationTargetAccessChecker _targetAccessChecker;
     private readonly ISettingProvider _settingProvider;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
     private readonly IAsyncQueryableExecuter _asyncExecuter;
@@ -35,6 +36,7 @@ public class AutomationDispatchLoop : ITransientDependency
         IRepository<AutomationStepRun, Guid> automationStepRunRepository,
         IRepository<AgentRun, Guid> agentRunRepository,
         IAutomationStepDispatcher dispatcher,
+        IAutomationTargetAccessChecker targetAccessChecker,
         ISettingProvider settingProvider,
         IUnitOfWorkManager unitOfWorkManager,
         IAsyncQueryableExecuter asyncExecuter,
@@ -46,6 +48,7 @@ public class AutomationDispatchLoop : ITransientDependency
         _automationStepRunRepository = automationStepRunRepository;
         _agentRunRepository = agentRunRepository;
         _dispatcher = dispatcher;
+        _targetAccessChecker = targetAccessChecker;
         _settingProvider = settingProvider;
         _unitOfWorkManager = unitOfWorkManager;
         _asyncExecuter = asyncExecuter;
@@ -207,17 +210,22 @@ public class AutomationDispatchLoop : ITransientDependency
             await _settingProvider.GetAsync<int>(OmniAgentSettings.Agent.MaxConcurrentAutomations)
         );
 
-        var agentIds = runs.SelectMany(x => x.Steps).Select(x => x.TargetAgentId).Distinct().ToList();
+        var agentIds = runs.SelectMany(x => x.Steps)
+            .Where(x => x.TargetAgentId.HasValue)
+            .Select(x => x.TargetAgentId!.Value)
+            .Distinct()
+            .ToList();
         var runningCounts = (await _asyncExecuter.ToListAsync(
             (await _automationStepRunRepository.GetQueryableAsync())
             .Where(
-                x => agentIds.Contains(x.TargetAgentId)
+                x => x.TargetAgentId.HasValue
+                     && agentIds.Contains(x.TargetAgentId.Value)
                      && (x.Status == AutomationStepStatus.Dispatched || x.Status == AutomationStepStatus.Running)
             )
             .GroupBy(x => x.TargetAgentId)
             .Select(g => new { AgentId = g.Key, Count = g.Count() }),
             cancellationToken
-        )).ToDictionary(x => x.AgentId, x => x.Count);
+        )).Where(x => x.AgentId.HasValue).ToDictionary(x => x.AgentId!.Value, x => x.Count);
 
         var claimed = new List<ClaimedStep>();
         var runIdsToMarkRunning = new HashSet<Guid>();
@@ -234,8 +242,31 @@ public class AutomationDispatchLoop : ITransientDependency
                 continue;
             }
 
-            var used = runningCounts.GetValueOrDefault(step.TargetAgentId)
-                       + claimed.Count(x => x.Step.TargetAgentId == step.TargetAgentId);
+            if (step.TargetAgentId is not { } targetAgentId)
+            {
+                FailStepForAccess(run, step, _localizer["AutomationStepHasNoTargetAgent"].Value, now);
+                continue;
+            }
+
+            string? accessError = null;
+
+            try
+            {
+                await _targetAccessChecker.CheckAsync(run.OwnerUserId, [targetAgentId]);
+            }
+            catch (Exception ex)
+            {
+                accessError = ex.Message;
+            }
+
+            if (accessError != null)
+            {
+                FailStepForAccess(run, step, accessError, now);
+                continue;
+            }
+
+            var used = runningCounts.GetValueOrDefault(targetAgentId)
+                       + claimed.Count(x => x.Step.TargetAgentId == targetAgentId);
 
             if (used >= capacity)
             {
@@ -343,11 +374,19 @@ public class AutomationDispatchLoop : ITransientDependency
         await unitOfWork.CompleteAsync();
     }
 
+    private void FailStepForAccess(AutomationRun run, AutomationStepRun step, string error, DateTime now)
+    {
+        _logger.LogWarning("Automation step {StepRunId} was not dispatched: {Error}", step.Id, error);
+
+        FinishStep(step, AutomationStepStatus.Failed, error, now);
+        FailRun(run, error, now);
+    }
+
     private async Task HandleTargetOfflineAsync(AutomationRun run, AutomationStepRun step, DateTime now)
     {
         if (now >= run.DeadlineUtc)
         {
-            var error = _localizer["AutomationTargetAgentOffline", step.TargetAgentName].Value;
+            var error = _localizer["AutomationTargetAgentOffline", step.TargetAgentName ?? step.TargetAgentId?.ToString() ?? "-"].Value;
 
             FinishStep(step, AutomationStepStatus.Failed, error, now);
             FailRun(run, error, now);
@@ -511,8 +550,7 @@ public class AutomationDispatchLoop : ITransientDependency
 
         return new AgentStepDispatchDto
         {
-            TargetAgentId = step.TargetAgentId,
-            SourceAgentId = run.AgentId,
+            TargetAgentId = step.TargetAgentId!.Value,
             AutomationId = run.AutomationId,
             AutomationName = run.AutomationName,
             AutomationType = run.TriggerType,

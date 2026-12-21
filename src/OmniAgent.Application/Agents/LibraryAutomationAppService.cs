@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using OmniAgent.Agents.Providers;
@@ -15,6 +16,7 @@ public class LibraryAutomationAppService : OmniAgentAppService, ILibraryAutomati
 {
     private readonly IRepository<LibraryAutomation, Guid> _templateRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
+    private readonly IRepository<Automation, Guid> _automationRepository;
     private readonly IBlobContainer _blobContainer;
     private readonly IFileUrlProvider _fileUrlProvider;
     private readonly LibraryAutomationFromAgentBuilder _templateBuilder;
@@ -23,6 +25,7 @@ public class LibraryAutomationAppService : OmniAgentAppService, ILibraryAutomati
     public LibraryAutomationAppService(
         IRepository<LibraryAutomation, Guid> templateRepository,
         IRepository<Agent, Guid> agentRepository,
+        IRepository<Automation, Guid> automationRepository,
         IBlobContainer blobContainer,
         IFileUrlProvider fileUrlProvider,
         LibraryAutomationFromAgentBuilder templateBuilder,
@@ -30,6 +33,7 @@ public class LibraryAutomationAppService : OmniAgentAppService, ILibraryAutomati
     {
         _templateRepository = templateRepository;
         _agentRepository = agentRepository;
+        _automationRepository = automationRepository;
         _blobContainer = blobContainer;
         _fileUrlProvider = fileUrlProvider;
         _templateBuilder = templateBuilder;
@@ -65,8 +69,11 @@ public class LibraryAutomationAppService : OmniAgentAppService, ILibraryAutomati
             q => q.Include(x => x.ModelConfig)
                 .Include(x => x.McpServers)
                 .Include(x => x.Plugins)
-                .Include(x => x.Automations)
         );
+
+        var automations = (await _automationRepository.GetListAsync())
+            .Where(x => x.GetTargetAgentIds().Contains(agentId))
+            .ToList();
 
         var template = new LibraryAutomation
         {
@@ -75,7 +82,7 @@ public class LibraryAutomationAppService : OmniAgentAppService, ILibraryAutomati
             Status = LibraryAutomationStatus.Draft
         };
 
-        _templateBuilder.BuildLibraryAutomationFromAgent(template, agent);
+        _templateBuilder.BuildLibraryAutomationFromAgent(template, agent, automations);
 
         return ObjectMapper.Map<LibraryAutomation, LibraryAutomationDto>(template);
     }

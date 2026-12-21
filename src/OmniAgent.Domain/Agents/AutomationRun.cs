@@ -10,8 +10,6 @@ public class AutomationRun : BasicAggregateRoot<Guid>
 {
     public Guid AutomationId { get; set; }
 
-    public Guid AgentId { get; set; }
-
     public Guid OwnerUserId { get; set; }
 
     public Guid? ParentRunId { get; set; }

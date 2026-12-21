@@ -96,22 +96,6 @@ public class AgentRunHistoryTests : AutomationComponentTestBase
     }
 
     [Fact]
-    public async Task Emergency_Stop_Should_Only_Cancel_All_Runs_After_Confirmation()
-    {
-        _runService.GetPagedListAsync(Arg.Any<AgentRunListRequestDto>()).Returns(new PagedListDto<AgentRunDto>());
-        Message.Confirm("EmergencyStopConfirm", null, null).Returns(false, true);
-
-        var cut = RenderHistory();
-
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(x => x.TextContent.Contains("EmergencyStop")).Click());
-        await _runService.DidNotReceive().CancelAllAsync(Arg.Any<Guid>());
-
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(x => x.TextContent.Contains("EmergencyStop")).Click());
-        await _runService.Received(1).CancelAllAsync(AgentId);
-        await Notify.Received(1).Success("EmergencyStopRequested", null, null);
-    }
-
-    [Fact]
     public async Task Details_Should_Open_The_Timeline_Dialog_For_The_Run()
     {
         var run = CreateRun(AgentRunStatus.Completed);
@@ -137,7 +121,6 @@ public class AgentRunHistoryTests : AutomationComponentTestBase
         Render<AgentRunHistory>(
             parameters => parameters
                 .Add(x => x.AutomationId, AutomationId)
-                .Add(x => x.AgentId, AgentId)
                 .Add(x => x.CanTrigger, canTrigger)
         );
 

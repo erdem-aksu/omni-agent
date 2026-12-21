@@ -181,7 +181,6 @@ public class OmniAgentDbContext :
                 b.HasMany(e => e.Knowledges).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
                 b.HasMany(e => e.McpServers).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
                 b.HasMany(e => e.Plugins).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
-                b.HasMany(e => e.Automations).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
                 b.HasMany(e => e.SkillAttachments).WithOne(e => e.Agent).HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
             }
         );
@@ -340,7 +339,6 @@ public class OmniAgentDbContext :
                 b.Property(e => e.TriggerParameters).HasJsonConversion();
 
                 b.HasOne<Automation>().WithMany().HasForeignKey(e => e.AutomationId).OnDelete(DeleteBehavior.Cascade);
-                b.HasOne<Agent>().WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
                 b.HasMany(e => e.Steps).WithOne().HasForeignKey(e => e.AutomationRunId).OnDelete(DeleteBehavior.Cascade);
 
                 b.HasIndex(e => new { e.Status, e.DeadlineUtc });

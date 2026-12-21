@@ -171,7 +171,8 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
                 await InsertAsync(
                     new Automation(Guid.NewGuid())
                     {
-                        AgentId = scenario.Target.Id,
+                        UserId = scenario.Owner.Id,
+                        Steps = [new AutomationStep { Order = 1, Name = "Task", TargetAgentId = scenario.Target.Id }],
                         Name = "Agent task",
                         Description = "Runs tasks from other agents.",
                         Type = AutomationType.EventTriggered,
@@ -207,7 +208,8 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
                 await InsertAsync(
                     new Automation(Guid.NewGuid())
                     {
-                        AgentId = scenario.Target.Id,
+                        UserId = scenario.Owner.Id,
+                        Steps = [new AutomationStep { Order = 1, Name = "Task", TargetAgentId = scenario.Target.Id }],
                         Name = "Agent task",
                         Description = "Runs tasks from other agents.",
                         Type = AutomationType.EventTriggered,
@@ -239,8 +241,7 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
                         () => AutomationService.SaveAsync(
                             new AutomationSaveDto
                             {
-                                AgentId = automationAgent.Id,
-                                Automation = DelegatingAutomation(scenario.Target.Id)
+                                Automation = DelegatingAutomation(automationAgent.Id, scenario.Target.Id)
                             }
                         )
                     );
@@ -249,7 +250,8 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
                 await InsertAsync(
                     new Automation(Guid.NewGuid())
                     {
-                        AgentId = scenario.Target.Id,
+                        UserId = scenario.Owner.Id,
+                        Steps = [new AutomationStep { Order = 1, Name = "Task", TargetAgentId = scenario.Target.Id }],
                         Name = "Agent task",
                         Description = "Runs tasks from other agents.",
                         Type = AutomationType.EventTriggered,
@@ -263,8 +265,7 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
                     (await AutomationService.SaveAsync(
                         new AutomationSaveDto
                         {
-                            AgentId = automationAgent.Id,
-                            Automation = DelegatingAutomation(scenario.Target.Id)
+                            Automation = DelegatingAutomation(automationAgent.Id, scenario.Target.Id)
                         }
                     )).Automation.Steps.ShouldHaveSingleItem();
                 }
@@ -386,7 +387,7 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
         return new Scenario(owner, member, outsider, target);
     }
 
-    private static AutomationUpsertDto DelegatingAutomation(Guid targetAgentId) =>
+    private static AutomationUpsertDto DelegatingAutomation(Guid stepTargetAgentId, Guid targetAgentId) =>
         new()
         {
             Name = "Delegating automation",
@@ -401,6 +402,7 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
                 new AutomationStepUpsertDto
                 {
                     Order = 1,
+                    TargetAgentId = stepTargetAgentId,
                     Name = "Delegate",
                     Description = "Do the thing",
                     ExecutionType = AutomationStepExecutionType.DelegateToAgent,

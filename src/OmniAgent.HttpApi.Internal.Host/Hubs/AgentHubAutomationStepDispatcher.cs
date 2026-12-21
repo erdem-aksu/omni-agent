@@ -10,6 +10,8 @@ using OmniAgent.Agents;
 using OmniAgent.Localization;
 using Volo.Abp;
 using Volo.Abp.DependencyInjection;
+using Volo.Abp.Domain.Entities;
+using Volo.Abp.Domain.Repositories;
 
 namespace OmniAgent.Hubs;
 
@@ -17,20 +19,23 @@ public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITran
 {
     private readonly IHubContext<AgentHub> _hubContext;
     private readonly AgentConnectionManager _connectionManager;
-    private readonly IAgentDelegationTargetResolver _targetResolver;
+    private readonly IAutomationTargetAccessChecker _targetAccessChecker;
+    private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IStringLocalizer<OmniAgentResource> _localizer;
     private readonly ILogger<AgentHubAutomationStepDispatcher> _logger;
 
     public AgentHubAutomationStepDispatcher(
         IHubContext<AgentHub> hubContext,
         AgentConnectionManager connectionManager,
-        IAgentDelegationTargetResolver targetResolver,
+        IAutomationTargetAccessChecker targetAccessChecker,
+        IRepository<Agent, Guid> agentRepository,
         IStringLocalizer<OmniAgentResource> localizer,
         ILogger<AgentHubAutomationStepDispatcher> logger)
     {
         _hubContext = hubContext;
         _connectionManager = connectionManager;
-        _targetResolver = targetResolver;
+        _targetAccessChecker = targetAccessChecker;
+        _agentRepository = agentRepository;
         _localizer = localizer;
         _logger = logger;
     }
@@ -44,14 +49,15 @@ public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITran
 
         try
         {
-            target = await _targetResolver.ResolveTargetAsync(ownerUserId, input.TargetAgentId);
+            target = await _agentRepository.GetAsync(input.TargetAgentId);
+            await _targetAccessChecker.CheckAsync(ownerUserId, [target.Id]);
         }
-        catch (UserFriendlyException ex)
+        catch (Exception ex) when (ex is UserFriendlyException or EntityNotFoundException)
         {
             return new AutomationStepDispatchResult
             {
                 Status = AutomationStepDispatchStatus.Failed,
-                ErrorMessage = ex.Message
+                ErrorMessage = ex is UserFriendlyException ? ex.Message : _localizer["DelegateTargetNotFound", input.TargetAgentId]
             };
         }
 

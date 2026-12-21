@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace OmniAgent.Agents;
@@ -5,6 +6,8 @@ namespace OmniAgent.Agents;
 public class AutomationStep
 {
     public int Order { get; set; }
+
+    public Guid? TargetAgentId { get; set; }
 
     public string Name { get; set; } = null!;
 

@@ -62,13 +62,9 @@ public partial class AutomationUpsert
 
     private AgentUpsertDto Agent { get; set; } = new();
 
-    private NameValueDto<Guid>? SelectedAgent { get; set; }
-
     private bool HasTargetAgents { get; set; }
 
-    private Guid ExistingAgentId { get; set; }
-
-    private string AgentName { get; set; } = string.Empty;
+    private Guid? DefaultTargetAgentId { get; set; }
 
     private bool IsSystem { get; set; }
 
@@ -81,6 +77,10 @@ public partial class AutomationUpsert
     private FluentValidator<AutomationUpsertDto> ValidatorRef { get; set; } = null!;
 
     private List<AgentFunctionDto> AvailableFunctions { get; set; } = [];
+
+    private Dictionary<Guid, List<AgentFunctionDto>> FunctionsByAgent { get; } = [];
+
+    private Dictionary<Guid, string> TargetAgentNames { get; } = [];
 
     private List<AgentPluginEventDefinition> AvailableEvents { get; set; } = [];
 
@@ -122,8 +122,6 @@ public partial class AutomationUpsert
 
     private bool IsDirty => !IsLoading && Snapshot(EditingEntity) != _snapshot;
 
-    private Guid CurrentAgentId => IsNew ? SelectedAgent?.Value ?? Guid.Empty : ExistingAgentId;
-
     protected override async Task OnParametersSetAsync()
     {
         var key = $"{Id}|{QueryAgentId}";
@@ -157,10 +155,22 @@ public partial class AutomationUpsert
                 var edit = await AutomationAppService.GetForEditAsync(Id.Value);
 
                 EditingEntity = edit.Automation;
-                ExistingAgentId = edit.AgentId;
                 IsSystem = edit.IsSystem;
 
-                await LoadAgentContextAsync(edit.AgentId);
+                foreach (var agentId in EditingEntity.Steps
+                             .Where(x => x.TargetAgentId.HasValue)
+                             .Select(x => x.TargetAgentId!.Value)
+                             .Distinct())
+                {
+                    await EnsureAgentFunctionsAsync(agentId);
+                }
+
+                if (EditingEntity.Steps.FirstOrDefault(x => x.TargetAgentId.HasValue)?.TargetAgentId is { } contextAgentId)
+                {
+                    await LoadAgentContextAsync(contextAgentId);
+                }
+
+                DefaultTargetAgentId = EditingEntity.Steps.FirstOrDefault(x => x.TargetAgentId.HasValue)?.TargetAgentId;
             }
             else
             {
@@ -196,16 +206,15 @@ public partial class AutomationUpsert
                     )).Data.FirstOrDefault()
                     : null;
 
-                SelectedAgent = queryAgent ?? agents.Data.FirstOrDefault();
+                DefaultTargetAgentId = (queryAgent ?? agents.Data.FirstOrDefault())?.Value;
 
-                if (SelectedAgent != null)
+                if (DefaultTargetAgentId is { } targetAgentId)
                 {
-                    await LoadAgentContextAsync(SelectedAgent.Value);
+                    await LoadAgentContextAsync(targetAgentId);
                 }
                 else
                 {
                     Agent = new AgentUpsertDto();
-                    AgentName = string.Empty;
                 }
 
                 AddStep();
@@ -247,11 +256,62 @@ public partial class AutomationUpsert
         var agent = await AgentAppService.GetAsync(agentId);
 
         Agent = ObjectMapper.Map<AgentDto, AgentUpsertDto>(agent);
-        AgentName = agent.Name;
 
-        await LoadAvailableFunctionsAsync();
+        await LoadFunctionsAsync(agentId, agent);
         LoadAvailableEvents();
     }
+
+    private async Task EnsureAgentFunctionsAsync(Guid agentId)
+    {
+        if (FunctionsByAgent.ContainsKey(agentId))
+        {
+            return;
+        }
+
+        try
+        {
+            await LoadFunctionsAsync(agentId, await AgentAppService.GetAsync(agentId));
+        }
+        catch (Exception ex)
+        {
+            FunctionsByAgent[agentId] = [];
+            await HandleErrorAsync(ex);
+        }
+    }
+
+    private async Task LoadFunctionsAsync(Guid agentId, AgentDto agent)
+    {
+        TargetAgentNames[agentId] = agent.Name;
+
+        try
+        {
+            var upsert = ObjectMapper.Map<AgentDto, AgentUpsertDto>(agent);
+
+            FunctionsByAgent[agentId] = await AgentModelAppService.AvailableFunctionsAsync(
+                new AgentAvailableFunctionsRequestDto
+                {
+                    Id = agent.Id,
+                    ModelConfig = upsert.ModelConfig,
+                    McpServers = upsert.McpServers,
+                    Plugins = [.. upsert.Plugins.Where(p => p.IsEnabled)]
+                }
+            );
+        }
+        catch (Exception ex)
+        {
+            FunctionsByAgent[agentId] = [];
+            await Notify.Error(L["FailedToLoadAgentFunctions"]);
+            await HandleErrorAsync(ex);
+        }
+    }
+
+    private List<AgentFunctionDto> GetAvailableFunctions(AutomationStepUpsertDto step) =>
+        step.TargetAgentId is { } agentId && FunctionsByAgent.TryGetValue(agentId, out var functions) ? functions : [];
+
+    private NameValueDto<Guid>? GetTargetAgent(AutomationStepUpsertDto step) =>
+        step.TargetAgentId is { } agentId
+            ? new NameValueDto<Guid>(TargetAgentNames.GetValueOrDefault(agentId, agentId.ToString()), agentId)
+            : null;
 
     private async Task<VirtualizedAutocompleteResult<NameValueDto<Guid>>> LoadTargetAgentsAsync(
         VirtualizedAutocompleteRequest request,
@@ -350,23 +410,24 @@ public partial class AutomationUpsert
             ? DelegationTargets.FirstOrDefault(x => x.Value == agentId)?.Name
             : null;
 
-    private async Task OnAgentChanged(NameValueDto<Guid>? agent)
+    private async Task OnStepTargetChangedAsync(AutomationStepUpsertDto step, Guid? agentId)
     {
-        SelectedAgent = agent;
+        step.TargetAgentId = agentId;
 
-        if (agent == null)
+        if (agentId is not { } targetId)
         {
             return;
         }
 
         try
         {
-            await LoadAgentContextAsync(agent.Value);
-
-            foreach (var step in EditingEntity.Steps)
+            if (Agent.Id != targetId)
             {
-                UpdateStepParameters(step, step.Action, useExistingValues: true);
+                await LoadAgentContextAsync(targetId);
             }
+
+            await EnsureAgentFunctionsAsync(targetId);
+            UpdateStepParameters(step, step.Action, useExistingValues: true);
         }
         catch (Exception ex)
         {
@@ -401,27 +462,6 @@ public partial class AutomationUpsert
         }
     }
 
-    private async Task LoadAvailableFunctionsAsync()
-    {
-        try
-        {
-            AvailableFunctions = await AgentModelAppService.AvailableFunctionsAsync(
-                new AgentAvailableFunctionsRequestDto
-                {
-                    Id = Agent.Id,
-                    ModelConfig = Agent.ModelConfig,
-                    McpServers = Agent.McpServers,
-                    Plugins = [.. Agent.Plugins.Where(p => p.IsEnabled)]
-                }
-            );
-        }
-        catch (Exception ex)
-        {
-            await Notify.Error(L["FailedToLoadAgentFunctions"]);
-            await HandleErrorAsync(ex);
-        }
-    }
-
     private async Task GenerateStepsWithAIAsync()
     {
         if (string.IsNullOrWhiteSpace(EditingEntity.Description))
@@ -451,6 +491,17 @@ public partial class AutomationUpsert
             );
 
             EditingEntity.Steps = ObjectMapper.Map<List<AutomationStepDto>, List<AutomationStepUpsertDto>>(steps.Steps);
+
+            if (DefaultTargetAgentId is { } defaultTarget)
+            {
+                foreach (var step in EditingEntity.Steps.Where(
+                             x => x.TargetAgentId == null && AutomationStepTargetRules.RequiresTargetAgent(x.ExecutionType, x.LoopEndOrder)
+                         ))
+                {
+                    step.TargetAgentId = defaultTarget;
+                }
+            }
+
             _expandedSteps.Clear();
             _expandedSteps.UnionWith(EditingEntity.Steps.Take(1));
         }
@@ -480,7 +531,7 @@ public partial class AutomationUpsert
             return;
         }
 
-        var function = AvailableFunctions.FirstOrDefault(f => f.FullyQualifiedName == selectedAction);
+        var function = GetAvailableFunctions(step).FirstOrDefault(f => f.FullyQualifiedName == selectedAction);
         if (function == null)
         {
             return;
@@ -510,12 +561,6 @@ public partial class AutomationUpsert
             return;
         }
 
-        if (IsNew && SelectedAgent == null)
-        {
-            await Notify.Warn(L["SelectAgentFirst"]);
-            return;
-        }
-
         IsSaving = true;
 
         try
@@ -523,7 +568,6 @@ public partial class AutomationUpsert
             var result = await AutomationAppService.SaveAsync(
                 new AutomationSaveDto
                 {
-                    AgentId = CurrentAgentId,
                     Automation = EditingEntity
                 }
             );
@@ -679,6 +723,7 @@ public partial class AutomationUpsert
 
     private bool HasStepValidationIssue(AutomationStepUpsertDto step) =>
         string.IsNullOrWhiteSpace(step.Name)
+        || (AutomationStepTargetRules.RequiresTargetAgent(step.ExecutionType, step.LoopEndOrder) && step.TargetAgentId == null)
         || (step.ExecutionType == AutomationStepExecutionType.Direct && string.IsNullOrWhiteSpace(step.Action) && step.LoopEndOrder == null)
         || (step.ExecutionType is AutomationStepExecutionType.AIAssisted or AutomationStepExecutionType.Escalation or AutomationStepExecutionType.HumanInput && string.IsNullOrWhiteSpace(step.Description))
         || (step.ExecutionType == AutomationStepExecutionType.DelegateToAgent
@@ -693,14 +738,13 @@ public partial class AutomationUpsert
     private string GetSummary()
     {
         var steps = L["StepCountFormat", EditingEntity.Steps.Count].Value;
-        var agent = string.IsNullOrWhiteSpace(AgentName) ? L["Agent"].Value : AgentName;
 
         return EditingEntity.Type switch
         {
-            AutomationType.Scheduled => L["AutomationSummaryScheduled", GetScheduleText(), steps, agent],
-            AutomationType.EventTriggered => L["AutomationSummaryEvent", GetTriggerEventText(), steps, agent],
-            AutomationType.Api => L["AutomationSummaryApi", steps, agent],
-            _ => L["AutomationSummaryManual", steps, agent]
+            AutomationType.Scheduled => L["AutomationSummaryScheduled", GetScheduleText(), steps],
+            AutomationType.EventTriggered => L["AutomationSummaryEvent", GetTriggerEventText(), steps],
+            AutomationType.Api => L["AutomationSummaryApi", steps],
+            _ => L["AutomationSummaryManual", steps]
         };
     }
 
@@ -768,20 +812,22 @@ public partial class AutomationUpsert
         AvailableEvents.FirstOrDefault(e => e.Name == eventName)?.DisplayName.Localize(StringLocalizerFactory).ToString() ?? eventName;
 
     private AgentFunctionDto? GetSelectedStepAction(AutomationStepUpsertDto step) =>
-        AvailableFunctions.FirstOrDefault(f => f.FullyQualifiedName == step.Action);
+        GetAvailableFunctions(step).FirstOrDefault(f => f.FullyQualifiedName == step.Action);
 
-    private Task<IEnumerable<AgentFunctionDto>> SearchStepActions(string? value, System.Threading.CancellationToken token)
+    private Task<IEnumerable<AgentFunctionDto>> SearchStepActions(AutomationStepUpsertDto step, string? value, System.Threading.CancellationToken token)
     {
+        var functions = GetAvailableFunctions(step);
+
         if (string.IsNullOrWhiteSpace(value))
         {
             return Task.FromResult<IEnumerable<AgentFunctionDto>>(
-                AvailableFunctions
+                functions
                     .OrderBy(f => f.PluginDisplayName, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(f => f.DisplayName, StringComparer.OrdinalIgnoreCase));
         }
 
         var term = value.Trim();
-        var result = AvailableFunctions
+        var result = functions
             .Select(f => new { Function = f, Rank = GetStepActionMatchRank(f, term) })
             .Where(x => x.Rank >= 0)
             .OrderBy(x => x.Rank)
@@ -894,7 +940,8 @@ public partial class AutomationUpsert
         var step = new AutomationStepUpsertDto
         {
             Order = orderedSteps.Count > 0 ? orderedSteps[^1].Order + 1 : 1,
-            ExecutionType = AutomationStepExecutionType.Direct
+            ExecutionType = AutomationStepExecutionType.Direct,
+            TargetAgentId = DefaultTargetAgentId
         };
 
         orderedSteps.Insert(Math.Clamp(index, 0, orderedSteps.Count), step);
@@ -1027,6 +1074,7 @@ public partial class AutomationUpsert
     {
         var clone = new AutomationStepUpsertDto
         {
+            TargetAgentId = step.TargetAgentId,
             Name = step.Name,
             Description = step.Description,
             Action = step.Action,
@@ -1290,6 +1338,11 @@ public partial class AutomationUpsert
             default:
                 UpdateStepParameters(step, step.Action);
                 break;
+        }
+
+        if (AutomationStepTargetRules.RequiresTargetAgent(step.ExecutionType, step.LoopEndOrder) && step.TargetAgentId == null)
+        {
+            step.TargetAgentId = DefaultTargetAgentId;
         }
     }
 

@@ -8,6 +8,7 @@ using MudBlazor;
 using OmniAgent.Agents;
 using OmniAgent.Blazor.Components.Pages.Automations;
 using OmniAgent.Blazor.Components.Shared;
+using OmniAgent.Data;
 
 namespace OmniAgent.Blazor.Components.Pages.Agents;
 
@@ -34,26 +35,54 @@ public partial class AutomationsTab
 
     private int _pageSize = 10;
 
-    public Task RefreshAsync()
+    private List<ManagedAutomationSummaryDto> _automations = [];
+
+    protected override async Task OnInitializedAsync() => await LoadAutomationsAsync();
+
+    public async Task RefreshAsync()
     {
+        await LoadAutomationsAsync();
         StateHasChanged();
-        return Task.CompletedTask;
     }
 
-    private List<AutomationUpsertDto> GetFilteredAutomations()
+    private async Task LoadAutomationsAsync()
     {
-        var query = Agent.Automations.Where(
+        if (!Agent.Id.HasValue)
+        {
+            _automations = [];
+            return;
+        }
+
+        try
+        {
+            _automations = (await AutomationAppService.GetPagedListAsync(
+                new AutomationListRequestDto
+                {
+                    TargetAgentId = Agent.Id.Value,
+                    IncludeSystem = true,
+                    PageSize = PagedListRequestDto.MaxPageSize
+                }
+            )).Items.ToList();
+        }
+        catch (Exception ex)
+        {
+            await HandleErrorAsync(ex);
+        }
+    }
+
+    private List<ManagedAutomationSummaryDto> GetFilteredAutomations()
+    {
+        var query = _automations.Where(
             x => (_filter == ListFilter.All || x.IsActive == (_filter == ListFilter.Active))
                  && (string.IsNullOrEmpty(_searchText) || x.Name.Contains(_searchText, StringComparison.CurrentCultureIgnoreCase))
         );
 
-        Func<AutomationUpsertDto, object?>? keySelector = _sortBy switch
+        Func<ManagedAutomationSummaryDto, object?>? keySelector = _sortBy switch
         {
-            nameof(AutomationUpsertDto.Name) => x => x.Name,
-            nameof(AutomationUpsertDto.Type) => x => x.Type,
-            nameof(AutomationUpsertDto.Status) => x => x.Status,
-            nameof(AutomationUpsertDto.Priority) => x => x.Priority,
-            nameof(AutomationUpsertDto.IsActive) => x => x.IsActive,
+            nameof(ManagedAutomationSummaryDto.Name) => x => x.Name,
+            nameof(ManagedAutomationSummaryDto.Type) => x => x.Type,
+            nameof(ManagedAutomationSummaryDto.Status) => x => x.Status,
+            nameof(ManagedAutomationSummaryDto.IsActive) => x => x.IsActive,
             _ => null
         };
 
@@ -67,11 +96,10 @@ public partial class AutomationsTab
 
     private Dictionary<string, string> GetSortOptions() => new()
     {
-        { nameof(AutomationUpsertDto.Name), L["AutomationName"] },
-        { nameof(AutomationUpsertDto.Type), L["AutomationType"] },
-        { nameof(AutomationUpsertDto.Status), L["Status"] },
-        { nameof(AutomationUpsertDto.Priority), L["Priority"] },
-        { nameof(AutomationUpsertDto.IsActive), L["Active"] }
+        { nameof(ManagedAutomationSummaryDto.Name), L["AutomationName"] },
+        { nameof(ManagedAutomationSummaryDto.Type), L["AutomationType"] },
+        { nameof(ManagedAutomationSummaryDto.Status), L["Status"] },
+        { nameof(ManagedAutomationSummaryDto.IsActive), L["Active"] }
     };
 
     private static string GetStatusBadgeClass(AutomationStatus status) => status switch
@@ -115,12 +143,9 @@ public partial class AutomationsTab
         _page = 0;
     }
 
-    private void OpenAutomation(AutomationUpsertDto dto)
+    private void OpenAutomation(ManagedAutomationSummaryDto dto)
     {
-        if (dto.Id.HasValue)
-        {
-            NavigationManager.NavigateTo($"/automations/{dto.Id.Value}");
-        }
+        NavigationManager.NavigateTo($"/automations/{dto.Id}");
     }
 
     private async Task AddAutomationClick(MouseEventArgs _args)
@@ -134,18 +159,18 @@ public partial class AutomationsTab
         NavigationManager.NavigateTo($"/automations/new?agentId={Agent.Id.Value}");
     }
 
-    private async Task DeleteAutomation(AutomationUpsertDto dto)
+    private async Task DeleteAutomation(ManagedAutomationSummaryDto dto)
     {
-        if (!dto.Id.HasValue || !await Message.Confirm(L["DeleteConfirmationMessage", dto.Name]))
+        if (!await Message.Confirm(L["DeleteConfirmationMessage", dto.Name]))
         {
             return;
         }
 
         try
         {
-            await AutomationAppService.DeleteAsync(dto.Id.Value);
+            await AutomationAppService.DeleteAsync(dto.Id);
 
-            Agent.Automations.Remove(dto);
+            _automations.Remove(dto);
             StateHasChanged();
         }
         catch (Exception ex)
@@ -162,7 +187,7 @@ public partial class AutomationsTab
 
     private async Task TriggerManualAutomationAsync(Guid automationId)
     {
-        var automation = Agent.Automations.FirstOrDefault(g => g.Id == automationId);
+        var automation = _automations.FirstOrDefault(g => g.Id == automationId);
         if (automation == null)
         {
             return;

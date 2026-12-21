@@ -19,11 +19,11 @@ public class LibraryAutomationFromAgentBuilder : ITransientDependency
         _objectMapper = objectMapper;
     }
 
-    public void BuildLibraryAutomationFromAgent(ILibraryAutomationData template, Agent agent)
+    public void BuildLibraryAutomationFromAgent(ILibraryAutomationData template, Agent agent, ICollection<Automation> automations)
     {
         template.ModelConfig = _objectMapper.Map<AgentModelConfig, LibraryAutomationModelConfig>(agent.ModelConfig);
         template.McpServers = _objectMapper.Map<ICollection<AgentMcpServer>, List<LibraryAutomationMcpServer>>(agent.McpServers);
-        template.Automations = _objectMapper.Map<ICollection<Automation>, List<LibraryAutomationEntry>>(agent.Automations);
+        template.Automations = _objectMapper.Map<ICollection<Automation>, List<LibraryAutomationEntry>>(automations);
         template.Plugins = [];
 
         foreach (var plugin in agent.Plugins)

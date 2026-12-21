@@ -38,7 +38,9 @@ public class ChatAgentManagementAppService : OmniAgentAppService, IChatAgentMana
         var agentIds = agents.Select(x => x.Id).ToList();
 
         var plugins = await _agentPluginRepository.GetListAsync(x => agentIds.Contains(x.AgentId));
-        var automations = await _agentAutomationRepository.GetListAsync(x => agentIds.Contains(x.AgentId));
+        var automations = (await _agentAutomationRepository.GetListAsync())
+            .Where(x => x.GetTargetAgentIds().Any(agentIds.Contains))
+            .ToList();
         var lastLogs = await GetLastLogsAsync(agentIds);
 
         return agents
@@ -46,7 +48,7 @@ public class ChatAgentManagementAppService : OmniAgentAppService, IChatAgentMana
             .Select(agent => MapToSummary(
                 agent,
                 plugins.Where(x => x.AgentId == agent.Id).ToList(),
-                automations.Where(x => x.AgentId == agent.Id).ToList(),
+                automations.Where(x => x.GetTargetAgentIds().Contains(agent.Id)).ToList(),
                 lastLogs.GetValueOrDefault(agent.Id)))
             .ToList();
     }
@@ -56,7 +58,9 @@ public class ChatAgentManagementAppService : OmniAgentAppService, IChatAgentMana
         var agent = await ResolveAgentAsync(userId, agentReference);
 
         var plugins = await _agentPluginRepository.GetListAsync(x => x.AgentId == agent.Id);
-        var automations = await _agentAutomationRepository.GetListAsync(x => x.AgentId == agent.Id);
+        var automations = (await _agentAutomationRepository.GetListAsync())
+            .Where(x => x.GetTargetAgentIds().Contains(agent.Id))
+            .ToList();
         var lastLogs = await GetLastLogsAsync([agent.Id]);
 
         return MapToSummary(agent, plugins, automations, lastLogs.GetValueOrDefault(agent.Id));
@@ -72,25 +76,27 @@ public class ChatAgentManagementAppService : OmniAgentAppService, IChatAgentMana
     public async Task<List<ManagedAutomationSummaryDto>> ListAutomationsAsync(Guid userId, string? agentReference)
     {
         var agents = await _agentRepository.GetListAsync(x => x.UserId == userId);
-        var agentIds = agents.Select(x => x.Id).ToList();
         var agentNames = agents.ToDictionary(x => x.Id, x => x.Name);
+
+        var automations = await _agentAutomationRepository.GetListAsync(x => x.UserId == userId);
 
         if (!string.IsNullOrWhiteSpace(agentReference))
         {
             var agent = await ResolveAgentAsync(userId, agentReference);
-            agentIds = [agent.Id];
+            automations = automations.Where(x => x.GetTargetAgentIds().Contains(agent.Id)).ToList();
         }
 
-        var automations = await _agentAutomationRepository.GetListAsync(x => agentIds.Contains(x.AgentId));
+        var targetAgentIds = automations.SelectMany(x => x.GetTargetAgentIds()).Distinct().ToList();
+        var targetAgentNames = targetAgentIds.Count == 0
+            ? agentNames
+            : (await _agentRepository.GetListAsync(x => targetAgentIds.Contains(x.Id))).ToDictionary(x => x.Id, x => x.Name);
 
         return automations
-            .OrderBy(x => agentNames.GetValueOrDefault(x.AgentId), StringComparer.OrdinalIgnoreCase)
-            .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .Select(automation => new ManagedAutomationSummaryDto
             {
                 Id = automation.Id,
-                AgentId = automation.AgentId,
-                AgentName = agentNames.GetValueOrDefault(automation.AgentId),
+                UserId = automation.UserId,
                 Name = automation.Name,
                 Description = Truncate(automation.Description, 300),
                 Type = automation.Type,
@@ -101,7 +107,10 @@ public class ChatAgentManagementAppService : OmniAgentAppService, IChatAgentMana
                 TriggerEventName = automation.TriggerEventName,
                 StepCount = automation.Steps.Count,
                 LastExecution = automation.LastExecution,
-                NextExecution = automation.NextExecution
+                NextExecution = automation.NextExecution,
+                TargetAgents = automation.GetTargetAgentIds()
+                    .Select(id => new AutomationTargetAgentDto { Id = id, Name = targetAgentNames.GetValueOrDefault(id, id.ToString()) })
+                    .ToList()
             })
             .ToList();
     }

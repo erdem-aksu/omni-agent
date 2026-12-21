@@ -5,7 +5,7 @@ namespace OmniAgent.Agents;
 
 public class AutomationListRequestDto : PagedListRequestDto
 {
-    public Guid? AgentId { get; set; }
+    public Guid? TargetAgentId { get; set; }
 
     public bool? IsActive { get; set; }
 

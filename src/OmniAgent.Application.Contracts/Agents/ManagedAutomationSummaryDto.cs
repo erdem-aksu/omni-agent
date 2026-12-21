@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace OmniAgent.Agents;
 
@@ -6,9 +7,7 @@ public class ManagedAutomationSummaryDto
 {
     public Guid Id { get; set; }
 
-    public Guid AgentId { get; set; }
-
-    public string? AgentName { get; set; }
+    public Guid UserId { get; set; }
 
     public string Name { get; set; } = null!;
 
@@ -32,5 +31,12 @@ public class ManagedAutomationSummaryDto
 
     public DateTime? NextExecution { get; set; }
 
-    public bool IsShared { get; set; }
+    public List<AutomationTargetAgentDto> TargetAgents { get; set; } = [];
+}
+
+public class AutomationTargetAgentDto
+{
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = null!;
 }

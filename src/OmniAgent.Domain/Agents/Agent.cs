@@ -40,8 +40,6 @@ public class Agent : FullAuditedAggregateRoot<Guid>
 
     public ICollection<AgentPlugin> Plugins { get; set; } = new List<AgentPlugin>();
 
-    public ICollection<Automation> Automations { get; set; } = new List<Automation>();
-
     public List<AgentToolPolicyRule> ToolPolicies { get; set; } = [];
 
     public bool AllowSkillProposals { get; set; }

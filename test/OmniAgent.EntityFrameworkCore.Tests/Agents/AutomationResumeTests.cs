@@ -46,7 +46,7 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
                 }
 
                 var resume = resumes.ShouldHaveSingleItem();
-                resume.AgentId.ShouldBe(automation.AgentId);
+                resume.AgentId.ShouldBe(run.AgentId);
                 resume.AutomationId.ShouldBe(automation.Id);
                 resume.ParentRunId.ShouldBe(run.Id);
                 resume.TriggerEventName.ShouldBe(run.TriggerEventName);
@@ -176,12 +176,13 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
 
         var automation = new Automation
         {
-            AgentId = agent.Id,
+            UserId = CurrentUserId,
             Name = $"automation-{Guid.NewGuid():N}",
             Description = "Runs",
             Type = AutomationType.Manual,
             IsActive = true,
-            Status = AutomationStatus.Completed
+            Status = AutomationStatus.Completed,
+            Steps = [new AutomationStep { Order = 1, Name = "Step 1", TargetAgentId = agent.Id }]
         };
 
         await Automations.InsertAsync(automation, autoSave: true);
@@ -193,7 +194,7 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
     {
         var run = new AgentRun(Guid.NewGuid())
         {
-            AgentId = automation.AgentId,
+            AgentId = automation.Steps[0].TargetAgentId!.Value,
             AutomationId = automation.Id,
             AutomationName = automation.Name,
             TriggerType = automation.Type,

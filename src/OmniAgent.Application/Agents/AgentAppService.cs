@@ -51,6 +51,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
     private readonly IRepository<AgentSkill, Guid> _agentSkillRepository;
     private readonly IRepository<AgentSkillAttachment, Guid> _agentSkillAttachmentRepository;
     private readonly IRepository<ResourceShare, Guid> _resourceShareRepository;
+    private readonly IRepository<Automation, Guid> _automationRepository;
 
     private static readonly HashSet<string> RestrictedSharedProperties =
     [
@@ -59,7 +60,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         nameof(AgentListDto.ModelConfigType),
         nameof(AgentListDto.ModelConfigModel),
         nameof(AgentListDto.PluginsCount),
-        nameof(AgentListDto.McpServersCount)
+        nameof(AgentListDto.McpServersCount),
+        nameof(AgentListDto.AutomationsCount)
     ];
 
     public AgentAppService(
@@ -78,8 +80,10 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         AgentAccessPolicy agentAccessPolicy,
         IRepository<AgentSkill, Guid> agentSkillRepository,
         IRepository<AgentSkillAttachment, Guid> agentSkillAttachmentRepository,
-        IRepository<ResourceShare, Guid> resourceShareRepository)
+        IRepository<ResourceShare, Guid> resourceShareRepository,
+        IRepository<Automation, Guid> automationRepository)
     {
+        _automationRepository = automationRepository;
         _resourceShareRepository = resourceShareRepository;
         _agentSkillRepository = agentSkillRepository;
         _agentSkillAttachmentRepository = agentSkillAttachmentRepository;
@@ -182,6 +186,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             agent.ModelConfigModel = null;
             agent.PluginsCount = 0;
             agent.McpServersCount = 0;
+            agent.AutomationsCount = 0;
         }
     }
 
@@ -217,6 +222,16 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 agent.McpServersCount = count.McpServers;
             }
         }
+
+        var agentIdSet = agentIds.ToHashSet();
+        var automations = (await _automationRepository.GetListAsync())
+            .Where(x => x.GetTargetAgentIds().Any(agentIdSet.Contains))
+            .ToList();
+
+        foreach (var agent in agents)
+        {
+            agent.AutomationsCount = automations.Count(x => x.GetTargetAgentIds().Contains(agent.Id));
+        }
     }
 
     [Authorize(OmniAgentPermissions.Agents.Default)]
@@ -236,7 +251,6 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             q => q.Include(x => x.ModelConfig)
                 .Include(x => x.McpServers)
                 .Include(x => x.Plugins)
-                .Include(x => x.Automations)
                 .Include(x => x.Node)
         );
 
@@ -269,7 +283,6 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 q => q.Include(x => x.ModelConfig)
                     .Include(x => x.McpServers)
                     .Include(x => x.Plugins)
-                    .Include(x => x.Automations)
                     .Include(x => x.SkillAttachments)
             )
             : new Agent();
@@ -423,8 +436,6 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             entity.Plugins.Remove(pluginToRemove);
         }
 
-        EnsureDefaultAutomations(entity);
-
         foreach (var mcpServer in entity.McpServers)
         {
             var mcpInput = input.McpServers.FirstOrDefault(m => m.Id == mcpServer.Id || (m.Id == null && m.Endpoint == mcpServer.Endpoint));
@@ -555,6 +566,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         }
 
         await CurrentUnitOfWork!.SaveChangesAsync();
+
+        await EnsureDefaultAutomationsAsync(entity);
 
         entity.Node = await _nodeRepository.GetAsync(entity.NodeId);
 
@@ -869,33 +882,25 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             },
             source => ObjectMapper.Map<AgentMcpServerUpsertDto, AgentMcpServer>(source)
         );
-        CollectionMerger.MergeByKey(
-            entity.Automations,
-            input.Automations,
-            x => x.Id ?? Guid.Empty,
-            x => x.Id,
-            (source, destination) => AutomationMerger.MapToExisting(ObjectMapper, source, destination),
-            source => AutomationMerger.Create(ObjectMapper, source)
-        );
     }
 
-    private void EnsureDefaultAutomations(Agent entity)
+    private async Task EnsureDefaultAutomationsAsync(Agent entity)
     {
-        EnsureDefaultEventAutomation(
+        await EnsureDefaultEventAutomationAsync(
             entity,
             "WebChat",
             "ChatMessageReceived",
             "DefaultChatAutomation",
             "Reply to the user's chat message in plain text. The incoming message text is available in the event data as MessageText."
         );
-        EnsureDefaultEventAutomation(
+        await EnsureDefaultEventAutomationAsync(
             entity,
             "AgentMessaging",
             "AgentTaskReceived",
             "DefaultAgentTaskAutomation",
             "Carry out the task in the event data field TaskText; extra input is in ContextJson. Reply with the result only, in plain text. The agent that sent the task receives your reply as the result."
         );
-        EnsureDefaultEventAutomation(
+        await EnsureDefaultEventAutomationAsync(
             entity,
             "AgentMessaging",
             "AgentMessageReceived",
@@ -904,7 +909,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         );
     }
 
-    private void EnsureDefaultEventAutomation(
+    private async Task EnsureDefaultEventAutomationAsync(
         Agent entity,
         string pluginName,
         string eventName,
@@ -920,7 +925,11 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             return;
         }
 
-        var hasAutomation = entity.Automations.Any(
+        var agentAutomations = (await _automationRepository.GetListAsync())
+            .Where(x => x.Steps.Any(s => s.TargetAgentId == entity.Id))
+            .ToList();
+
+        var hasAutomation = agentAutomations.Any(
             x => x.Type == AutomationType.EventTriggered &&
                  string.Equals(x.TriggerEventName, eventName, StringComparison.OrdinalIgnoreCase)
         );
@@ -930,10 +939,10 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             return;
         }
 
-        entity.Automations.Add(
+        await _automationRepository.InsertAsync(
             new Automation(GuidGenerator.Create())
             {
-                AgentId = entity.Id,
+                UserId = entity.UserId,
                 Name = L[$"{localizationKeyPrefix}Name"],
                 Description = L[$"{localizationKeyPrefix}Description"],
                 Type = AutomationType.EventTriggered,
@@ -947,12 +956,14 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                     new AutomationStep
                     {
                         Order = 1,
+                        TargetAgentId = entity.Id,
                         Name = L[$"{localizationKeyPrefix}Name"],
                         Description = stepDescription,
                         ExecutionType = AutomationStepExecutionType.AIAssisted
                     }
                 ]
-            }
+            },
+            autoSave: false
         );
     }
 
@@ -1081,11 +1092,14 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             q => q.Include(x => x.ModelConfig)
                 .Include(x => x.McpServers)
                 .Include(x => x.Plugins)
-                .Include(x => x.Automations)
                 .Include(x => x.Node)
         );
 
         var dto = ObjectMapper.Map<Agent, AgentDto>(entity);
+        dto.Automations = (await _automationRepository.GetListAsync(x => x.IsActive))
+            .Where(x => x.Steps.Any(s => s.TargetAgentId == entity.Id))
+            .Select(x => ObjectMapper.Map<Automation, AutomationDto>(x))
+            .ToList();
         var ownerTimeZone = await LazyServiceProvider.LazyGetRequiredService<ISettingManager>()
             .GetOrNullForUserAsync(TimingSettingNames.TimeZone, entity.UserId);
         var maxModelRequestsPerStep = await SettingProvider.GetAsync<int>(OmniAgentSettings.Agent.Automation.MaxModelRequestsPerStep);

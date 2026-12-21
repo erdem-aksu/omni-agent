@@ -168,7 +168,7 @@
                         </span>
                         <div class="min-w-0 flex-1">
                             <p class="line-clamp-1 text-sm font-medium">@run.Name</p>
-                            <p class="line-clamp-1 text-xs text-muted">@run.AgentName · @FormatDateTime(run.LastExecution)</p>
+                            <p class="line-clamp-1 text-xs text-muted">@string.Join(", ", run.TargetAgents.Select(x => x.Name)) · @FormatDateTime(run.LastExecution)</p>
                         </div>
                         <span class="@($"oa-badge {GetRunBadgeClass(run.Status)}")">@L[GetRunStateKey(run.Status)]</span>
                     </a>

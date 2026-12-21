@@ -567,7 +567,7 @@ public class AgentHub : AbpHub
                 return AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["AgentClientNotAuthorized"]);
             }
 
-            var (userId, callerAgentId) = resolved.Value;
+            var (userId, _) = resolved.Value;
             var target = await LazyServiceProvider.LazyGetRequiredService<IAgentDelegationTargetResolver>()
                 .ResolveTargetAsync(userId, input.TargetAgentId);
             var connectionId = _connectionManager.GetConnectionId(target.Id);
@@ -579,8 +579,6 @@ public class AgentHub : AbpHub
                     Localizer["ExecuteStepTargetOffline", target.Name]
                 );
             }
-
-            input.SourceAgentId = callerAgentId;
 
             if (input.RunId == Guid.Empty)
             {

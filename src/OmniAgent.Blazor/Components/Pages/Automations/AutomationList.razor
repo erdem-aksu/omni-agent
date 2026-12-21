@@ -17,7 +17,7 @@
 <div class="oa-toolbar">
     <ListSearch Value="@(Filter.Search ?? string.Empty)" ValueChanged="@OnSearchChanged" Placeholder="@L["Search"]"/>
     <div class="oa-filter">
-        <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@_selectedAgent" ValueChanged="@OnAgentFilterChanged" ItemsProvider="@LoadAgentsAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)" Placeholder="@L["AllAgents"]" Clearable="true"/>
+        <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@_selectedAgent" ValueChanged="@OnAgentFilterChanged" ItemsProvider="@LoadAgentsAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)" Placeholder="@L["TargetAgent"]" Clearable="true"/>
     </div>
     <div class="flex flex-wrap items-center gap-2 md:ml-auto">
         <MudCheckBox T="bool" Value="@Filter.IncludeSystem" ValueChanged="@OnShowSystemChanged" Color="Color.Primary" Size="Size.Small" Label="@L["ShowSystemAutomations"]"/>
@@ -67,28 +67,14 @@
                             <i class="material-icons text-2xl leading-none">@AutomationTypeIcons.Get(item.Type)</i>
                         </span>
                         <div class="min-w-0 flex-1">
-                            @if (item.IsShared)
-                            {
-                                <span class="line-clamp-1 font-semibold leading-snug text-card-foreground">@item.Name</span>
-                            }
-                            else
-                            {
-                                <a href="@($"/automations/{item.Id}")" class="line-clamp-1 font-semibold leading-snug text-card-foreground after:absolute after:inset-0 after:content-['']">@item.Name</a>
-                            }
+                            <a href="@($"/automations/{item.Id}")" class="line-clamp-1 font-semibold leading-snug text-card-foreground after:absolute after:inset-0 after:content-['']">@item.Name</a>
                             <span class="mt-0.5 block truncate text-xs text-muted">@GetTriggerText(item)</span>
                         </div>
-                        @if (item.IsShared)
-                        {
-                            <span class="oa-badge oa-badge-light shrink-0">@L["Shared"]</span>
-                        }
-                        else
-                        {
-                            <span class="relative z-10 shrink-0" @onclick:stopPropagation="true">
-                                <MudTooltip Text="@L["Active"]">
-                                    <MudSwitch T="bool" Value="@item.IsActive" ValueChanged="@(value => ToggleActiveAsync(item, value))" Color="Color.Primary" Size="Size.Small" Class="m-0"/>
-                                </MudTooltip>
-                            </span>
-                        }
+                        <span class="relative z-10 shrink-0" @onclick:stopPropagation="true">
+                            <MudTooltip Text="@L["Active"]">
+                                <MudSwitch T="bool" Value="@item.IsActive" ValueChanged="@(value => ToggleActiveAsync(item, value))" Color="Color.Primary" Size="Size.Small" Class="m-0"/>
+                            </MudTooltip>
+                        </span>
                     </div>
 
                     @if (!string.IsNullOrWhiteSpace(item.Description))
@@ -97,10 +83,17 @@
                     }
 
                     <div class="mt-auto flex flex-wrap items-center gap-2">
-                        <a href="@(item.IsShared ? "/chat" : $"/agents/{item.AgentId}")" class="relative z-10 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium hover:text-emerald-700 dark:bg-white/5 dark:hover:text-emerald-300" @onclick:stopPropagation="true">
-                            <i class="material-icons text-sm leading-none">hub</i>
-                            @item.AgentName
-                        </a>
+                        @foreach (var target in item.TargetAgents.Take(2))
+                        {
+                            <a href="@($"/agents/{target.Id}")" class="relative z-10 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium hover:text-emerald-700 dark:bg-white/5 dark:hover:text-emerald-300" @onclick:stopPropagation="true">
+                                <i class="material-icons text-sm leading-none">hub</i>
+                                @target.Name
+                            </a>
+                        }
+                        @if (item.TargetAgents.Count > 2)
+                        {
+                            <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium dark:bg-white/5">+@(item.TargetAgents.Count - 2)</span>
+                        }
                         <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium dark:bg-white/5">
                             <i class="material-icons text-sm leading-none">format_list_numbered</i>
                             @L["StepCountFormat", item.StepCount]

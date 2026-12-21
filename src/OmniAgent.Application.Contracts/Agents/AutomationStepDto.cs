@@ -8,6 +8,8 @@ public class AutomationStepDto
 {
     public int Order { get; set; }
 
+    public Guid? TargetAgentId { get; set; }
+
     public string Name { get; set; } = null!;
 
     public string? Description { get; set; }
@@ -66,6 +68,7 @@ public class AutomationStepDto
         new()
         {
             Order = Order,
+            TargetAgentId = TargetAgentId,
             Name = Name,
             Description = Description,
             Action = Action,

@@ -184,7 +184,6 @@ public class DispatchedStepExecutorTests
         new()
         {
             TargetAgentId = Guid.NewGuid(),
-            SourceAgentId = Guid.NewGuid(),
             AutomationId = Guid.NewGuid(),
             AutomationName = "Nightly",
             Step = step,

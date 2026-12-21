@@ -9,6 +9,7 @@ using OmniAgent.Agents;
 using OmniAgent.Localization;
 using Shouldly;
 using Volo.Abp;
+using Volo.Abp.Domain.Repositories;
 using Xunit;
 
 namespace OmniAgent.Hubs;
@@ -18,7 +19,8 @@ public class AgentHubAutomationStepDispatcherTests
     private const string ConnectionId = "connection-1";
 
     private readonly AgentConnectionManager _connectionManager = new();
-    private readonly IAgentDelegationTargetResolver _targetResolver = Substitute.For<IAgentDelegationTargetResolver>();
+    private readonly IAutomationTargetAccessChecker _accessChecker = Substitute.For<IAutomationTargetAccessChecker>();
+    private readonly IRepository<Agent, Guid> _agentRepository = Substitute.For<IRepository<Agent, Guid>>();
     private readonly ISingleClientProxy _proxy = Substitute.For<ISingleClientProxy>();
     private readonly AgentHubAutomationStepDispatcher _dispatcher;
     private readonly Agent _target = new(Guid.NewGuid()) { Name = "Target", UserId = Guid.NewGuid() };
@@ -28,12 +30,13 @@ public class AgentHubAutomationStepDispatcherTests
         var hubContext = Substitute.For<IHubContext<AgentHub>>();
         hubContext.Clients.Returns(new SingleAgentHubClients(_proxy));
 
-        _targetResolver.ResolveTargetAsync(Arg.Any<Guid>(), _target.Id).Returns(_target);
+        _agentRepository.GetAsync(_target.Id).Returns(_target);
 
         _dispatcher = new AgentHubAutomationStepDispatcher(
             hubContext,
             _connectionManager,
-            _targetResolver,
+            _accessChecker,
+            _agentRepository,
             new TestStringLocalizer<OmniAgentResource>(),
             Substitute.For<ILogger<AgentHubAutomationStepDispatcher>>()
         );
@@ -96,8 +99,8 @@ public class AgentHubAutomationStepDispatcherTests
     [Fact]
     public async Task Dispatch_should_fail_when_the_target_is_not_shared()
     {
-        _targetResolver.ResolveTargetAsync(Arg.Any<Guid>(), _target.Id)
-            .Returns(Task.FromException<Agent>(new UserFriendlyException("DelegateTargetNotShared")));
+        _accessChecker.CheckAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<Guid>>())
+            .Returns(Task.FromException(new UserFriendlyException("DelegateTargetNotShared")));
 
         var result = await _dispatcher.DispatchAsync(Guid.NewGuid(), CreateDispatch());
 

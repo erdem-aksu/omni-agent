@@ -19,9 +19,6 @@ public partial class AgentRunHistory
     [Parameter, EditorRequired]
     public Guid AutomationId { get; set; }
 
-    [Parameter, EditorRequired]
-    public Guid AgentId { get; set; }
-
     [Parameter]
     public bool CanTrigger { get; set; }
 
@@ -122,26 +119,6 @@ public partial class AgentRunHistory
             await AgentRunAppService.CancelAsync(run.Id);
 
             await Notify.Success(L["RunCancelRequested"]);
-            await LoadAsync(Filter.PageIndex);
-        }
-        catch (Exception ex)
-        {
-            await HandleErrorAsync(ex);
-        }
-    }
-
-    private async Task EmergencyStopAsync()
-    {
-        if (!await Message.Confirm(L["EmergencyStopConfirm"]))
-        {
-            return;
-        }
-
-        try
-        {
-            await AgentRunAppService.CancelAllAsync(AgentId);
-
-            await Notify.Success(L["EmergencyStopRequested"]);
             await LoadAsync(Filter.PageIndex);
         }
         catch (Exception ex)

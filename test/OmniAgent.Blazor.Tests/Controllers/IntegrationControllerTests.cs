@@ -28,6 +28,8 @@ public class IntegrationControllerTests
     private const string ConnectionId = "agent-connection";
 
     private readonly List<Automation> _automations = [];
+
+    private readonly Dictionary<Guid, Guid> _automationTargets = [];
     private readonly List<object?[]> _invocations = [];
     private readonly AgentConnectionManager _connectionManager = new();
     private readonly IDistributedCache<string> _authCache = Substitute.For<IDistributedCache<string>>();
@@ -373,21 +375,23 @@ public class IntegrationControllerTests
 
     private Automation AddAutomation(string? apiKey = ApiKey, AutomationType type = AutomationType.Api, bool isActive = true)
     {
+        var targetAgentId = Guid.NewGuid();
         var automation = new Automation(Guid.NewGuid())
         {
-            AgentId = Guid.NewGuid(),
             Name = "Hook",
             Description = "Hook",
             Type = type,
             IsActive = isActive,
-            ApiKey = apiKey
+            ApiKey = apiKey,
+            Steps = [new AutomationStep { Order = 1, Name = "Hook", TargetAgentId = targetAgentId }]
         };
         _automations.Add(automation);
+        _automationTargets[automation.Id] = targetAgentId;
 
         return automation;
     }
 
-    private void ConnectAgent(Automation automation) => _connectionManager.AddConnection(ConnectionId, automation.AgentId);
+    private void ConnectAgent(Automation automation) => _connectionManager.AddConnection(ConnectionId, _automationTargets[automation.Id]);
 
     private void SetBody(byte[] payload) => _httpContext.Request.Body = new MemoryStream(payload);
 

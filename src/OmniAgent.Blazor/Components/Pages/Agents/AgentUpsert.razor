@@ -310,10 +310,6 @@
                                     </div>
                                 }
                                 <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
-                                    <span class="text-muted">@L["Automations"]</span>
-                                    <span class="font-medium tabular-nums">@(EditingEntity.Automations?.Count() ?? 0)</span>
-                                </div>
-                                <div class="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
                                     <span class="text-muted">@L["Plugins"]</span>
                                     <span class="font-medium tabular-nums">@EditingEntity.Plugins.Count(p => p is { IsEnabled: true })</span>
                                 </div>

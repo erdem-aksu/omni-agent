@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -305,7 +306,14 @@ public class IntegrationController : OmniAgentController
         Dictionary<string, string>? parameters,
         CancellationToken cancellationToken)
     {
-        var connectionId = _connectionManager.GetConnectionId(automation.AgentId);
+        var targetAgentId = automation.GetTargetAgentIds().FirstOrDefault();
+
+        if (targetAgentId == Guid.Empty)
+        {
+            return StatusCode(503, new { success = false, error = "Agent is not connected" });
+        }
+
+        var connectionId = _connectionManager.GetConnectionId(targetAgentId);
         if (connectionId == null)
         {
             return StatusCode(503, new { success = false, error = "Agent is not connected" });

@@ -44,12 +44,11 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
     }
 
     public async Task<List<Automation>> GetTaskReceivedAutomationsAsync(Guid targetAgentId) =>
-        await _automationRepository.GetListAsync(
-            x => x.AgentId == targetAgentId
-                 && x.IsActive
+        (await _automationRepository.GetListAsync(
+            x => x.IsActive
                  && x.Type == AutomationType.EventTriggered
                  && x.TriggerEventName == AgentTaskReceivedEventName
-        );
+        )).Where(x => x.Steps.Any(s => s.TargetAgentId == targetAgentId)).ToList();
 
     public async Task<Agent> EnsureCanDelegateAsync(Guid userId, Guid targetAgentId)
     {

@@ -39,7 +39,7 @@ public partial class AutomationList
         (false, "Paused")
     ];
 
-    private bool HasActiveFilters => !string.IsNullOrWhiteSpace(Filter.Search) || Filter.IsActive != null || Filter.AgentId != null;
+    private bool HasActiveFilters => !string.IsNullOrWhiteSpace(Filter.Search) || Filter.IsActive != null || Filter.TargetAgentId != null;
 
     protected override async Task OnInitializedAsync()
     {
@@ -84,7 +84,7 @@ public partial class AutomationList
     }
 
     private void NewAutomationClick(MouseEventArgs _args) =>
-        NavigationManager.NavigateTo(Filter.AgentId.HasValue ? $"/automations/new?agentId={Filter.AgentId}" : "/automations/new");
+        NavigationManager.NavigateTo(Filter.TargetAgentId.HasValue ? $"/automations/new?agentId={Filter.TargetAgentId}" : "/automations/new");
 
     private Task OnSearchChanged(string value)
     {
@@ -95,7 +95,7 @@ public partial class AutomationList
     private Task OnAgentFilterChanged(NameValueDto<Guid>? value)
     {
         _selectedAgent = value;
-        Filter.AgentId = value?.Value;
+        Filter.TargetAgentId = value?.Value;
         return LoadAsync(0);
     }
 
@@ -103,11 +103,9 @@ public partial class AutomationList
     {
         try
         {
-            var result = await AutomationAppService.GetAgentSelectListAsync(
-                new AutomationAgentSelectRequestDto
+            var result = await AutomationAppService.GetTargetAgentSelectListAsync(
+                new GridPagedResultRequestDto
                 {
-                    IncludeAllUsers = Filter.IncludeAllUsers,
-                    IncludeSystem = Filter.IncludeSystem,
                     Skip = request.StartIndex,
                     Top = request.Count,
                     Filters = string.IsNullOrWhiteSpace(request.SearchText)
@@ -144,7 +142,7 @@ public partial class AutomationList
     {
         Filter.Search = null;
         Filter.IsActive = null;
-        Filter.AgentId = null;
+        Filter.TargetAgentId = null;
         _selectedAgent = null;
         return LoadAsync(0);
     }
@@ -160,7 +158,7 @@ public partial class AutomationList
     private Task OnShowSystemChanged(bool value)
     {
         Filter.IncludeSystem = value;
-        Filter.AgentId = null;
+        Filter.TargetAgentId = null;
         _selectedAgent = null;
         return LoadAsync(0);
     }
@@ -168,7 +166,7 @@ public partial class AutomationList
     private Task OnAllUsersChanged(bool value)
     {
         Filter.IncludeAllUsers = value;
-        Filter.AgentId = null;
+        Filter.TargetAgentId = null;
         _selectedAgent = null;
         return LoadAsync(0);
     }
@@ -191,7 +189,6 @@ public partial class AutomationList
             await AutomationAppService.SaveAsync(
                 new AutomationSaveDto
                 {
-                    AgentId = edit.AgentId,
                     Automation = edit.Automation
                 }
             );

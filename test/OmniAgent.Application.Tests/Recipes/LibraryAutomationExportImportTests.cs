@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,49 @@ namespace OmniAgent.Recipes;
 
 public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<OmniAgentApplicationTestModule>
 {
+    private readonly FakeAutomationAppService _automationAppService = new();
+
+    private class FakeAutomationAppService : IAutomationAppService
+    {
+        public List<AutomationUpsertDto> Captured { get; } = [];
+
+        public Task<AutomationEditDto> SaveAsync(AutomationSaveDto input)
+        {
+            Captured.Add(input.Automation);
+            return Task.FromResult(new AutomationEditDto { Automation = input.Automation });
+        }
+
+        public Task<AutomationPagedListDto> GetPagedListAsync(AutomationListRequestDto input) => throw new NotImplementedException();
+
+        public Task<GridPagedResultDto<NameValueDto<Guid>>> GetTargetAgentSelectListAsync(GridPagedResultRequestDto input) => throw new NotImplementedException();
+
+        public Task<List<AutomationDto>> GetForAgentAsync(Guid agentId) =>
+            Task.FromResult(
+                new List<AutomationDto>
+                {
+                    new() { Name = "automation-1", Type = AutomationType.Api, ApiKey = "automation-secret-key" }
+                }
+            );
+
+        public Task<List<NameValueDto<Guid>>> GetDelegationTargetAgentsAsync() => throw new NotImplementedException();
+
+        public Task<AutomationEditDto> GetForEditAsync(Guid id) => throw new NotImplementedException();
+
+        public Task DeleteAsync(Guid id) => throw new NotImplementedException();
+
+        public Task UpdateAutomationForClientAsync(AutomationUpdateForClientDto input) => throw new NotImplementedException();
+
+        public Task ApprovePlanAsync(Guid id) => throw new NotImplementedException();
+
+        public Task TriggerManualAutomationAsync(TriggerManualAutomationRequestDto input) => throw new NotImplementedException();
+
+        public Task RerunAsync(Guid runId) => throw new NotImplementedException();
+
+        public Task ResumeAsync(Guid runId) => throw new NotImplementedException();
+
+        public Task<AutomationGenerateStepsResultDto> GenerateStepsWithAiAsync(AutomationGenerateStepsDto input) => throw new NotImplementedException();
+    }
+
     private class FakeAgentAppService : IAgentAppService
     {
         public AgentDto AgentToReturn { get; set; } = null!;
@@ -63,6 +107,7 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
             null!,
             null!,
             fake,
+            _automationAppService,
             ServiceProvider.GetRequiredService<AgentPluginManager>(),
             ServiceProvider.GetRequiredService<AgentHostAccessChecker>()
         );
@@ -106,10 +151,6 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
             Plugins =
             [
                 new AgentPluginDto { PluginName = "Telegram", IsEnabled = true, Configuration = pluginConfiguration }
-            ],
-            Automations =
-            [
-                new AutomationDto { Name = "automation-1", Type = AutomationType.Api, ApiKey = "automation-secret-key" }
             ]
         };
     }
@@ -179,7 +220,7 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
         id.ShouldNotBe(Guid.Empty);
         fake.CapturedUpsert!.Name.ShouldBe("imported-agent");
         fake.CapturedUpsert.ModelConfig.ApiKey.ShouldBeNull();
-        fake.CapturedUpsert.Automations[0].ApiKey.ShouldBeNull();
+        _automationAppService.Captured[0].ApiKey.ShouldBeNull();
     }
 
     [Theory]
@@ -226,7 +267,7 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
 
         await service.ImportAsync(recipe);
 
-        var imported = fake.CapturedUpsert!.Automations[0];
+        var imported = _automationAppService.Captured[0];
         imported.StartDate.ShouldBe(startDate);
         imported.StartDate!.Value.Kind.ShouldBe(DateTimeKind.Utc);
         imported.EndDate.ShouldBeNull();

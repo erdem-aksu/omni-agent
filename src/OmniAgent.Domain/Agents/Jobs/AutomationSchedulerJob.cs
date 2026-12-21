@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Cronos;
@@ -16,6 +17,7 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
     private readonly IRepository<Automation, Guid> _automationRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
+    private readonly IAutomationTargetAccessChecker _targetAccessChecker;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
     private readonly IClock _clock;
     private readonly ILogger<AutomationSchedulerJob> _logger;
@@ -24,6 +26,7 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
         IRepository<Automation, Guid> automationRepository,
         IRepository<Agent, Guid> agentRepository,
         IRepository<AutomationRun, Guid> automationRunRepository,
+        IAutomationTargetAccessChecker targetAccessChecker,
         IUnitOfWorkManager unitOfWorkManager,
         IClock clock,
         ILogger<AutomationSchedulerJob> logger)
@@ -31,6 +34,7 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
         _automationRepository = automationRepository;
         _agentRepository = agentRepository;
         _automationRunRepository = automationRunRepository;
+        _targetAccessChecker = targetAccessChecker;
         _unitOfWorkManager = unitOfWorkManager;
         _clock = clock;
         _logger = logger;
@@ -97,18 +101,15 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
             return 0;
         }
 
-        var agentIds = due.Select(x => x.AgentId).Distinct().ToList();
-        var agents = (await _agentRepository.GetListAsync(x => agentIds.Contains(x.Id))).ToDictionary(x => x.Id);
+        var targetAgentIds = due.SelectMany(x => x.GetTargetAgentIds()).Distinct().ToList();
+        var agents = targetAgentIds.Count == 0
+            ? new Dictionary<Guid, Agent>()
+            : (await _agentRepository.GetListAsync(x => targetAgentIds.Contains(x.Id))).ToDictionary(x => x.Id);
 
         var createdRunCount = 0;
 
         foreach (var automation in due)
         {
-            if (!agents.TryGetValue(automation.AgentId, out var agent))
-            {
-                continue;
-            }
-
             var observedNext = automation.NextExecution;
             var next = CalculateNextExecution(automation, now);
 
@@ -137,7 +138,12 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
                 continue;
             }
 
-            var run = CreateRun(automation, agent, now);
+            var run = await CreateRunAsync(automation, agents, now);
+
+            if (run == null)
+            {
+                continue;
+            }
 
             await _automationRunRepository.InsertAsync(run, autoSave: false);
             createdRunCount++;
@@ -154,8 +160,45 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
                 ? CronExpression.Parse(automation.Cron).GetNextOccurrence(from, TimeZoneInfo.Utc)
                 : null;
 
-    private AutomationRun CreateRun(Automation automation, Agent agent, DateTime now)
+    private async Task<AutomationRun?> CreateRunAsync(Automation automation, Dictionary<Guid, Agent> agents, DateTime now)
     {
+        var steps = automation.Steps.OrderBy(x => x.Order).Take(AgentRunLimits.MaxSteps).ToList();
+        var targets = ResolveStepTargets(steps);
+
+        if (targets.Any(x => x.Value == null))
+        {
+            _logger.LogWarning(
+                "Automation {AutomationId} was not queued because it has no target agent for every step",
+                automation.Id
+            );
+
+            return null;
+        }
+
+        var targetIds = targets.Values.OfType<Guid>().Distinct().ToList();
+
+        if (targetIds.Any(x => !agents.ContainsKey(x)))
+        {
+            _logger.LogWarning("Automation {AutomationId} targets an agent that no longer exists", automation.Id);
+
+            return null;
+        }
+
+        try
+        {
+            await _targetAccessChecker.CheckAsync(automation.UserId, targetIds);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Automation {AutomationId} was not queued because its owner cannot run a target agent",
+                automation.Id
+            );
+
+            return null;
+        }
+
         var timeoutSeconds = automation.Timeout.HasValue
             ? Math.Clamp((int) automation.Timeout.Value.TotalSeconds, 1, AgentRunLimits.MaxStepTimeoutSeconds)
             : AutomationRunLimits.DefaultTimeoutSeconds;
@@ -163,14 +206,13 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
         var run = new AutomationRun(Guid.NewGuid())
         {
             AutomationId = automation.Id,
-            AgentId = automation.AgentId,
-            OwnerUserId = agent.UserId,
+            OwnerUserId = automation.UserId,
             AutomationName = automation.Name,
             TriggerType = automation.Type,
-            Status = automation.Steps.Count == 0 ? AutomationRunStatus.Completed : AutomationRunStatus.Pending,
+            Status = steps.Count == 0 ? AutomationRunStatus.Completed : AutomationRunStatus.Pending,
             StartTime = now,
-            EndTime = automation.Steps.Count == 0 ? now : null,
-            Duration = automation.Steps.Count == 0 ? TimeSpan.Zero : null,
+            EndTime = steps.Count == 0 ? now : null,
+            Duration = steps.Count == 0 ? TimeSpan.Zero : null,
             DeadlineUtc = now.AddSeconds(timeoutSeconds),
             MaxTokens = automation.MaxTokens,
             MaxToolCalls = automation.MaxToolCalls,
@@ -180,16 +222,18 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
 
         var isFirstStep = true;
 
-        foreach (var step in automation.Steps.OrderBy(x => x.Order).Take(AgentRunLimits.MaxSteps))
+        foreach (var step in steps)
         {
+            var targetAgentId = targets[step.Order]!.Value;
+
             run.Steps.Add(
                 new AutomationStepRun(Guid.NewGuid())
                 {
                     AutomationRunId = run.Id,
                     Order = step.Order,
                     Name = step.Name,
-                    TargetAgentId = automation.AgentId,
-                    TargetAgentName = agent.Name,
+                    TargetAgentId = targetAgentId,
+                    TargetAgentName = agents[targetAgentId].Name,
                     AgentRunId = Guid.NewGuid(),
                     Status = AutomationStepStatus.Pending,
                     Step = step,
@@ -202,5 +246,36 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
         }
 
         return run;
+    }
+
+    // Control steps carry no target of their own, so they run on the nearest agent step of the run.
+    private static Dictionary<int, Guid?> ResolveStepTargets(List<AutomationStep> steps)
+    {
+        var targets = new Dictionary<int, Guid?>();
+        Guid? previous = null;
+
+        foreach (var step in steps)
+        {
+            if (step.TargetAgentId.HasValue)
+            {
+                previous = step.TargetAgentId;
+            }
+
+            targets[step.Order] = previous;
+        }
+
+        Guid? next = null;
+
+        foreach (var step in steps.AsEnumerable().Reverse())
+        {
+            if (targets[step.Order] == null)
+            {
+                targets[step.Order] = next;
+            }
+
+            next = targets[step.Order] ?? next;
+        }
+
+        return targets;
     }
 }

@@ -282,7 +282,6 @@ public class AgentHubTests
         var result = await hub.ExecuteStep(dispatch, CancellationToken.None);
 
         result.ShouldBeSameAs(expected);
-        dispatch.SourceAgentId.ShouldBe(callerAgentId);
         await proxy.Received(1).InvokeCoreAsync<AgentStepDispatchResultDto>(
             "ExecuteStep",
             Arg.Is<object?[]>(args => args != null && args[0] == dispatch),
@@ -443,12 +442,12 @@ public class AgentHubTests
     private static Automation CreateTaskAutomation(Guid agentId) =>
         new(Guid.NewGuid())
         {
-            AgentId = agentId,
             Name = "Agent task",
             Description = "Runs tasks from other agents.",
             Type = AutomationType.EventTriggered,
             TriggerEventName = "AgentTaskReceived",
-            IsActive = true
+            IsActive = true,
+            Steps = [new AutomationStep { Order = 1, Name = "Task", TargetAgentId = agentId }]
         };
 
     private static string? ReadError(string json) => JsonDocument.Parse(json).RootElement.GetProperty("error").GetString();

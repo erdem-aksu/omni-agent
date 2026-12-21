@@ -74,13 +74,16 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
             }
 
             foreach (var step in run.Steps.Where(
-                         x => x.Status is AutomationStepStatus.Dispatched or AutomationStepStatus.Running
+                         x => x.TargetAgentId.HasValue
+                              && x.Status is AutomationStepStatus.Dispatched or AutomationStepStatus.Running
                      ))
             {
-                if (!agentRunIds.TryGetValue(step.TargetAgentId, out var ids))
+                var targetAgentId = step.TargetAgentId!.Value;
+
+                if (!agentRunIds.TryGetValue(targetAgentId, out var ids))
                 {
                     ids = [];
-                    agentRunIds[step.TargetAgentId] = ids;
+                    agentRunIds[targetAgentId] = ids;
                 }
 
                 ids.Add(step.AgentRunId);

@@ -64,7 +64,6 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 
     private static AutomationSaveDto NewSaveDto(Guid agentId, string name) => new()
     {
-        AgentId = agentId,
         Automation = new AutomationUpsertDto
         {
             Name = name,
@@ -80,6 +79,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
                 new AutomationStepUpsertDto
                 {
                     Order = 1,
+                    TargetAgentId = agentId,
                     Name = "Say hello",
                     Description = "Greet the user.",
                     ExecutionType = AutomationStepExecutionType.AIAssisted
@@ -98,8 +98,6 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             var created = await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Daily hello"));
 
             created.Automation.Id.ShouldNotBeNull();
-            created.AgentId.ShouldBe(agent.Id);
-            created.AgentName.ShouldBe(agent.Name);
             created.IsSystem.ShouldBeFalse();
 
             var loaded = await AutomationService.GetForEditAsync(created.Automation.Id!.Value);
@@ -112,6 +110,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
                 new AutomationStepUpsertDto
                 {
                     Order = 2,
+                    TargetAgentId = agent.Id,
                     Name = "Say goodbye",
                     Description = "Wave.",
                     ExecutionType = AutomationStepExecutionType.AIAssisted
@@ -119,7 +118,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             );
 
             var updated = await AutomationService.SaveAsync(
-                new AutomationSaveDto { AgentId = loaded.AgentId, Automation = loaded.Automation }
+                new AutomationSaveDto { Automation = loaded.Automation }
             );
 
             updated.Automation.Id.ShouldBe(created.Automation.Id);
@@ -163,12 +162,13 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 
             var system = new Automation
             {
-                AgentId = agent.Id,
+                UserId = CurrentUserId,
                 Name = "Chat",
                 Description = "Replies to chat.",
                 Type = AutomationType.EventTriggered,
                 TriggerEventName = "ChatMessageReceived",
-                IsSystem = true
+                IsSystem = true,
+                Steps = [new AutomationStep { Order = 1, Name = "Reply", TargetAgentId = agent.Id }]
             };
             await automationRepository.InsertAsync(system, autoSave: true);
 
@@ -192,29 +192,30 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             await automationRepository.InsertAsync(
                 new Automation
                 {
-                    AgentId = agent.Id,
+                    UserId = CurrentUserId,
                     Name = "Chat",
                     Description = "Replies to chat.",
                     Type = AutomationType.EventTriggered,
                     TriggerEventName = "ChatMessageReceived",
-                    IsSystem = true
+                    IsSystem = true,
+                    Steps = [new AutomationStep { Order = 1, Name = "Reply", TargetAgentId = agent.Id }]
                 },
                 autoSave: true
             );
 
-            var visible = (await AutomationService.GetPagedListAsync(new AutomationListRequestDto { AgentId = agent.Id })).Items;
+            var visible = (await AutomationService.GetPagedListAsync(new AutomationListRequestDto { TargetAgentId = agent.Id })).Items;
             visible.Select(x => x.Name).ShouldBe(["Visible"]);
-            visible[0].AgentName.ShouldBe(agent.Name);
+            visible[0].TargetAgents.ShouldHaveSingleItem().Id.ShouldBe(agent.Id);
             visible[0].StepCount.ShouldBe(1);
 
-            var all = await AutomationService.GetPagedListAsync(new AutomationListRequestDto { AgentId = agent.Id, IncludeSystem = true });
+            var all = await AutomationService.GetPagedListAsync(new AutomationListRequestDto { TargetAgentId = agent.Id, IncludeSystem = true });
             all.TotalCount.ShouldBe(2);
             all.Items.ShouldContain(x => x.IsSystem && x.Name == "Chat");
         });
     }
 
     [Fact]
-    public async Task GetAgentSelectList_Should_Search_Page_And_Count()
+    public async Task GetTargetAgentSelectList_Should_Search_Page_And_Count()
     {
         await WithUnitOfWorkAsync(async () =>
         {
@@ -225,15 +226,15 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             await AutomationService.SaveAsync(NewSaveDto(first.Id, "Two"));
             await AutomationService.SaveAsync(NewSaveDto(second.Id, "Three"));
 
-            var all = await AutomationService.GetAgentSelectListAsync(new AutomationAgentSelectRequestDto());
+            var all = await AutomationService.GetTargetAgentSelectListAsync(new GridPagedResultRequestDto());
             all.Data.Select(x => x.Value).ShouldBe([first.Id, second.Id], ignoreOrder: true);
 
-            var paged = await AutomationService.GetAgentSelectListAsync(new AutomationAgentSelectRequestDto { Skip = 0, Top = 1 });
+            var paged = await AutomationService.GetTargetAgentSelectListAsync(new GridPagedResultRequestDto { Skip = 0, Top = 1 });
             paged.Total.ShouldBe(2);
             paged.Data.Count.ShouldBe(1);
 
-            var searched = await AutomationService.GetAgentSelectListAsync(
-                new AutomationAgentSelectRequestDto
+            var searched = await AutomationService.GetTargetAgentSelectListAsync(
+                new GridPagedResultRequestDto
                 {
                     Filters =
                     [
@@ -248,7 +249,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             );
             searched.Data.ShouldHaveSingleItem().Value.ShouldBe(second.Id);
 
-            var paused = await AutomationService.GetPagedListAsync(new AutomationListRequestDto { AgentId = first.Id, IsActive = false });
+            var paused = await AutomationService.GetPagedListAsync(new AutomationListRequestDto { TargetAgentId = first.Id, IsActive = false });
             paused.TotalCount.ShouldBe(0);
             paused.ActiveCount.ShouldBe(2);
             paused.PausedCount.ShouldBe(0);
