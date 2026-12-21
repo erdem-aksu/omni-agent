@@ -112,18 +112,18 @@ cd OmniAgent
 scripts/install-local.ps1
 ```
 
-The script reports anything missing before it changes something. It then creates missing configuration, secrets and certificates (existing files are never overwritten), builds the UI assets, starts PostgreSQL and Redis in Docker, opens the internal API (`https://localhost:44313`) in a new window and runs the web app at `https://localhost:44314`. Database migrations and seed data are applied on startup. Later starts: `scripts/start-local.ps1`.
+The script reports anything missing before it changes something. It then creates missing configuration, secrets and certificates (existing files are never overwritten), builds the UI assets, starts PostgreSQL, Redis and RabbitMQ in Docker, opens the internal API (`https://localhost:44313`) in a new window and runs the web app at `https://localhost:44314`. Database migrations and seed data are applied on startup. Later starts: `scripts/start-local.ps1`.
 
 | Option | Effect |
 | --- | --- |
-| `-SkipDocker` | PostgreSQL and Redis already run locally |
+| `-SkipDocker` | PostgreSQL, Redis and RabbitMQ already run locally |
 | `-FullProfile` | Also start MinIO, Qdrant and the reverse proxy |
 
 Sign in as `admin@test.com` with the password the setup printed. It is also stored as `Seed:AdminPassword` in `src/OmniAgent.Blazor/appsettings.secrets.json`.
 
 ### Linux, macOS or NAS (Docker only)
 
-One compose file runs the web app, internal API, PostgreSQL and Redis, with files on a local volume. The images build everything from source, so no local .NET or Node.js is needed. Knowledge base search needs Qdrant, which this setup does not include.
+One compose file runs the web app, internal API, PostgreSQL, Redis and RabbitMQ, with files on a local volume. The images build everything from source, so no local .NET or Node.js is needed. Knowledge base search needs Qdrant, which this setup does not include.
 
 ```bash
 cp etc/docker/.env.single-server.example etc/docker/.env

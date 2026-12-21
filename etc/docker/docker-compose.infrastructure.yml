@@ -13,9 +13,11 @@ services:
     volumes:
       - dbdata:/var/lib/postgresql
 
-#  rabbitmq:
-#    image: 'rabbitmq:4-management'
-#    restart: always
+  rabbitmq:
+    image: 'rabbitmq:4-management'
+    restart: always
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
 
   redis:
     image: redis:alpine
@@ -53,6 +55,7 @@ volumes:
   dbdata:
   miniodata:
   qdrantdata:
+  rabbitmqdata:
 #  esdata:
 
 networks:

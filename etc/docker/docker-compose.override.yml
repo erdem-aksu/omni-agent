@@ -9,12 +9,16 @@ services:
       - postgresql
       - redis
       - minio
+      - rabbitmq
     networks:
       - default
       - proxy
     environment:
       - ConnectionStrings__Default=Host=postgresql;Port=5432;Database=OmniAgent;User ID=postgres;Password=${APP_SQL_PASSWORD}
       - Redis__Configuration=redis:6379,password=${APP_REDIS_PASSWORD:-${APP_SQL_PASSWORD}}
+      - RabbitMQ__Connections__Default__HostName=rabbitmq
+      - RabbitMQ__Connections__Default__UserName=${APP_RABBITMQ_USER}
+      - RabbitMQ__Connections__Default__Password=${APP_RABBITMQ_PASSWORD}
       - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       - App__SelfUrl=https://${APP_CMS_DOMAIN}
       - App__CorsOrigins=https://${APP_CMS_DOMAIN}
@@ -47,12 +51,16 @@ services:
       - postgresql
       - redis
       - minio
+      - rabbitmq
     networks:
       - default
       - overlay
     environment:
       - ConnectionStrings__Default=Host=postgresql;Port=5432;Database=OmniAgent;User ID=postgres;Password=${APP_SQL_PASSWORD}
       - Redis__Configuration=redis:6379,password=${APP_REDIS_PASSWORD:-${APP_SQL_PASSWORD}}
+      - RabbitMQ__Connections__Default__HostName=rabbitmq
+      - RabbitMQ__Connections__Default__UserName=${APP_RABBITMQ_USER}
+      - RabbitMQ__Connections__Default__Password=${APP_RABBITMQ_PASSWORD}
       - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       - App__SelfUrl=http://internal-api
       - App__RedirectAllowedUrls=https://${APP_CMS_DOMAIN}

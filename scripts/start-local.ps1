@@ -7,7 +7,7 @@
     1. Checks prerequisites (.NET 11 SDK, Docker unless -SkipDocker).
     2. Runs setup-local.ps1 (creates missing config files only, builds UI
        assets when missing unless -SkipUiBuild).
-    3. Starts PostgreSQL + Redis via Docker (MinIO/Qdrant/traefik only with -FullProfile).
+    3. Starts PostgreSQL + Redis + RabbitMQ via Docker (MinIO/Qdrant/traefik only with -FullProfile).
     4. Starts the internal API in a new window, then the web app in this window.
     Optionally start an agent worker afterwards:
         dotnet run --project src/OmniAgent.Agent
@@ -19,7 +19,7 @@
     Also start MinIO, Qdrant and the reverse proxy (Team/full mode).
 
 .PARAMETER SkipDocker
-    Skip the Docker infrastructure (assumes PostgreSQL/Redis already running).
+    Skip the Docker infrastructure (assumes PostgreSQL/Redis/RabbitMQ already running).
 
 .PARAMETER SkipUiBuild
     Passed through to setup-local.ps1: do not build UI assets even when missing.
@@ -72,7 +72,7 @@ if (-not $SkipDocker) {
         $composeArgs += @("--profile", "full")
     }
     $composeArgs += @("up", "-d")
-    Write-Host "Starting infrastructure (lite: PostgreSQL + Redis)..."
+    Write-Host "Starting infrastructure (lite: PostgreSQL + Redis + RabbitMQ)..."
     & docker @composeArgs
     if ($LASTEXITCODE -ne 0) {
         throw "docker compose failed with exit code $LASTEXITCODE"

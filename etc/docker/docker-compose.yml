@@ -28,6 +28,7 @@ services:
       dockerfile: etc/docker/aspnet/Dockerfile
       args:
         - project=OmniAgent.HttpApi.Internal.Host
+        - signalr=true
     environment:
       - DOTNET_APP=OmniAgent.HttpApi.Internal.Host
     profiles:

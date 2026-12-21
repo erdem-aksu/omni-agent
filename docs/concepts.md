@@ -44,7 +44,7 @@ An agent's own recurring routine is not a separate concept: it is an automation 
 ## Channels
 
 - The database holds the durable state and acts as the work queue.
-- SignalR wakes a connected agent (and carries cancellation); it is never the only record of a pending step.
+- SignalR wakes a connected agent (and carries cancellation); it is never the only record of a pending step. The agent hub runs on the internal host, and the web app receives agent output over the event bus.
 - RabbitMQ carries durable events between server-side components.
 - Redis holds short-lived data only: cache, distributed locks and streaming fragments.
 

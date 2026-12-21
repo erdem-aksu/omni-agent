@@ -39,26 +39,26 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
 
-#  rabbitmq:
-#    networks:
-#      - default
-#      - proxy
-#    environment:
-#      RABBITMQ_DEFAULT_USER: ${APP_RABBITMQ_USER}
-#      RABBITMQ_DEFAULT_PASS: ${APP_RABBITMQ_PASSWORD}
-#    labels:
-#      - traefik.enable=true
-#      - traefik.http.middlewares.rabbitmq-${COMPOSE_PROJECT_NAME}-redirectscheme.redirectscheme.scheme=https
-#      - traefik.http.middlewares.rabbitmq-${COMPOSE_PROJECT_NAME}-redirectscheme.redirectscheme.permanent=true
-#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}-insecure.rule=Host(`${APP_RABBITMQ_DOMAIN}`)
-#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}-insecure.entrypoints=web
-#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}-insecure.middlewares=rabbitmq-${COMPOSE_PROJECT_NAME}-redirectscheme@docker
-#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.rule=Host(`${APP_RABBITMQ_DOMAIN}`)
-#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.entrypoints=web-secure
-#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.tls=true
-#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.tls.certresolver=le
-#      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.service=rabbitmq-${COMPOSE_PROJECT_NAME}
-#      - traefik.http.services.rabbitmq-${COMPOSE_PROJECT_NAME}.loadbalancer.server.port=15672
+  rabbitmq:
+    networks:
+      - default
+      - proxy
+    environment:
+      RABBITMQ_DEFAULT_USER: ${APP_RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${APP_RABBITMQ_PASSWORD}
+    labels:
+      - traefik.enable=true
+      - traefik.http.middlewares.rabbitmq-${COMPOSE_PROJECT_NAME}-redirectscheme.redirectscheme.scheme=https
+      - traefik.http.middlewares.rabbitmq-${COMPOSE_PROJECT_NAME}-redirectscheme.redirectscheme.permanent=true
+      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}-insecure.rule=Host(`${APP_RABBITMQ_DOMAIN}`)
+      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}-insecure.entrypoints=web
+      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}-insecure.middlewares=rabbitmq-${COMPOSE_PROJECT_NAME}-redirectscheme@docker
+      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.rule=Host(`${APP_RABBITMQ_DOMAIN}`)
+      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.entrypoints=web-secure
+      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.tls=true
+      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.tls.certresolver=le
+      - traefik.http.routers.rabbitmq-${COMPOSE_PROJECT_NAME}.service=rabbitmq-${COMPOSE_PROJECT_NAME}
+      - traefik.http.services.rabbitmq-${COMPOSE_PROJECT_NAME}.loadbalancer.server.port=15672
 
   redis:
     networks:

@@ -24,6 +24,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      rabbitmq:
+        condition: service_started
     ports:
       - "${APP_HTTP_PORT:-8080}:80"
     volumes:
@@ -32,6 +34,9 @@ services:
     environment:
       - ConnectionStrings__Default=Host=postgresql;Port=5432;Database=OmniAgent;User ID=postgres;Password=${APP_SQL_PASSWORD}
       - Redis__Configuration=redis:6379,password=${APP_REDIS_PASSWORD}
+      - RabbitMQ__Connections__Default__HostName=rabbitmq
+      - RabbitMQ__Connections__Default__UserName=${APP_RABBITMQ_USER:-guest}
+      - RabbitMQ__Connections__Default__Password=${APP_RABBITMQ_PASSWORD:-guest}
       - App__SelfUrl=${APP_PUBLIC_URL}
       - App__CorsOrigins=${APP_PUBLIC_URL}
       - App__RedirectAllowedUrls=${APP_PUBLIC_URL}
@@ -76,12 +81,17 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      rabbitmq:
+        condition: service_started
     volumes:
       - ${APP_CERTIFICATES_DIR:-../../certificates}:/app/certificates:ro
       - blobdata:/app/blob-storage
     environment:
       - ConnectionStrings__Default=Host=postgresql;Port=5432;Database=OmniAgent;User ID=postgres;Password=${APP_SQL_PASSWORD}
       - Redis__Configuration=redis:6379,password=${APP_REDIS_PASSWORD}
+      - RabbitMQ__Connections__Default__HostName=rabbitmq
+      - RabbitMQ__Connections__Default__UserName=${APP_RABBITMQ_USER:-guest}
+      - RabbitMQ__Connections__Default__Password=${APP_RABBITMQ_PASSWORD:-guest}
       - App__SelfUrl=http://internal-api
       - App__RedirectAllowedUrls=${APP_PUBLIC_URL}
       - AuthServer__Authority=http://internal-api
@@ -127,6 +137,15 @@ services:
       timeout: 5s
       retries: 6
 
+  rabbitmq:
+    image: 'rabbitmq:4-management'
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${APP_RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${APP_RABBITMQ_PASSWORD:-guest}
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+
   redis:
     image: redis:alpine
     restart: unless-stopped
@@ -152,3 +171,4 @@ volumes:
   dbdata:
   redisdata:
   blobdata:
+  rabbitmqdata:
