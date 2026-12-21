@@ -62,6 +62,18 @@ public class DispatchedStepExecutorTests
             _runCancellations,
             new AgentStepRunRegistry(),
             new AgentStepCapacityGuard(new ConfigurationBuilder().Build()),
+            new AgentResourceGuard(
+                new ConfigurationBuilder()
+                    .AddInMemoryCollection(
+                        new Dictionary<string, string?>
+                        {
+                            ["Agent:MemoryLimit"] = (1024L * 1024 * 1024).ToString(),
+                            ["Agent:MemoryThreshold"] = "100",
+                            ["Agent:CpuThreshold"] = "100"
+                        }
+                    )
+                    .Build()
+            ),
             Substitute.For<IClock>()
         );
     }
@@ -99,6 +111,21 @@ public class DispatchedStepExecutorTests
 
         result.Success.ShouldBeTrue();
         _calls.ShouldBe(["from the first agent"]);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_seed_the_trigger_event_data_and_parameters_for_templates()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var dispatch = CreateDispatch(Step(1, "Echo", ("text", "{{EventName}}:{{EventData.Path}}:{{UserContext.Name}}")));
+        dispatch.TriggerEventName = "FileChanged";
+        dispatch.TriggerEventData = new Dictionary<string, string?> { ["Path"] = "invoice.pdf" };
+        dispatch.TriggerParameters = new Dictionary<string, string?> { ["Name"] = "Ada" };
+
+        var result = await _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["FileChanged:invoice.pdf:Ada"]);
     }
 
     [Fact]
@@ -176,21 +203,39 @@ public class DispatchedStepExecutorTests
     }
 
     private AgentDto CreateAgent() =>
-        new() { Name = "Target", Description = "Target agent", ModelConfig = new AgentModelConfigDto() };
+        new()
+        {
+            Name = "Target",
+            Description = "Target agent",
+            Status = AgentStatus.Running,
+            ModelConfig = new AgentModelConfigDto()
+        };
 
     private static AgentStepDispatchDto CreateDispatch(
         AutomationStepDto step,
-        params AutomationStepResumeData[] previousResults) =>
-        new()
+        params AutomationStepResumeData[] previousResults)
+    {
+        var automationId = Guid.NewGuid();
+
+        return new AgentStepDispatchDto
         {
             TargetAgentId = Guid.NewGuid(),
-            AutomationId = Guid.NewGuid(),
+            AutomationId = automationId,
             AutomationName = "Nightly",
             Step = step,
+            Automation = new AutomationDto
+            {
+                Id = automationId,
+                Name = "Nightly",
+                Description = "Runs",
+                Type = AutomationType.Manual,
+                Steps = [step]
+            },
             RunId = Guid.NewGuid(),
             ParentRunId = Guid.NewGuid(),
             PreviousStepResults = [.. previousResults]
         };
+    }
 
     private string Record(string name)
     {

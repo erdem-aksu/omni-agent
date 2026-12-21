@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
@@ -17,6 +18,7 @@ using OmniAgent.Services;
 using Volo.Abp;
 using Volo.Abp.AspNetCore.SignalR;
 using Volo.Abp.Clients;
+using Volo.Abp.DistributedLocking;
 using Volo.Abp.Domain.Repositories;
 
 namespace OmniAgent.Hubs;
@@ -68,12 +70,9 @@ public class AgentHub : AbpHub
             if (replacedConnectionId != null)
             {
                 Logger.LogWarning("Agent {AgentId} connected again; the previous connection was replaced", agent.Id);
-                await Groups.RemoveFromGroupAsync(replacedConnectionId, $"user-{agent.UserId}");
             }
 
             await FlushPendingAgentTasksAsync(agent.Id);
-
-            await Groups.AddToGroupAsync(Context.ConnectionId, $"user-{agent.UserId}");
 
             LazyServiceProvider.LazyGetService<AutomationDispatchSignal>()?.Notify();
         }
@@ -95,10 +94,6 @@ public class AgentHub : AbpHub
         }
 
         var info = _connectionManager.GetUserAndAgentId(Context.ConnectionId);
-        if (info?.UserId != null)
-        {
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"user-{info.Value.UserId.Value}");
-        }
 
         if (_connectionManager.RemoveConnection(Context.ConnectionId) && info != null)
         {
@@ -171,66 +166,88 @@ public class AgentHub : AbpHub
 
     public async Task SendEventTriggeredAutomations(string eventName, Dictionary<string, string?> eventData)
     {
-        await Clients.Caller.SendAsync("ProcessEventTriggeredAutomations", eventName, eventData, CancellationToken.None);
+        await StartEventRunsAsync(eventName, eventData, includeAllUserAgents: false);
     }
 
     public async Task<List<Dictionary<string, object?>>> SendEventTriggeredAutomationsWithResponse(string eventName, Dictionary<string, string?> eventData)
     {
-        return await Clients.Caller.InvokeAsync<List<Dictionary<string, object?>>>("ProcessEventTriggeredAutomations", eventName, eventData, CancellationToken.None);
+        var runs = await StartEventRunsAsync(eventName, eventData, includeAllUserAgents: false);
+
+        return await WaitForEventResponsesAsync(runs);
     }
 
     public async Task PublishAgentEvent(string eventName, Dictionary<string, string?> eventData)
     {
-        var info = _connectionManager.GetUserAndAgentId(Context.ConnectionId);
-        if (info?.UserId == null || !IsPublishableEventName(eventName))
+        if (_connectionManager.GetUserAndAgentId(Context.ConnectionId)?.UserId == null || !IsPublishableEventName(eventName))
         {
             return;
         }
 
-        await Clients.OthersInGroup($"user-{info.Value.UserId.Value}").SendAsync("ProcessEventTriggeredAutomations", eventName, eventData, CancellationToken.None);
+        await StartEventRunsAsync(eventName, eventData, includeAllUserAgents: true);
     }
 
     public async Task<List<Dictionary<string, object?>>> PublishAgentEventWithResponse(string eventName, Dictionary<string, string?> eventData)
     {
+        if (_connectionManager.GetUserAndAgentId(Context.ConnectionId)?.UserId == null || !IsPublishableEventName(eventName))
+        {
+            return [];
+        }
+
+        var runs = await StartEventRunsAsync(eventName, eventData, includeAllUserAgents: true);
+
+        return await WaitForEventResponsesAsync(runs);
+    }
+
+    private async Task<List<AutomationRun>> StartEventRunsAsync(
+        string eventName,
+        Dictionary<string, string?> eventData,
+        bool includeAllUserAgents)
+    {
         var info = _connectionManager.GetUserAndAgentId(Context.ConnectionId);
-        if (info?.UserId == null || !IsPublishableEventName(eventName))
+
+        if (info?.UserId == null)
         {
             return [];
         }
 
-        var userConnections = _connectionManager.GetConnectionsForUser(info.Value.UserId.Value);
-        var tasks = new List<Task<List<Dictionary<string, object?>>>>();
-        var timeout = TimeSpan.FromSeconds(120);
+        return await LazyServiceProvider.LazyGetRequiredService<IAutomationEventDispatcher>().StartAsync(
+            info.Value.AgentId,
+            info.Value.UserId.Value,
+            eventName,
+            eventData,
+            includeAllUserAgents
+        );
+    }
 
-        foreach (var connId in userConnections)
-        {
-            if (connId == Context.ConnectionId)
-            {
-                continue;
-            }
-
-            var task = Clients.Client(connId).InvokeAsync<List<Dictionary<string, object?>>>("ProcessEventTriggeredAutomations", eventName, eventData, CancellationToken.None);
-
-            var timeoutTask = Task.WhenAny(task, Task.Delay(timeout))
-                .ContinueWith(t => t.Result == task && task.Status == TaskStatus.RanToCompletion ? task.Result : []);
-
-            tasks.Add(timeoutTask);
-        }
-
-        if (tasks.Count == 0)
+    private async Task<List<Dictionary<string, object?>>> WaitForEventResponsesAsync(List<AutomationRun> runs)
+    {
+        if (runs.Count == 0)
         {
             return [];
         }
 
-        try
+        var finished = await LazyServiceProvider.LazyGetRequiredService<IAutomationRunWaiter>().WaitAsync(
+            runs.Select(x => x.Id).ToList(),
+            TimeSpan.FromSeconds(AgentDelegationLimits.MaxTimeoutSeconds)
+        );
+
+        return finished.Select(CreateEventResponse).ToList();
+    }
+
+    private static Dictionary<string, object?> CreateEventResponse(AutomationRun run)
+    {
+        var success = run.Status == AutomationRunStatus.Completed;
+
+        return new Dictionary<string, object?>
         {
-            var results = await Task.WhenAll(tasks);
-            return [.. results.SelectMany(r => r)];
-        }
-        catch
-        {
-            return [];
-        }
+            ["success"] = success,
+            ["result"] = success
+                ? run.Steps.OrderBy(x => x.Order)
+                    .LastOrDefault(x => x.Status is AutomationStepStatus.Completed or AutomationStepStatus.Skipped && !string.IsNullOrWhiteSpace(x.Result))
+                    ?.Result
+                : null,
+            ["message"] = success ? null : run.ErrorMessage
+        };
     }
 
     public async Task SendToolActivity(string agentId, string sessionId, string payloadJson)
@@ -413,7 +430,7 @@ public class AgentHub : AbpHub
         }
     }
 
-    public async Task<string> PrepareAutomationDelegation(Guid targetAgentId, int depth)
+    public async Task<string> PrepareAutomationDelegation(Guid targetAgentId, int depth, Guid? parentRunId = null)
     {
         try
         {
@@ -457,7 +474,8 @@ public class AgentHub : AbpHub
         string taskText,
         string runsJson,
         int depth,
-        int timeoutSeconds)
+        int timeoutSeconds,
+        Guid? parentRunId = null)
     {
         var preparedRuns = ParseDelegationRuns(runsJson);
 
@@ -471,75 +489,51 @@ public class AgentHub : AbpHub
             }
 
             var (userId, callerAgentId) = resolved.Value;
-            var (target, automations, connectionId) = await ResolveDelegationTargetAsync(userId, callerAgentId, targetAgentId, depth);
+            var (target, automations, _) = await ResolveDelegationTargetAsync(userId, callerAgentId, targetAgentId, depth);
             var runs = ResolveDelegationRuns(automations, preparedRuns);
-
-            var callerAgent = await LazyServiceProvider.LazyGetRequiredService<IRepository<Agent, Guid>>()
-                .FindAsync(callerAgentId);
-
-            var eventData = new Dictionary<string, string?>
-            {
-                ["TaskText"] = taskText,
-                ["FromAgentId"] = callerAgentId.ToString(),
-                ["FromAgentName"] = callerAgent?.Name ?? string.Empty,
-                ["Depth"] = depth.ToString(),
-                ["RunIds"] = Serialize(runs),
-                ["NotifyOnComplete"] = bool.FalseString
-            };
-
             var timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, AgentDelegationLimits.MaxTimeoutSeconds));
-            var invokeTask = Clients.Client(connectionId)
-                .InvokeAsync<List<Dictionary<string, object?>>>(
-                    "ProcessEventTriggeredAutomations",
-                    "AgentTaskReceived",
-                    eventData,
-                    CancellationToken.None
-                );
 
-            if (await Task.WhenAny(invokeTask, Task.Delay(timeout)) != invokeTask)
+            var started = await StartDelegatedRunsAsync(
+                callerAgentId,
+                automations,
+                runs,
+                taskText,
+                depth,
+                notifyOnComplete: false,
+                parentRunId
+            );
+
+            if (started.Count == 0)
             {
-                await CancelRunsAsync(connectionId, runs.Select(x => x.RunId));
+                return Serialize(
+                    CreateDelegationResult(target, runs, error: Localizer["DelegateTargetHasNoTaskAutomation", target.Name])
+                );
+            }
+
+            if (started.Count != runs.Count)
+            {
+                await CancelServerRunsAsync(started.Select(x => x.Id));
 
                 return Serialize(
-                    CreateDelegationResult(
-                        target,
-                        runs,
-                        timedOut: true,
-                        error: Localizer["DelegateTimedOut", target.Name, timeout.TotalSeconds]
-                    )
+                    CreateDelegationResult(target, runs, error: Localizer["DelegateRunStartFailed", target.Name])
                 );
             }
 
-            List<Dictionary<string, object?>>? results;
+            var finished = await WaitWithPumpAsync(started.Select(x => x.Id).ToList(), timeout);
 
-            try
+            if (finished.Any(x => !x.IsTerminal()))
             {
-                results = await invokeTask;
-            }
-            catch (Exception ex)
-            {
-                await CancelRunsAsync(connectionId, runs.Select(x => x.RunId));
+                await CancelServerRunsAsync(started.Select(x => x.Id));
 
-                return Serialize(CreateDelegationResult(target, runs, error: ex.Message));
+                return Serialize(
+                    CreateDelegationResult(target, runs, timedOut: true, error: Localizer["DelegateTimedOut", target.Name, timeout.TotalSeconds])
+                );
             }
 
-            if (results == null || results.Count == 0)
-            {
-                return Serialize(CreateDelegationResult(target, runs, error: Localizer["DelegateTargetHasNoTaskAutomation", target.Name]));
-            }
-
-            var resultTexts = results
-                .Select(x => GetDictionaryString(x, "result"))
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .ToList();
-            var success = results.All(x => GetDictionaryBool(x, "success"));
-            var firstError = results
-                .Select(x => GetDictionaryString(x, "message"))
-                .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
-
-            var result = CreateDelegationResult(target, runs, error: success ? null : firstError);
+            var success = finished.All(x => x.Status == AutomationRunStatus.Completed);
+            var result = CreateDelegationResult(target, runs, error: success ? null : FirstRunError(finished));
             result.Success = success;
-            result.Result = string.Join("\n\n", resultTexts);
+            result.Result = JoinRunResults(finished);
 
             return Serialize(result);
         }
@@ -625,18 +619,16 @@ public class AgentHub : AbpHub
             var (userId, _) = resolved.Value;
             var target = await LazyServiceProvider.LazyGetRequiredService<IAgentDelegationTargetResolver>()
                 .ResolveTargetAsync(userId, targetAgentId);
-            var connectionId = _connectionManager.GetConnectionId(target.Id);
+            var runIds = ParseDelegationRuns(runsJson).Select(x => x.RunId).Distinct().ToList();
 
-            if (connectionId == null)
+            if (runIds.Count == 0)
             {
                 return Serialize(new { cancelled = 0 });
             }
 
-            var runIds = ParseDelegationRuns(runsJson).Select(x => x.RunId).Distinct().ToList();
+            await CancelServerRunsAsync(runIds);
 
-            await CancelRunsAsync(connectionId, runIds);
-
-            return Serialize(new { cancelled = runIds.Count });
+            return Serialize(new { cancelled = runIds.Count, target = target.Name });
         }
         catch (Exception ex)
         {
@@ -740,55 +732,6 @@ public class AgentHub : AbpHub
         }
     }
 
-    public async Task MarkAgentTaskRunning(string taskId)
-    {
-        try
-        {
-            var task = await GetTaskForCallerAsync(taskId);
-
-            if (task == null)
-            {
-                return;
-            }
-
-            await LazyServiceProvider.LazyGetRequiredService<IAgentTaskAppService>()
-                .MarkRunningAsync(task.Id, task.OwnerUserId);
-        }
-        catch
-        {
-            // ignore
-        }
-    }
-
-    public async Task CompleteAgentTask(string taskId, bool success, string? result, string? errorMessage)
-    {
-        try
-        {
-            var task = await GetTaskForCallerAsync(taskId);
-
-            if (task == null)
-            {
-                return;
-            }
-
-            var completed = await LazyServiceProvider.LazyGetRequiredService<IAgentTaskAppService>()
-                .CompleteAsync(task.Id, task.OwnerUserId, success, result, errorMessage);
-
-            if (task.ChatSessionId.HasValue)
-            {
-                var prompt = success
-                    ? $"[Agent task completed]\nTask: {task.TaskText}\nResult from {completed.ToAgentName}:\n{result}\nBriefly report the result to the user."
-                    : $"[Agent task failed]\nTask: {task.TaskText}\nError from {completed.ToAgentName}: {errorMessage}\nInform the user about the failure.";
-
-                await _chatService.SendChatMessageAsync(task.FromAgentId, task.ChatSessionId.Value, prompt, null, null);
-            }
-        }
-        catch
-        {
-            // ignore
-        }
-    }
-
     private async Task<object> DeliverAgentTaskAsync(
         AgentTaskDto task,
         bool waitForResponse,
@@ -810,73 +753,10 @@ public class AgentHub : AbpHub
             };
         }
 
-        var eventData = new Dictionary<string, string?>
-        {
-            ["TaskId"] = task.Id.ToString(),
-            ["CorrelationId"] = task.CorrelationId.ToString(),
-            ["FromAgentId"] = task.FromAgentId.ToString(),
-            ["FromAgentName"] = task.FromAgentName ?? string.Empty,
-            ["TaskText"] = task.TaskText,
-            ["ContextJson"] = task.ContextJson ?? string.Empty,
-            ["ChatSessionId"] = task.ChatSessionId?.ToString() ?? string.Empty,
-            ["ParentTaskId"] = task.ParentTaskId?.ToString() ?? string.Empty,
-            ["Depth"] = task.Depth.ToString(),
-            ["NotifyOnComplete"] = (!waitForResponse).ToString()
-        };
+        var automations = await LazyServiceProvider.LazyGetRequiredService<IAgentDelegationTargetResolver>()
+            .GetEventAutomationsAsync(task.ToAgentId, validEventName);
 
-        if (!waitForResponse)
-        {
-            await Clients.Client(connectionId).SendAsync("ProcessEventTriggeredAutomations", validEventName, eventData, CancellationToken.None);
-            await taskService.MarkDeliveredAsync(task.Id, task.OwnerUserId);
-
-            return new
-            {
-                taskId = task.Id,
-                status = nameof(AgentTaskStatus.Delivered),
-                queued = false,
-                message = $"Task delivered to '{task.ToAgentName}'. You will be notified in this chat when it completes."
-            };
-        }
-
-        var timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 600));
-        var invokeTask = Clients.Client(connectionId)
-            .InvokeAsync<List<Dictionary<string, object?>>>("ProcessEventTriggeredAutomations", validEventName, eventData, CancellationToken.None);
-
-        var completedTask = await Task.WhenAny(invokeTask, Task.Delay(timeout));
-
-        if (completedTask != invokeTask)
-        {
-            await taskService.CompleteAsync(task.Id, task.OwnerUserId, false, null, $"Timed out after {timeout.TotalSeconds:0}s waiting for the target agent.");
-
-            return new
-            {
-                taskId = task.Id,
-                status = nameof(AgentTaskStatus.TimedOut),
-                queued = false,
-                message = $"Timed out after {timeout.TotalSeconds:0}s waiting for '{task.ToAgentName}'."
-            };
-        }
-
-        List<Dictionary<string, object?>>? results;
-
-        try
-        {
-            results = await invokeTask;
-        }
-        catch (Exception ex)
-        {
-            await taskService.CompleteAsync(task.Id, task.OwnerUserId, false, null, ex.Message);
-
-            return new
-            {
-                taskId = task.Id,
-                status = nameof(AgentTaskStatus.Failed),
-                queued = false,
-                error = ex.Message
-            };
-        }
-
-        if (results == null || results.Count == 0)
+        if (automations.Count == 0)
         {
             var error = $"Target agent '{task.ToAgentName}' has no enabled automation listening for event '{validEventName}'.";
 
@@ -891,15 +771,65 @@ public class AgentHub : AbpHub
             };
         }
 
-        var resultTexts = results
-            .Select(x => GetDictionaryString(x, "result"))
-            .Where(x => !string.IsNullOrWhiteSpace(x))
-            .ToList();
-        var success = results.All(x => GetDictionaryBool(x, "success"));
-        var resultText = string.Join("\n\n", resultTexts);
-        var firstError = results.Select(x => GetDictionaryString(x, "message")).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
+        await taskService.MarkRunningAsync(task.Id, task.OwnerUserId);
 
-        await taskService.CompleteAsync(task.Id, task.OwnerUserId, success, resultText, success ? null : firstError);
+        var delegationRuns = automations
+            .Select(
+                x => new AutomationDelegationRun
+                {
+                    AutomationId = x.Id,
+                    AutomationName = x.Name,
+                    RunId = Guid.NewGuid()
+                }
+            )
+            .ToList();
+
+        var started = await StartDelegatedRunsAsync(
+            task.FromAgentId,
+            automations,
+            delegationRuns,
+            task.TaskText,
+            task.Depth,
+            notifyOnComplete: !waitForResponse,
+            parentRunId: null,
+            taskId: task.Id
+        );
+
+        if (!waitForResponse)
+        {
+            StartTaskCompletionWatcher(task, started.Select(x => x.Id).ToList());
+
+            return new
+            {
+                taskId = task.Id,
+                status = nameof(AgentTaskStatus.Delivered),
+                queued = false,
+                message = $"Task delivered to '{task.ToAgentName}'. You will be notified in this chat when it completes."
+            };
+        }
+
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 600));
+        var finished = await WaitWithPumpAsync(started.Select(x => x.Id).ToList(), timeout);
+
+        if (finished.Any(x => !x.IsTerminal()))
+        {
+            await CancelServerRunsAsync(started.Select(x => x.Id));
+            await taskService.CompleteAsync(task.Id, task.OwnerUserId, false, null, $"Timed out after {timeout.TotalSeconds:0}s waiting for the target agent.");
+
+            return new
+            {
+                taskId = task.Id,
+                status = nameof(AgentTaskStatus.TimedOut),
+                queued = false,
+                message = $"Timed out after {timeout.TotalSeconds:0}s waiting for '{task.ToAgentName}'."
+            };
+        }
+
+        var success = finished.Count > 0 && finished.All(x => x.Status == AutomationRunStatus.Completed);
+        var resultText = JoinRunResults(finished);
+        var firstError = success ? null : FirstRunError(finished);
+
+        await taskService.CompleteAsync(task.Id, task.OwnerUserId, success, resultText, firstError);
 
         return new
         {
@@ -907,9 +837,187 @@ public class AgentHub : AbpHub
             status = success ? nameof(AgentTaskStatus.Completed) : nameof(AgentTaskStatus.Failed),
             queued = false,
             result = resultText,
-            error = success ? null : firstError
+            error = firstError
         };
     }
+
+    private async Task<List<AutomationRun>> StartDelegatedRunsAsync(
+        Guid callerAgentId,
+        List<Automation> automations,
+        List<AutomationDelegationRun> runs,
+        string taskText,
+        int depth,
+        bool notifyOnComplete,
+        Guid? parentRunId,
+        Guid? taskId = null)
+    {
+        var callerAgent = await LazyServiceProvider.LazyGetRequiredService<IRepository<Agent, Guid>>()
+            .FindAsync(callerAgentId);
+
+        var eventData = new Dictionary<string, string?>
+        {
+            ["TaskText"] = taskText,
+            ["FromAgentId"] = callerAgentId.ToString(),
+            ["FromAgentName"] = callerAgent?.Name ?? string.Empty,
+            ["Depth"] = depth.ToString(),
+            ["RunIds"] = Serialize(runs),
+            ["NotifyOnComplete"] = notifyOnComplete.ToString()
+        };
+
+        if (taskId.HasValue)
+        {
+            eventData["TaskId"] = taskId.Value.ToString();
+        }
+
+        var starter = LazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>();
+        var started = new List<AutomationRun>();
+
+        foreach (var prepared in runs)
+        {
+            var automation = automations.FirstOrDefault(x => x.Id == prepared.AutomationId);
+
+            if (automation == null)
+            {
+                continue;
+            }
+
+            var run = await starter.StartAsync(
+                new AutomationRunStartInput
+                {
+                    Automation = automation,
+                    TriggerType = AutomationType.EventTriggered,
+                    TriggerEventName = "AgentTaskReceived",
+                    TriggerEventData = eventData,
+                    ParentRunId = parentRunId,
+                    RunId = prepared.RunId
+                }
+            );
+
+            if (run != null)
+            {
+                started.Add(run);
+            }
+        }
+
+        return started;
+    }
+
+    private async Task<List<AutomationRun>> WaitWithPumpAsync(List<Guid> runIds, TimeSpan timeout)
+    {
+        if (runIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await LazyServiceProvider.LazyGetRequiredService<IAutomationRunWaiter>().WaitAsync(
+            runIds,
+            timeout,
+            pump: PumpDispatchAsync
+        );
+    }
+
+    private async Task<int> PumpDispatchAsync(CancellationToken cancellationToken)
+    {
+        var loop = LazyServiceProvider.LazyGetRequiredService<AutomationDispatchLoop>();
+        var distributedLock = LazyServiceProvider.LazyGetRequiredService<IAbpDistributedLock>();
+        List<AutomationDispatchLoop.ClaimedStep> claimed;
+
+        await using (var handle = await distributedLock.TryAcquireAsync(
+                         AutomationDispatchWorker.LockName,
+                         cancellationToken: cancellationToken
+                     ))
+        {
+            if (handle == null)
+            {
+                return 0;
+            }
+
+            claimed = await loop.ClaimAsync(cancellationToken);
+        }
+
+        return await loop.DispatchAsync(claimed, cancellationToken);
+    }
+
+    private async Task CancelServerRunsAsync(IEnumerable<Guid> runIds)
+    {
+        var canceller = LazyServiceProvider.LazyGetRequiredService<IAutomationRunCanceller>();
+
+        foreach (var runId in runIds.Distinct())
+        {
+            try
+            {
+                await canceller.CancelRunAsync(runId);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+    }
+
+    // A fire-and-forget task is completed from the run that carries its TaskId, not from a hub call.
+    private void StartTaskCompletionWatcher(AgentTaskDto task, List<Guid> runIds)
+    {
+        if (runIds.Count == 0)
+        {
+            return;
+        }
+
+        var scopeFactory = LazyServiceProvider.LazyGetRequiredService<IServiceScopeFactory>();
+        var chatService = LazyServiceProvider.LazyGetRequiredService<AgentChatService>();
+
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    using var scope = scopeFactory.CreateScope();
+                    var waiter = scope.ServiceProvider.GetRequiredService<AutomationRunWaiter>();
+                    var taskService = scope.ServiceProvider.GetRequiredService<IAgentTaskAppService>();
+
+                    var finished = await waiter.WaitAsync(runIds, TimeSpan.FromHours(1));
+                    var success = finished.Count == runIds.Count && finished.All(x => x.Status == AutomationRunStatus.Completed);
+                    var resultText = JoinRunResults(finished);
+                    var error = success ? null : FirstRunError(finished) ?? "The delegated run did not complete.";
+
+                    var completed = await taskService.CompleteAsync(task.Id, task.OwnerUserId, success, resultText, error);
+
+                    if (!task.ChatSessionId.HasValue)
+                    {
+                        return;
+                    }
+
+                    var prompt = success
+                        ? $"[Agent task completed]\nTask: {task.TaskText}\nResult from {completed.ToAgentName}:\n{resultText}\nBriefly report the result to the user."
+                        : $"[Agent task failed]\nTask: {task.TaskText}\nError from {completed.ToAgentName}: {error}\nInform the user about the failure.";
+
+                    await chatService.SendChatMessageAsync(completed.FromAgentId, task.ChatSessionId.Value, prompt, null, null);
+                }
+                catch
+                {
+                    // The task stays in its last state; its run history still shows what happened.
+                }
+            }
+        );
+    }
+
+    private static string? JoinRunResults(List<AutomationRun> runs) =>
+        string.Join(
+            "\n\n",
+            runs.Select(GetRunResult).Where(x => !string.IsNullOrWhiteSpace(x))
+        );
+
+    private static string? GetRunResult(AutomationRun run) =>
+        run.Steps
+            .OrderBy(x => x.Order)
+            .LastOrDefault(
+                x => x.Status is AutomationStepStatus.Completed or AutomationStepStatus.Skipped
+                     && !string.IsNullOrWhiteSpace(x.Result)
+            )
+            ?.Result;
+
+    private static string? FirstRunError(List<AutomationRun> runs) =>
+        runs.FirstOrDefault(x => x.Status != AutomationRunStatus.Completed)?.ErrorMessage;
 
     private async Task FlushPendingAgentTasksAsync(Guid agentId)
     {
@@ -935,33 +1043,6 @@ public class AgentHub : AbpHub
         {
             // ignore
         }
-    }
-
-    private async Task<AgentTaskDto?> GetTaskForCallerAsync(string taskId)
-    {
-        if (!Guid.TryParse(taskId, out var taskGuid))
-        {
-            return null;
-        }
-
-        var info = _connectionManager.GetUserAndAgentId(Context.ConnectionId);
-
-        if (info?.AgentId == null)
-        {
-            return null;
-        }
-
-        var repository = LazyServiceProvider.LazyGetRequiredService<IRepository<AgentTask, Guid>>();
-        var task = await repository.FindAsync(taskGuid);
-
-        if (task == null || task.ToAgentId != info.Value.AgentId)
-        {
-            return null;
-        }
-
-        var taskService = LazyServiceProvider.LazyGetRequiredService<IAgentTaskAppService>();
-
-        return await taskService.GetAsync(task.Id, task.OwnerUserId);
     }
 
     protected virtual async Task<(Guid UserId, Guid AgentId)?> ResolveCallerAsync(string? sessionId)
@@ -1048,33 +1129,6 @@ public class AgentHub : AbpHub
         parameters.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
             ? value.GetBoolean()
             : defaultValue;
-
-    private static string? GetDictionaryString(Dictionary<string, object?> values, string key)
-    {
-        if (!values.TryGetValue(key, out var value) || value == null)
-        {
-            return null;
-        }
-
-        return value is JsonElement element
-            ? element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText()
-            : value.ToString();
-    }
-
-    private static bool GetDictionaryBool(Dictionary<string, object?> values, string key)
-    {
-        if (!values.TryGetValue(key, out var value) || value == null)
-        {
-            return false;
-        }
-
-        return value switch
-        {
-            bool boolValue => boolValue,
-            JsonElement element => element.ValueKind == JsonValueKind.True,
-            _ => bool.TryParse(value.ToString(), out var parsed) && parsed
-        };
-    }
 
     private static string Serialize(object value) => JsonSerializer.Serialize(value, JsonOptions);
 

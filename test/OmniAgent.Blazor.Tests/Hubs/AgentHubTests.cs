@@ -190,15 +190,6 @@ public class AgentHubTests
     }
 
     [Fact]
-    public async Task Task_updates_should_ignore_malformed_task_ids()
-    {
-        _connectionManager.AddConnection(ConnectionId, Guid.NewGuid(), Guid.NewGuid());
-
-        await Should.NotThrowAsync(() => _hub.MarkAgentTaskRunning("not-a-guid"));
-        await Should.NotThrowAsync(() => _hub.CompleteAgentTask("not-a-guid", true, "done", null));
-    }
-
-    [Fact]
     public async Task Automation_delegation_should_be_refused_for_an_unregistered_connection()
     {
         var response = await _hub.PrepareAutomationDelegation(Guid.NewGuid(), 1);
@@ -256,6 +247,80 @@ public class AgentHubTests
         var run = document.RootElement.GetProperty("Runs").EnumerateArray().ShouldHaveSingleItem();
         run.GetProperty("AutomationId").GetGuid().ShouldBe(automation.Id);
         run.GetProperty("RunId").GetGuid().ShouldNotBe(Guid.Empty);
+    }
+
+    [Fact]
+    public async Task Event_trigger_should_match_server_automations_for_the_caller_agent()
+    {
+        var userId = Guid.NewGuid();
+        var agentId = Guid.NewGuid();
+        _connectionManager.AddConnection(ConnectionId, agentId, userId);
+        var dispatcher = Substitute.For<IAutomationEventDispatcher>();
+        dispatcher.StartAsync(agentId, userId, "FileChanged", Arg.Any<Dictionary<string, string?>>(), false, null)
+            .Returns(Task.FromResult(new List<AutomationRun>()));
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationEventDispatcher>().Returns(dispatcher);
+
+        await _hub.SendEventTriggeredAutomations("FileChanged", new Dictionary<string, string?> { ["Path"] = "x" });
+
+        await dispatcher.Received(1).StartAsync(
+            agentId,
+            userId,
+            "FileChanged",
+            Arg.Is<Dictionary<string, string?>>(x => x["Path"] == "x"),
+            false,
+            null
+        );
+    }
+
+    [Fact]
+    public async Task Event_trigger_with_response_should_return_the_finished_run_result()
+    {
+        var userId = Guid.NewGuid();
+        var agentId = Guid.NewGuid();
+        _connectionManager.AddConnection(ConnectionId, agentId, userId);
+
+        var run = new AutomationRun(Guid.NewGuid())
+        {
+            AutomationId = Guid.NewGuid(),
+            OwnerUserId = userId,
+            AutomationName = "Watcher",
+            Status = AutomationRunStatus.Completed,
+            StartTime = DateTime.UtcNow,
+            EndTime = DateTime.UtcNow,
+            DeadlineUtc = DateTime.UtcNow.AddMinutes(10)
+        };
+        run.Steps.Add(
+            new AutomationStepRun(Guid.NewGuid())
+            {
+                AutomationRunId = run.Id,
+                Order = 1,
+                Name = "Read",
+                Status = AutomationStepStatus.Completed,
+                Result = "the file content",
+                Step = new AutomationStep { Order = 1, Name = "Read" }
+            }
+        );
+
+        var dispatcher = Substitute.For<IAutomationEventDispatcher>();
+        dispatcher.StartAsync(agentId, userId, "FileChanged", Arg.Any<Dictionary<string, string?>>(), false, null)
+            .Returns(Task.FromResult(new List<AutomationRun> { run }));
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationEventDispatcher>().Returns(dispatcher);
+
+        var waiter = Substitute.For<IAutomationRunWaiter>();
+        waiter.WaitAsync(
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<TimeSpan>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<Func<CancellationToken, Task>?>()
+            )
+            .Returns(Task.FromResult(new List<AutomationRun> { run }));
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunWaiter>().Returns(waiter);
+
+        var responses = await _hub.SendEventTriggeredAutomationsWithResponse("FileChanged", []);
+
+        var response = responses.ShouldHaveSingleItem();
+        response["success"].ShouldBe(true);
+        response["result"].ShouldBe("the file content");
     }
 
     [Fact]
@@ -391,6 +456,144 @@ public class AgentHubTests
             Arg.Any<bool>(),
             Arg.Any<bool>()
         );
+    }
+
+    [Fact]
+    public async Task Delegated_automation_step_should_start_a_server_run_and_return_its_result()
+    {
+        var userId = Guid.NewGuid();
+        var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = userId };
+        var automation = CreateTaskAutomation(target.Id);
+        _connectionManager.AddConnection("target-connection", target.Id, target.UserId);
+        _delegationTargetResolver.ResolveTargetAsync(userId, target.Id).Returns(target);
+        _delegationTargetResolver.GetTaskReceivedAutomationsAsync(target.Id).Returns([automation]);
+
+        var runId = Guid.NewGuid();
+        AutomationRunStartInput? started = null;
+        var starter = Substitute.For<IAutomationRunStarter>();
+        starter.StartAsync(Arg.Any<AutomationRunStartInput>()).Returns(
+            call =>
+            {
+                started = call.Arg<AutomationRunStartInput>();
+
+                return Task.FromResult<AutomationRun?>(CreateServerRun(runId, automation, started));
+            }
+        );
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>().Returns(starter);
+
+        var waiter = Substitute.For<IAutomationRunWaiter>();
+        waiter.WaitAsync(
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<TimeSpan>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<Func<CancellationToken, Task>?>()
+            )
+            .Returns(Task.FromResult(new List<AutomationRun> { CreateCompletedServerRun(runId, automation) }));
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunWaiter>().Returns(waiter);
+
+        var runsJson = JsonSerializer.Serialize(
+            new List<AutomationDelegationRun>
+            {
+                new() { AutomationId = automation.Id, AutomationName = automation.Name, RunId = runId }
+            }
+        );
+
+        var response = await CreateHub((userId, Guid.NewGuid()))
+            .DelegateAutomationStepTask(target.Id, "do it", runsJson, 1, 30, Guid.NewGuid());
+
+        using var document = JsonDocument.Parse(response);
+        document.RootElement.GetProperty("Success").GetBoolean().ShouldBeTrue();
+        document.RootElement.GetProperty("Result").GetString().ShouldBe("the target output");
+        started.ShouldNotBeNull().RunId.ShouldBe(runId);
+        started.TriggerEventName.ShouldBe("AgentTaskReceived");
+        started.TriggerEventData["TaskText"].ShouldBe("do it");
+        started.ParentRunId.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task Delegated_automation_step_should_report_a_timeout_and_cancel_the_run()
+    {
+        var userId = Guid.NewGuid();
+        var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = userId };
+        var automation = CreateTaskAutomation(target.Id);
+        _connectionManager.AddConnection("target-connection", target.Id, target.UserId);
+        _delegationTargetResolver.ResolveTargetAsync(userId, target.Id).Returns(target);
+        _delegationTargetResolver.GetTaskReceivedAutomationsAsync(target.Id).Returns([automation]);
+
+        var runId = Guid.NewGuid();
+        var starter = Substitute.For<IAutomationRunStarter>();
+        starter.StartAsync(Arg.Any<AutomationRunStartInput>())
+            .Returns(call => Task.FromResult<AutomationRun?>(CreateServerRun(runId, automation, call.Arg<AutomationRunStartInput>())));
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>().Returns(starter);
+
+        var waiter = Substitute.For<IAutomationRunWaiter>();
+        waiter.WaitAsync(
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<TimeSpan>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<Func<CancellationToken, Task>?>()
+            )
+            .Returns(Task.FromResult(new List<AutomationRun> { CreateServerRun(runId, automation, new AutomationRunStartInput { Automation = automation }) }));
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunWaiter>().Returns(waiter);
+
+        var canceller = Substitute.For<IAutomationRunCanceller>();
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunCanceller>().Returns(canceller);
+
+        var runsJson = JsonSerializer.Serialize(
+            new List<AutomationDelegationRun>
+            {
+                new() { AutomationId = automation.Id, AutomationName = automation.Name, RunId = runId }
+            }
+        );
+
+        var response = await CreateHub((userId, Guid.NewGuid()))
+            .DelegateAutomationStepTask(target.Id, "do it", runsJson, 1, 30, null);
+
+        using var document = JsonDocument.Parse(response);
+        document.RootElement.GetProperty("TimedOut").GetBoolean().ShouldBeTrue();
+        await canceller.Received(1).CancelRunAsync(runId, Arg.Any<CancellationToken>());
+    }
+
+    private static AutomationRun CreateServerRun(Guid runId, Automation automation, AutomationRunStartInput input)
+    {
+        var run = new AutomationRun(runId)
+        {
+            AutomationId = automation.Id,
+            OwnerUserId = automation.UserId,
+            AutomationName = automation.Name,
+            TriggerType = AutomationType.EventTriggered,
+            TriggerEventName = input.TriggerEventName,
+            TriggerEventData = input.TriggerEventData,
+            ParentRunId = input.ParentRunId,
+            Status = AutomationRunStatus.Running,
+            StartTime = DateTime.UtcNow,
+            DeadlineUtc = DateTime.UtcNow.AddMinutes(30)
+        };
+
+        return run;
+    }
+
+    private static AutomationRun CreateCompletedServerRun(Guid runId, Automation automation)
+    {
+        var run = CreateServerRun(runId, automation, new AutomationRunStartInput { Automation = automation });
+        run.Status = AutomationRunStatus.Completed;
+        run.EndTime = DateTime.UtcNow;
+        run.Duration = TimeSpan.FromSeconds(1);
+        run.Steps.Add(
+            new AutomationStepRun(Guid.NewGuid())
+            {
+                AutomationRunId = run.Id,
+                Order = 1,
+                Name = "Task",
+                TargetAgentId = automation.Steps[0].TargetAgentId,
+                AgentRunId = Guid.NewGuid(),
+                Status = AutomationStepStatus.Completed,
+                Result = "the target output",
+                Step = automation.Steps[0]
+            }
+        );
+
+        return run;
     }
 
     private static ISingleClientProxy CreateTargetProxy(

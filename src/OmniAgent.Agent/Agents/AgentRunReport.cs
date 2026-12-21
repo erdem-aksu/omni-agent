@@ -5,7 +5,6 @@ using System.Text.RegularExpressions;
 using OmniAgent.Agents.Execution;
 using OmniAgent.DataMasking;
 using OmniAgent.Extensions;
-using Volo.Abp;
 
 namespace OmniAgent.Agents;
 
@@ -42,7 +41,9 @@ public static partial class AgentRunReport
         run.TokensUsed = tracker?.Tokens;
         run.ModelRequestCount = tracker?.ModelRequestCount ?? 0;
         run.ToolCallCount = tracker?.ToolCallCount ?? 0;
-        run.Steps = context.Automation.Steps
+        run.Steps = (context.CurrentStepIndex > 0
+                ? context.Automation.Steps.Where(x => x.Order == context.CurrentStepIndex)
+                : context.Automation.Steps.Where(x => context.StepResults.ContainsKey(x.Order)))
             .OrderBy(x => x.Order)
             .Select(
                 step =>

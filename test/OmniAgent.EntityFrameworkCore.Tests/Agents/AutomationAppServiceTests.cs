@@ -151,6 +151,33 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Manual_Trigger_Should_Create_One_Server_Run_With_The_Rendered_Parameters()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync();
+            var runRepository = ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+
+            await AutomationService.TriggerManualAutomationAsync(
+                new TriggerManualAutomationRequestDto
+                {
+                    AutomationId = id,
+                    Parameters = [new NameValueDto("UserName", "bob")]
+                }
+            );
+
+            var run = (await runRepository.AsyncExecuter.ToListAsync(
+                (await runRepository.WithDetailsAsync(x => x.Steps)).Where(x => x.AutomationId == id)
+            )).Single();
+            run.TriggerType.ShouldBe(AutomationType.Manual);
+            run.TriggerParameters.ShouldBe(new System.Collections.Generic.Dictionary<string, string?> { ["UserName"] = "bob" });
+            run.Steps.ShouldHaveSingleItem().TargetAgentId.ShouldBe(agent.Id);
+            run.Status.ShouldBe(AutomationRunStatus.Pending);
+        });
+    }
+
+    [Fact]
     public async Task Delete_Should_Remove_Automation_But_Reject_System_Automation()
     {
         await WithUnitOfWorkAsync(async () =>

@@ -27,6 +27,8 @@ public class AgentStepDispatchResultDto
 
     public List<string> ToolsUsed { get; set; } = [];
 
+    public bool? LoopCompleted { get; set; }
+
     public static AgentStepDispatchResultDto CreateBusy(Guid runId, string errorMessage) =>
         new()
         {

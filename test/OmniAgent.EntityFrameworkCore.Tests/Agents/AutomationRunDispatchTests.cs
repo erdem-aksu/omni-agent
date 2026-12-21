@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -345,6 +346,216 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         stored.Status.ShouldBe(AutomationRunStatus.Failed);
         stored.ErrorMessage.ShouldNotBeNullOrWhiteSpace();
         stored.Steps.Single().Status.ShouldBe(AutomationStepStatus.Failed);
+    }
+
+    [Fact]
+    public async Task Parallel_mode_should_claim_independent_steps_together()
+    {
+        var agents = await CreateAgentsAsync(2);
+        var first = Step(1);
+        first.TargetAgentId = agents[0].Id;
+        var second = Step(2);
+        second.TargetAgentId = agents[1].Id;
+        var automation = await CreateAutomationAsync(agents[0].Id, null, null, first, second);
+
+        automation.StepMode = StepExecutionMode.Parallel;
+        await WithUnitOfWorkAsync(() => Automations.UpdateAsync(automation, autoSave: true));
+
+        await StartRunAsync(automation);
+
+        var dispatched = await DispatchOnceAsync();
+
+        dispatched.ShouldBe(2);
+        Dispatcher.Dispatched.Select(x => x.Step.Order).OrderBy(x => x).ShouldBe([1, 2]);
+    }
+
+    [Fact]
+    public async Task Parallel_mode_should_claim_a_dependent_step_only_after_its_dependency_completes()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var dependent = Step(2);
+        dependent.Dependencies = [1];
+        var automation = await CreateAutomationAsync(agents[0].Id, null, null, Step(1), dependent);
+
+        automation.StepMode = StepExecutionMode.Parallel;
+        await WithUnitOfWorkAsync(() => Automations.UpdateAsync(automation, autoSave: true));
+
+        var run = (await StartRunAsync(automation))!;
+
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.Select(x => x.Step.Order).ShouldBe([1]);
+
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.Select(x => x.Step.Order).ShouldBe([1, 2]);
+        (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task Loop_should_repeat_its_body_until_the_until_condition_is_met()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var automation = await CreateAutomationAsync(
+            agents[0].Id,
+            null,
+            null,
+            steps:
+            [
+                new AutomationStep
+                {
+                    Order = 1,
+                    Name = "Loop",
+                    LoopEndOrder = 3,
+                    MaxIterations = 5,
+                    UntilCondition = "StepResults.Step3.Result == \"stop\""
+                },
+                Step(2),
+                Step(3)
+            ]
+        );
+        var run = (await StartRunAsync(automation))!;
+        var loopEndCalls = 0;
+
+        Dispatcher.Handler = input =>
+        {
+            if (input.Step.Order != 3)
+            {
+                return Task.FromResult(Completed());
+            }
+
+            loopEndCalls++;
+            var completed = loopEndCalls == 2;
+
+            return Task.FromResult(Completed(completed ? "stop" : "again", loopCompleted: completed));
+        };
+
+        for (var iteration = 0; iteration < 10 && !(await GetRunAsync(run.Id)).IsTerminal(); iteration++)
+        {
+            await DispatchOnceAsync();
+        }
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Completed);
+        stored.LoopState.ShouldBeNull();
+        stored.Steps.Single(x => x.Order == 1).Result.ShouldNotBeNull();
+
+        var bodyDispatches = Dispatcher.Dispatched.Where(x => x.Step.Order == 2).ToList();
+        bodyDispatches.Count.ShouldBe(2);
+        bodyDispatches[0].LoopIterationIndex.ShouldBe(0);
+        bodyDispatches[1].LoopIterationIndex.ShouldBe(1);
+        bodyDispatches[1].LoopIterations.ShouldHaveSingleItem().Index.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Loop_should_stop_at_the_max_iterations_when_the_condition_is_never_met()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var automation = await CreateAutomationAsync(
+            agents[0].Id,
+            null,
+            null,
+            steps:
+            [
+                new AutomationStep { Order = 1, Name = "Loop", LoopEndOrder = 2, MaxIterations = 2 },
+                Step(2)
+            ]
+        );
+        var run = (await StartRunAsync(automation))!;
+
+        Dispatcher.Handler = input => Task.FromResult(
+            input.Step.Order == 2 ? Completed("again", loopCompleted: false) : Completed()
+        );
+
+        for (var iteration = 0; iteration < 10 && !(await GetRunAsync(run.Id)).IsTerminal(); iteration++)
+        {
+            await DispatchOnceAsync();
+        }
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Completed);
+        stored.LoopState.ShouldBeNull();
+        Dispatcher.Dispatched.Count(x => x.Step.Order == 2).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Loop_should_skip_its_body_when_the_loop_condition_is_not_met()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var automation = await CreateAutomationAsync(
+            agents[0].Id,
+            null,
+            null,
+            steps:
+            [
+                new AutomationStep
+                {
+                    Order = 1,
+                    Name = "Loop",
+                    LoopEndOrder = 3,
+                    MaxIterations = 2,
+                    Condition = "1 == 2"
+                },
+                Step(2),
+                Step(3)
+            ]
+        );
+        var run = (await StartRunAsync(automation))!;
+
+        Dispatcher.Handler = input => Task.FromResult(
+            input.Step.Order == 1 ? AutomationStepDispatchResult.FromStepResult(
+                new AgentStepDispatchResultDto { Skipped = true, Status = AgentRunStatus.Completed, ErrorMessage = "Condition not met" }
+            ) : Completed()
+        );
+
+        for (var iteration = 0; iteration < 10 && !(await GetRunAsync(run.Id)).IsTerminal(); iteration++)
+        {
+            await DispatchOnceAsync();
+        }
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Completed);
+        stored.Steps.Single(x => x.Order == 1).Status.ShouldBe(AutomationStepStatus.Skipped);
+        stored.Steps.Where(x => x.Order is 2 or 3).ShouldAllBe(x => x.Status == AutomationStepStatus.Skipped);
+        Dispatcher.Dispatched.Count(x => x.Step.Order != 1).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_forward_the_trigger_data_and_full_step_list_to_the_target()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var firstStep = Step(1);
+        firstStep.GoalCondition = "StepResults.Step1.Result != null";
+        firstStep.WaitSeconds = 5;
+        var automation = await CreateAutomationAsync(agents[0].Id, null, null, firstStep, Step(2));
+
+        automation.TriggerEventName = "FileChanged";
+        automation.Steps[0].Condition = "EventData.Path != null";
+
+        await WithUnitOfWorkAsync(() => Automations.UpdateAsync(automation, autoSave: true));
+
+        var run = (await StartRunAsync(automation))!;
+
+        await SetRunAsync(
+            run.Id,
+            x =>
+            {
+                x.TriggerEventName = "Manual";
+                x.TriggerEventData = new Dictionary<string, string?> { ["Path"] = "invoice.pdf" };
+                x.TriggerParameters = new Dictionary<string, string?> { ["Name"] = "Ada" };
+            }
+        );
+
+        await DispatchOnceAsync();
+
+        var dispatch = Dispatcher.Dispatched.ShouldHaveSingleItem();
+        dispatch.TriggerEventName.ShouldBe("Manual");
+        dispatch.TriggerEventData.ShouldBe(new Dictionary<string, string?> { ["Path"] = "invoice.pdf" });
+        dispatch.TriggerParameters.ShouldBe(new Dictionary<string, string?> { ["Name"] = "Ada" });
+        dispatch.Automation.Steps.Select(x => x.Order).ShouldBe([1, 2]);
+        dispatch.Automation.Id.ShouldBe(automation.Id);
+        dispatch.Step.GoalCondition.ShouldBe("StepResults.Step1.Result != null");
+        dispatch.Step.WaitSeconds.ShouldBe(5);
     }
 
     [Fact]

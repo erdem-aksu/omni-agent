@@ -37,6 +37,8 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
 
     private IRepository<AgentRun, Guid> Runs => ServiceProvider.GetRequiredService<IRepository<AgentRun, Guid>>();
 
+    private IRepository<AutomationRun, Guid> ServerRuns => ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
+
     protected override void AfterAddApplication(IServiceCollection services)
     {
         var grant = _grant = new PermissionGrant();
@@ -45,7 +47,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
-    public async Task Rerun_Should_Requeue_The_Owners_Automation_With_The_Stored_Trigger()
+    public async Task Rerun_Should_Create_A_Server_Run_For_The_Owners_Automation_With_The_Stored_Trigger()
     {
         _grant!.Upsert = false;
         _grant.TriggerShared = false;
@@ -55,20 +57,16 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             {
                 var (_, automation) = await CreateAutomationAsync(CurrentUserId);
                 var run = await CreateRunAsync(automation);
-                var reruns = new List<AutomationRerunEventData>();
 
-                using (Subscribe<AutomationRerunEventData>(reruns.Add))
-                {
-                    await AutomationService.RerunAsync(run.Id);
-                }
+                await AutomationService.RerunAsync(run.Id);
 
                 (await Automations.GetAsync(automation.Id)).Status.ShouldBe(AutomationStatus.Pending);
-                var rerun = reruns.ShouldHaveSingleItem();
-                rerun.AgentId.ShouldBe(GetTargetAgentId(automation));
-                rerun.AutomationId.ShouldBe(automation.Id);
+                var rerun = (await GetServerRunsAsync(automation.Id)).ShouldHaveSingleItem();
+                rerun.OwnerUserId.ShouldBe(automation.UserId);
                 rerun.TriggerEventName.ShouldBe(run.TriggerEventName);
-                rerun.EventData.ShouldBe(run.TriggerEventData);
-                rerun.Parameters.ShouldBe(run.TriggerParameters);
+                rerun.TriggerEventData.ShouldBe(run.TriggerEventData);
+                rerun.TriggerParameters.ShouldBe(run.TriggerParameters);
+                rerun.Steps.ShouldHaveSingleItem().TargetAgentId.ShouldBe(GetTargetAgentId(automation));
             }
         );
     }
@@ -91,16 +89,12 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                 };
                 run.TriggerParameters = new Dictionary<string, string?> { ["Name"] = "[REDACTED:secret]" };
                 await Runs.UpdateAsync(run, autoSave: true);
-                var reruns = new List<AutomationRerunEventData>();
 
-                using (Subscribe<AutomationRerunEventData>(reruns.Add))
-                {
-                    await AutomationService.RerunAsync(run.Id);
-                }
+                await AutomationService.RerunAsync(run.Id);
 
-                var rerun = reruns.ShouldHaveSingleItem();
-                rerun.EventData.ShouldBe(new Dictionary<string, string?> { ["message"] = "hello" });
-                rerun.Parameters.ShouldBeEmpty();
+                var rerun = (await GetServerRunsAsync(automation.Id)).ShouldHaveSingleItem();
+                rerun.TriggerEventData.ShouldBe(new Dictionary<string, string?> { ["message"] = "hello" });
+                rerun.TriggerParameters.ShouldBeEmpty();
             }
         );
     }
@@ -116,15 +110,11 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
                 var run = await CreateRunAsync(automation);
-                var reruns = new List<AutomationRerunEventData>();
 
-                using (Subscribe<AutomationRerunEventData>(reruns.Add))
-                {
-                    await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.RerunAsync(run.Id));
-                }
+                await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.RerunAsync(run.Id));
 
                 (await Automations.GetAsync(automation.Id)).Status.ShouldBe(AutomationStatus.Completed);
-                reruns.ShouldBeEmpty();
+                (await GetServerRunsAsync(automation.Id)).ShouldBeEmpty();
             }
         );
     }
@@ -143,6 +133,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                 await AutomationService.RerunAsync(run.Id);
 
                 (await Automations.GetAsync(automation.Id)).Status.ShouldBe(AutomationStatus.Pending);
+                (await GetServerRunsAsync(automation.Id)).ShouldHaveSingleItem();
             }
         );
     }
@@ -167,14 +158,10 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
                 await ShareAgentAsync(GetTargetAgentId(automation), ResourceCapability.View);
                 var run = await CreateRunAsync(automation);
-                var reruns = new List<AutomationRerunEventData>();
 
-                using (Subscribe<AutomationRerunEventData>(reruns.Add))
-                {
-                    await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.RerunAsync(run.Id));
-                }
+                await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.RerunAsync(run.Id));
 
-                reruns.ShouldBeEmpty();
+                (await GetServerRunsAsync(automation.Id)).ShouldBeEmpty();
             }
         );
     }
@@ -191,14 +178,10 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
                 await ShareAgentAsync(GetTargetAgentId(automation));
                 var run = await CreateRunAsync(automation);
-                var reruns = new List<AutomationRerunEventData>();
 
-                using (Subscribe<AutomationRerunEventData>(reruns.Add))
-                {
-                    await AutomationService.RerunAsync(run.Id);
-                }
+                await AutomationService.RerunAsync(run.Id);
 
-                reruns.ShouldHaveSingleItem().AutomationId.ShouldBe(automation.Id);
+                (await GetServerRunsAsync(automation.Id)).ShouldHaveSingleItem();
             }
         );
     }
@@ -215,14 +198,10 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
                 await ShareAgentAsync(GetTargetAgentId(automation), ResourceCapability.View);
                 var run = await CreateRunAsync(automation, AgentRunStatus.Failed, CompletedStep());
-                var resumes = new List<AutomationResumeEventData>();
 
-                using (Subscribe<AutomationResumeEventData>(resumes.Add))
-                {
-                    await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.ResumeAsync(run.Id));
-                }
+                await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.ResumeAsync(run.Id));
 
-                resumes.ShouldBeEmpty();
+                (await GetServerRunsAsync(automation.Id)).ShouldBeEmpty();
             }
         );
     }
@@ -238,14 +217,10 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
             {
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
                 var run = await CreateRunAsync(automation, AgentRunStatus.Failed, CompletedStep());
-                var resumes = new List<AutomationResumeEventData>();
 
-                using (Subscribe<AutomationResumeEventData>(resumes.Add))
-                {
-                    await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.ResumeAsync(run.Id));
-                }
+                await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.ResumeAsync(run.Id));
 
-                resumes.ShouldBeEmpty();
+                (await GetServerRunsAsync(automation.Id)).ShouldBeEmpty();
             }
         );
     }
@@ -265,6 +240,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                 await AutomationService.RerunAsync(run.Id);
 
                 (await Automations.GetAsync(automation.Id)).Status.ShouldBe(AutomationStatus.Pending);
+                (await GetServerRunsAsync(automation.Id)).ShouldHaveSingleItem();
             }
         );
     }
@@ -281,14 +257,11 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
                 await ShareAgentAsync(GetTargetAgentId(automation));
                 var run = await CreateRunAsync(automation, AgentRunStatus.Failed, CompletedStep());
-                var resumes = new List<AutomationResumeEventData>();
 
-                using (Subscribe<AutomationResumeEventData>(resumes.Add))
-                {
-                    await AutomationService.ResumeAsync(run.Id);
-                }
+                await AutomationService.ResumeAsync(run.Id);
 
-                resumes.ShouldHaveSingleItem().ParentRunId.ShouldBe(run.Id);
+                var resumed = (await GetServerRunsAsync(automation.Id)).ShouldHaveSingleItem();
+                resumed.Steps.Single(x => x.Order == 1).Status.ShouldBe(AutomationStepStatus.Completed);
             }
         );
     }
@@ -305,14 +278,10 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                 var (_, automation) = await CreateAutomationAsync(Guid.NewGuid());
                 await ShareAgentAsync(GetTargetAgentId(automation));
                 var run = await CreateRunAsync(automation, AgentRunStatus.Running);
-                var reruns = new List<AutomationRerunEventData>();
 
-                using (Subscribe<AutomationRerunEventData>(reruns.Add))
-                {
-                    await AutomationService.RerunAsync(run.Id);
-                }
+                await AutomationService.RerunAsync(run.Id);
 
-                reruns.ShouldHaveSingleItem();
+                (await GetServerRunsAsync(automation.Id)).Count.ShouldBe(1);
 
                 await ServiceProvider.GetRequiredService<IRepository<ResourceShare, Guid>>()
                     .DeleteAsync(
@@ -320,14 +289,11 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                         autoSave: true
                     );
 
-                using (Subscribe<AutomationRerunEventData>(reruns.Add))
-                {
-                    await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.RerunAsync(run.Id));
-                }
+                await Should.ThrowAsync<EntityNotFoundException>(() => AutomationService.RerunAsync(run.Id));
 
                 // Revocation is checked again before a replay, but nothing cancels a run that is already executing.
                 (await Runs.GetAsync(run.Id)).Status.ShouldBe(AgentRunStatus.Running);
-                reruns.Count.ShouldBe(1);
+                (await GetServerRunsAsync(automation.Id)).Count.ShouldBe(1);
             }
         );
     }
@@ -415,6 +381,11 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
                     return Task.CompletedTask;
                 }
             );
+
+    private async Task<List<AutomationRun>> GetServerRunsAsync(Guid automationId) =>
+        await ServerRuns.AsyncExecuter.ToListAsync(
+            (await ServerRuns.WithDetailsAsync(x => x.Steps)).Where(x => x.AutomationId == automationId)
+        );
 
     private async Task<(Agent Agent, Automation Automation)> CreateAutomationAsync(
         Guid ownerId,

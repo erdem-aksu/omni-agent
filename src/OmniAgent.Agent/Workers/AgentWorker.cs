@@ -8,20 +8,20 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agent.Agents;
 using OmniAgent.Agents;
-using OmniAgent.Agents.Execution;
-using OmniAgent.Agents.Planning;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Nodes;
 using OmniAgent.ObjectExtending;
-using Volo.Abp;
 using Volo.Abp.BackgroundWorkers;
 using Volo.Abp.Data;
 using Volo.Abp.Localization;
 using Volo.Abp.Threading;
-using Volo.Abp.Timing;
 
 namespace OmniAgent.Workers;
 
+/// <summary>
+/// Hosts one agent container: keeps its kernel, plugins and server connection alive. Automation
+/// steps are executed only when the server dispatches them to this worker.
+/// </summary>
 public class AgentWorker : BackgroundWorkerBase
 {
     private readonly IAgentAppService _agentAppService;
@@ -29,14 +29,9 @@ public class AgentWorker : BackgroundWorkerBase
     private readonly NodeTokenProvider _nodeTokenProvider;
     private readonly AgentPluginManager _pluginManager;
     private readonly IAgentLogAppService _agentLogAppService;
-    private readonly IAutomationAppService _agentAutomationAppService;
-    private readonly IAgentRunAppService _automationRunAppService;
-    private readonly AutomationEscalationService _escalationService;
-    private readonly IAutomationExecutionEngine _automationExecutionEngine;
-    private readonly IAutomationPlanningService _planningService;
     private readonly AgentKernelBuilder _kernelBuilder;
     private readonly IConfiguration _configuration;
-    private readonly IClock _clock;
+    private readonly AgentRealTimeListenerManager _realTimeListeners;
 
     private AgentDto _agent = null!;
     private Kernel _kernel = null!;
@@ -46,24 +41,12 @@ public class AgentWorker : BackgroundWorkerBase
 
     internal CancellationToken WorkerStoppingToken => StoppingToken;
 
-    private readonly AgentResourceGuard _resourceGuard;
-    private readonly AgentAutomationScheduler _automationScheduler;
-    private readonly AgentRealTimeListenerManager _realTimeListeners;
-
-    private readonly PriorityQueue<QueuedAutomation, int> _automationQueue = new();
-    private readonly HashSet<Guid> _queuedAutomationIds = [];
     private readonly AgentRunCancellationRegistry _runCancellations;
     private readonly List<Kernel> _retiredKernels = [];
-    private int _activeAutomationCount;
-    private readonly Lock _queueLock = new();
-    private readonly SemaphoreSlim _signal = new(0);
-    private Task? _queueProcessingTask;
-    private readonly int _maxConcurrentAutomations;
+    private readonly Lock _kernelLock = new();
 
     private Guid _agentId;
     private volatile bool _isPaused;
-    private volatile string? _currentAutomationName;
-    private Guid _currentAutomationId;
     private string? _configFingerprint;
     private AbpAsyncTimer? _reloadTimer;
     private AbpAsyncTimer? _heartbeatTimer;
@@ -76,16 +59,8 @@ public class AgentWorker : BackgroundWorkerBase
         NodeTokenProvider nodeTokenProvider,
         AgentPluginManager pluginManager,
         IAgentLogAppService agentLogAppService,
-        IAutomationAppService agentAutomationAppService,
-        IAgentRunAppService automationRunAppService,
-        AutomationEscalationService escalationService,
-        IAutomationExecutionEngine automationExecutionEngine,
-        IAutomationPlanningService planningService,
         AgentKernelBuilder kernelBuilder,
         IConfiguration configuration,
-        IClock clock,
-        AgentResourceGuard resourceGuard,
-        AgentAutomationScheduler automationScheduler,
         AgentRealTimeListenerManager realTimeListeners,
         AgentRunCancellationRegistry runCancellations)
     {
@@ -94,20 +69,8 @@ public class AgentWorker : BackgroundWorkerBase
         _nodeTokenProvider = nodeTokenProvider;
         _pluginManager = pluginManager;
         _agentLogAppService = agentLogAppService;
-        _agentAutomationAppService = agentAutomationAppService;
-        _automationRunAppService = automationRunAppService;
-        _escalationService = escalationService;
-        _automationExecutionEngine = automationExecutionEngine;
-        _planningService = planningService;
         _kernelBuilder = kernelBuilder;
         _configuration = configuration;
-        _clock = clock;
-
-        _configuration.GetValue<int>("Agent:WorkerPeriod");
-        _maxConcurrentAutomations = Math.Clamp(_configuration.GetValue<int>("Agent:MaxConcurrentAutomations"), 1, 20);
-
-        _resourceGuard = resourceGuard;
-        _automationScheduler = automationScheduler;
         _realTimeListeners = realTimeListeners;
         _runCancellations = runCancellations;
         _realTimeListeners.StoppingToken = StoppingToken;
@@ -167,8 +130,6 @@ public class AgentWorker : BackgroundWorkerBase
 
         _isPaused = _agent.Status != AgentStatus.Running;
 
-        RegisterAutomations(_agent);
-
         try
         {
             ProtectApprovalDirectories(_agent);
@@ -184,16 +145,12 @@ public class AgentWorker : BackgroundWorkerBase
             throw;
         }
 
-        await CreateAgentLogAsync($"Agent started with {_agent.Automations.Count(x => x.IsActive)} automations ({_automationScheduler.ScheduledAutomations.Count} scheduled, {_realTimeListeners.ManualAutomations.Count} manual, {_realTimeListeners.ApiAutomations.Count} api, {_realTimeListeners.EventTriggeredAutomations.Count} event-triggered)");
+        await CreateAgentLogAsync($"Agent started with {_agent.Plugins.Count(x => x.IsEnabled)} enabled plugin(s)");
 
         _configFingerprint = BuildFingerprint(_agent);
 
         await _realTimeListeners.InitializeRealTimeListenersAsync(cancellationToken);
         await _realTimeListeners.StartPluginEventListenersAsync(cancellationToken);
-
-        _automationScheduler.StartTimer();
-
-        _queueProcessingTask = Task.Run(ProcessQueueAsync, StoppingToken);
 
         var reloadPeriodSeconds = Math.Clamp(_configuration.GetValue<int?>("Agent:ReloadPeriodSeconds") ?? 30, 5, 3600);
         _reloadTimer = new AbpAsyncTimer
@@ -279,32 +236,18 @@ public class AgentWorker : BackgroundWorkerBase
     {
         await StoppingTokenSource.CancelAsync();
 
-        if (_queueProcessingTask != null)
-        {
-            try
-            {
-                await _queueProcessingTask;
-            }
-            catch
-            {
-                // ignored
-            }
-        }
-
-        await DisposeCurrentAndRetiredKernelsAsync();
+        await DisposeKernelsAsync();
 
         await _realTimeListeners.StopAsync(cancellationToken);
-
-        _automationScheduler.StopTimer(cancellationToken);
 
         StoppingTokenSource.Dispose();
     }
 
-    private async Task DisposeCurrentAndRetiredKernelsAsync()
+    private async Task DisposeKernelsAsync()
     {
         List<Kernel> retiredKernels;
 
-        using (_queueLock.EnterScope())
+        using (_kernelLock.EnterScope())
         {
             retiredKernels = [.. _retiredKernels];
             _retiredKernels.Clear();
@@ -321,27 +264,6 @@ public class AgentWorker : BackgroundWorkerBase
         }
     }
 
-    private async Task TryDisposeRetiredKernelsAsync()
-    {
-        List<Kernel> retiredKernels;
-
-        using (_queueLock.EnterScope())
-        {
-            if (_activeAutomationCount > 0 || _automationQueue.Count > 0 || _retiredKernels.Count == 0)
-            {
-                return;
-            }
-
-            retiredKernels = [.. _retiredKernels];
-            _retiredKernels.Clear();
-        }
-
-        foreach (var kernel in retiredKernels)
-        {
-            await AgentKernelBuilder.DisposeMcpClientsAsync(kernel);
-        }
-    }
-
     // Marks every approval folder before any tool can run, so the file plugins refuse to touch them.
     private static void ProtectApprovalDirectories(AgentDto agent)
     {
@@ -349,51 +271,6 @@ public class AgentWorker : BackgroundWorkerBase
         {
             LocalAccessGuard.ProtectApprovalDirectory(plugin.Configuration, writeMarker: true);
         }
-    }
-
-    private void RegisterAutomations(AgentDto agent)
-    {
-        foreach (var automation in agent.Automations)
-        {
-            if (!automation.IsActive)
-            {
-                continue;
-            }
-
-            switch (automation.Type)
-            {
-                case AutomationType.Scheduled:
-                    _automationScheduler.AddScheduledAutomation(automation);
-                    break;
-                case AutomationType.Manual:
-                    _realTimeListeners.ManualAutomations.Add(automation);
-                    break;
-                case AutomationType.Api:
-                    _realTimeListeners.ApiAutomations.Add(automation);
-                    break;
-                case AutomationType.EventTriggered:
-                    if (string.IsNullOrEmpty(automation.TriggerEventName))
-                    {
-                        continue;
-                    }
-
-                    if (!_realTimeListeners.EventTriggeredAutomations.ContainsKey(automation.TriggerEventName))
-                    {
-                        _realTimeListeners.EventTriggeredAutomations[automation.TriggerEventName] = [];
-                    }
-
-                    _realTimeListeners.EventTriggeredAutomations[automation.TriggerEventName].Add(automation);
-                    break;
-            }
-        }
-    }
-
-    private void ClearAutomationRegistrations()
-    {
-        _automationScheduler.ClearScheduledAutomations();
-        _realTimeListeners.ManualAutomations.Clear();
-        _realTimeListeners.ApiAutomations.Clear();
-        _realTimeListeners.EventTriggeredAutomations.Clear();
     }
 
     private async Task RefreshAgentAsync(CancellationToken cancellationToken)
@@ -425,14 +302,11 @@ public class AgentWorker : BackgroundWorkerBase
             _configFingerprint = fingerprint;
             _agent = freshAgent;
 
-            ClearAutomationRegistrations();
-            RegisterAutomations(_agent);
-
             ProtectApprovalDirectories(_agent);
             var newKernel = await _kernelBuilder.BuildKernelAsync(_agent, cancellationToken: cancellationToken);
             newKernel.FunctionInvocationFilters.Add(new ToolAuditFilter(_agentLogAppService, _agent.Id));
 
-            using (_queueLock.EnterScope())
+            using (_kernelLock.EnterScope())
             {
                 if (_kernel != null)
                 {
@@ -442,12 +316,10 @@ public class AgentWorker : BackgroundWorkerBase
                 _kernel = newKernel;
             }
 
-            await TryDisposeRetiredKernelsAsync();
-
             await _realTimeListeners.StopPluginEventListenersAsync(cancellationToken);
             await _realTimeListeners.StartPluginEventListenersAsync(cancellationToken);
 
-            await CreateAgentLogAsync($"Agent configuration reloaded with {_agent.Automations.Count(x => x.IsActive)} automations");
+            await CreateAgentLogAsync("Agent configuration reloaded");
         }
         catch (Exception ex)
         {
@@ -472,26 +344,6 @@ public class AgentWorker : BackgroundWorkerBase
             sb.Append('|').Append(modelConfig.ConcurrencyStamp);
         }
 
-        foreach (var automation in agent.Automations.OrderBy(g => g.Id))
-        {
-            sb.Append('|').Append(automation.Id).Append(':').Append(automation.IsActive).Append(':').Append(automation.Type)
-                .Append(':').Append(automation.Name).Append(':').Append(automation.Cron)
-                .Append(':').Append(automation.TriggerEventName);
-
-            foreach (var step in automation.Steps.OrderBy(s => s.Order))
-            {
-                sb.Append('{').Append(step.Order).Append(':').Append(step.Name).Append(':').Append(step.Description)
-                    .Append(':').Append(step.Action).Append(':').Append(step.ExecutionType);
-
-                foreach (var param in step.Parameters)
-                {
-                    sb.Append('[').Append(param.Name).Append('=').Append(param.Value).Append(']');
-                }
-
-                sb.Append('}');
-            }
-        }
-
         foreach (var plugin in agent.Plugins.OrderBy(p => p.PluginName))
         {
             sb.Append('|').Append(plugin.PluginName).Append(':').Append(plugin.IsEnabled).Append(':').Append(plugin.ConcurrencyStamp);
@@ -510,430 +362,19 @@ public class AgentWorker : BackgroundWorkerBase
         return sb.ToString();
     }
 
-    private async Task ProcessQueueAsync()
-    {
-        var activeTasks = new List<Task>();
-        Task? signalTask = null;
-
-        while (!StoppingToken.IsCancellationRequested)
-        {
-            activeTasks.RemoveAll(t => t.IsCompleted);
-
-            while (activeTasks.Count < _maxConcurrentAutomations)
-            {
-                if (!_resourceGuard.AreResourcesAvailable())
-                {
-                    break;
-                }
-
-                QueuedAutomation? automation = null;
-                using (_queueLock.EnterScope())
-                {
-                    if (_automationQueue.Count > 0)
-                    {
-                        automation = _automationQueue.Dequeue();
-                        _activeAutomationCount++;
-                    }
-                }
-
-                if (automation != null)
-                {
-                    activeTasks.Add(ProcessAutomationWrapperAsync(automation));
-                }
-                else
-                {
-                    break;
-                }
-            }
-
-            signalTask ??= _signal.WaitAsync(StoppingToken);
-
-            List<Task> waitingTasks = [signalTask];
-            waitingTasks.AddRange(activeTasks);
-
-            bool hasPendingItems;
-            using (_queueLock.EnterScope())
-            {
-                hasPendingItems = _automationQueue.Count > 0;
-            }
-
-            if (hasPendingItems && activeTasks.Count < _maxConcurrentAutomations)
-            {
-                var timeoutTask = Task.Delay(TimeSpan.FromSeconds(5), StoppingToken);
-                waitingTasks.Add(timeoutTask);
-            }
-
-            try
-            {
-                var completed = await Task.WhenAny(waitingTasks);
-
-                if (completed == signalTask)
-                {
-                    signalTask = null;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-        }
-
-        if (activeTasks.Count > 0)
-        {
-            await Task.WhenAll(activeTasks);
-        }
-    }
-
-    private async Task ProcessAutomationWrapperAsync(QueuedAutomation automation)
-    {
-        try
-        {
-            var result = await ProcessAutomationAsync(automation.Context, automation.CancellationToken);
-            automation.CompletionSource.TrySetResult(result);
-        }
-        catch (Exception ex)
-        {
-            automation.CompletionSource.TrySetException(ex);
-        }
-
-        _runCancellations.Unregister(automation.Context.RunId);
-
-        using (_queueLock.EnterScope())
-        {
-            _activeAutomationCount--;
-
-            if (automation.Context.Automation.Type == AutomationType.Scheduled)
-            {
-                _queuedAutomationIds.Remove(automation.Context.Automation.Id);
-            }
-        }
-
-        await TryDisposeRetiredKernelsAsync();
-    }
-
-    internal virtual Task<AutomationExecutionResult> EnqueueAutomationAsync(AutomationExecutionContext context, CancellationToken cancellationToken)
-    {
-        if (_isPaused)
-        {
-            return Task.FromResult(AutomationExecutionResult.CreateFailure([], "Agent is stopped."));
-        }
-
-        var tcs = new TaskCompletionSource<AutomationExecutionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        using (_queueLock.EnterScope())
-        {
-            if (context.Automation.Type == AutomationType.Scheduled)
-            {
-                if (!_queuedAutomationIds.Add(context.Automation.Id))
-                {
-                    return Task.FromResult(AutomationExecutionResult.CreateFailure([], "Scheduled automation is already queued or running."));
-                }
-            }
-
-            if (_kernel != null)
-            {
-                context.Kernel = _kernel;
-            }
-
-            var runCancellation = _runCancellations.Register(context.RunId, cancellationToken);
-
-            var queuedAutomation = new QueuedAutomation
-            {
-                Context = context,
-                CompletionSource = tcs,
-                CancellationToken = runCancellation
-            };
-
-            var priority = (int) context.Automation.Priority;
-            _automationQueue.Enqueue(queuedAutomation, -priority);
-        }
-
-        _signal.Release();
-        return tcs.Task;
-    }
-
     internal void CancelRuns(Guid? runId) => _runCancellations.Cancel(runId);
-
-    private async Task<AutomationExecutionResult> ProcessAutomationAsync(AutomationExecutionContext context, CancellationToken cancellationToken)
-    {
-        if (context.Automation.Status == AutomationStatus.AwaitingPlanApproval)
-        {
-            await CreateAgentLogAsync(
-                L("AgentLog.AutomationPlanAwaitingApproval"),
-                p => p.AddProperty("AutomationName", context.Automation.Name)
-            );
-
-            return AutomationExecutionResult.CreateFailure([], "The plan is waiting for the owner's approval.");
-        }
-
-        if (context.Automation.Steps.Count == 0)
-        {
-            return await DraftPlanAsync(context, cancellationToken);
-        }
-
-        if (context.Automation.Type != AutomationType.Scheduled)
-        {
-            context.Automation = context.Automation.Clone();
-        }
-
-        if (context.Automation.Type is AutomationType.Scheduled or AutomationType.Manual)
-        {
-            await UpdateAutomationStatusAsync(context.Automation.Id, AutomationStatus.InProgress);
-            context.Automation.Status = AutomationStatus.InProgress;
-        }
-
-        _currentAutomationName = context.Automation.Name;
-        _currentAutomationId = context.Automation.Id;
-        await ReportCurrentActivityAsync();
-
-        await ReportRunAsync(AgentRunReport.CreateStarted(context));
-
-        using var heartbeatCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var heartbeatTask = HeartbeatRunAsync(context.RunId, heartbeatCancellation.Token);
-
-        AutomationExecutionResult executionResult;
-
-        try
-        {
-            executionResult = await _automationExecutionEngine.ExecuteAutomationAsync(context, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            var failedRun = AgentRunReport.CreateStarted(context);
-            failedRun.Status = AgentRunStatus.Failed;
-            failedRun.EndTime = _clock.Now;
-            failedRun.ErrorMessage = ex.Message;
-            await ReportRunAsync(failedRun);
-
-            throw;
-        }
-        finally
-        {
-            await heartbeatCancellation.CancelAsync();
-            await heartbeatTask;
-        }
-
-        _currentAutomationName = null;
-        _currentAutomationId = Guid.Empty;
-        await ReportCurrentActivityAsync();
-
-        await HandleRunReportAsync(
-            context,
-            await ReportRunAsync(AgentRunReport.CreateFinished(context, executionResult))
-        );
-
-        var finalStatus = executionResult.Success
-            ? AutomationStatus.Completed
-            : AutomationStatus.Failed;
-
-        if (executionResult.Success && context.Automation.Type == AutomationType.Scheduled && _automationScheduler.ShouldScheduleNextExecution(context.Automation))
-        {
-            finalStatus = AutomationStatus.Pending;
-        }
-
-        if (context.Automation.Type is AutomationType.Scheduled or AutomationType.Manual)
-        {
-            var now = _clock.Now;
-            await _agentAutomationAppService.UpdateAutomationForClientAsync(
-                new AutomationUpdateForClientDto
-                {
-                    Id = context.Automation.Id,
-                    Status = finalStatus,
-                    LastExecution = now,
-                    NextExecution = _automationScheduler.CalculateNextExecution(context.Automation, now)
-                }
-            );
-
-            context.Automation.Status = finalStatus;
-            context.Automation.LastExecution = now;
-            context.Automation.NextExecution = _automationScheduler.CalculateNextExecution(context.Automation, now);
-        }
-
-        if (executionResult.StepResults.All(r => r.Skipped))
-        {
-            return executionResult;
-        }
-
-        await CreateAgentLogAsync(
-            executionResult.Success ? L("AgentLog.AutomationExecutionCompleted") : L("AgentLog.AutomationExecutionFailed"),
-            p => p.AddProperty("AutomationName", context.Automation.Name)
-                .AddProperty("CompletedSteps", executionResult.CompletedSteps)
-                .AddProperty("TotalSteps", executionResult.TotalSteps)
-                .AddProperty("TotalAIInteractions", context.TotalAIInteractions)
-                .AddProperty("TotalToolCalls", context.TotalToolCalls)
-                .AddProperty("Duration", executionResult.TotalDuration.TotalMilliseconds)
-                .AddProperty("Message", executionResult.Message)
-                .If(context.Automation.DryRun, x => x.AddProperty("DryRun", true))
-        );
-
-        return executionResult;
-    }
-
-    private async Task<AutomationExecutionResult> DraftPlanAsync(AutomationExecutionContext context, CancellationToken cancellationToken)
-    {
-        try
-        {
-            context.Automation.Steps = await _planningService.GenerateStepsAsync(
-                context.Automation.Description,
-                context.Automation.Type,
-                context.Automation.StepMode,
-                context.Automation.TriggerEventName,
-                _agent,
-                context.Automation.ExtraProperties,
-                cancellationToken
-            );
-
-            if (context.Automation.Steps.Count == 0)
-            {
-                throw new UserFriendlyException("The planner did not return any steps");
-            }
-        }
-        catch (UserFriendlyException e)
-        {
-            await CreateAgentLogAsync(
-                L("AgentLog.AutomationPlanRejected"),
-                p => p.AddProperty("AutomationName", context.Automation.Name).AddProperty("Reason", e.Message)
-            );
-
-            return AutomationExecutionResult.CreateFailure([], e.Message);
-        }
-
-        context.Automation.Status = AutomationStatus.AwaitingPlanApproval;
-
-        await _agentAutomationAppService.UpdateAutomationForClientAsync(
-            new AutomationUpdateForClientDto
-            {
-                Id = context.Automation.Id,
-                Status = AutomationStatus.AwaitingPlanApproval,
-                Steps = ToUpdateDtos(context.Automation.Steps)
-            }
-        );
-
-        await CreateAgentLogAsync(
-            L("AgentLog.AutomationPlanAwaitingApproval"),
-            p => p.AddProperty("AutomationName", context.Automation.Name)
-        );
-
-        return AutomationExecutionResult.CreateFailure([], "The plan was drafted and is waiting for the owner's approval.");
-    }
-
-    private static List<AutomationStepUpdateForClientDto> ToUpdateDtos(IEnumerable<AutomationStepDto> steps) =>
-    [
-        .. steps.Select(
-            s => new AutomationStepUpdateForClientDto
-            {
-                Order = s.Order,
-                Name = s.Name,
-                Description = s.Description,
-                Action = s.Action,
-                Parameters = s.Parameters,
-                Dependencies = s.Dependencies,
-                ExecutionType = s.ExecutionType,
-                ForEachItems = s.ForEachItems,
-                MaxConcurrency = s.MaxConcurrency,
-                Condition = s.Condition,
-                IsConditionAIAssisted = s.IsConditionAIAssisted,
-                TimeoutSeconds = s.TimeoutSeconds,
-                ErrorPolicy = s.ErrorPolicy,
-                CompensateStepOrder = s.CompensateStepOrder,
-                LoopEndOrder = s.LoopEndOrder,
-                MaxIterations = s.MaxIterations,
-                UntilCondition = s.UntilCondition,
-                WaitSeconds = s.WaitSeconds,
-                WaitUntilCondition = s.WaitUntilCondition,
-                WaitTimeoutSeconds = s.WaitTimeoutSeconds,
-                GoalCondition = s.GoalCondition,
-                MaxGoalRounds = s.MaxGoalRounds
-            }
-        )
-    ];
-
-    private async Task<AgentRunReportResultDto?> ReportRunAsync(AgentRunDto run)
-    {
-        try
-        {
-            return await _automationRunAppService.ReportRunForClientAsync(run);
-        }
-        catch
-        {
-            // ignore
-            return null;
-        }
-    }
-
-    private async Task HeartbeatRunAsync(Guid runId, CancellationToken cancellationToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(NodeConsts.OfflineThresholdSeconds / 3));
-
-        try
-        {
-            while (await timer.WaitForNextTickAsync(cancellationToken))
-            {
-                try
-                {
-                    await _automationRunAppService.HeartbeatRunForClientAsync(runId);
-                }
-                catch
-                {
-                    // ignore
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // ignore
-        }
-    }
-
-    private async Task HandleRunReportAsync(AutomationExecutionContext context, AgentRunReportResultDto? report)
-    {
-        if (report is not { AutomationPaused: true })
-        {
-            return;
-        }
-
-        await CreateAgentLogAsync(
-            L("AgentLog.AutomationPausedAfterFailures"),
-            p => p.AddProperty("AutomationName", context.Automation.Name)
-                .AddProperty("ConsecutiveFailures", report.ConsecutiveFailures)
-        );
-
-        _escalationService.Notify(
-            context.Automation,
-            $"The automation was paused after {report.ConsecutiveFailures} consecutive failed runs."
-        );
-    }
 
     private async Task ReportCurrentActivityAsync()
     {
-        var automationName = _currentAutomationName;
-        var isExecutingAutomation = automationName != null;
-        var isListening = _realTimeListeners.EventTriggeredAutomations.Count > 0;
-
         await _realTimeListeners.ReportActivityAsync(
             new AgentActivityDto
             {
                 AgentId = _agentId,
-                State = isExecutingAutomation
-                    ? AgentActivityState.ExecutingAutomation
-                    : isListening ? AgentActivityState.Listening : AgentActivityState.Idle,
-                Title = isExecutingAutomation ? automationName : isListening ? "Listening for events" : null,
-                Detail = isExecutingAutomation ? _agent?.Automations.FirstOrDefault(x => x.Id == _currentAutomationId)?.Steps.Count is int stepCount ? $"Automation with {stepCount} step(s)" : null : null,
-                AutomationId = _currentAutomationId == Guid.Empty ? null : _currentAutomationId,
+                State = _isPaused ? AgentActivityState.Idle : AgentActivityState.Listening,
+                Title = _isPaused ? null : "Waiting for dispatched steps",
                 SinceUtc = DateTime.UtcNow,
                 LastSeenUtc = DateTime.UtcNow
             });
-    }
-
-    internal async Task UpdateAutomationStatusAsync(Guid automationId, AutomationStatus status)
-    {
-        await _agentAutomationAppService.UpdateAutomationForClientAsync(
-            new AutomationUpdateForClientDto
-            {
-                Id = automationId,
-                Status = status
-            }
-        );
     }
 
     internal async Task CreateAgentLogAsync(string message, Action<ExtraPropertyDictionary>? configureProperties = null)
@@ -952,14 +393,5 @@ public class AgentWorker : BackgroundWorkerBase
     private static string L(string name)
     {
         return new FixedLocalizableString(name).Value;
-    }
-
-    private class QueuedAutomation
-    {
-        public required AutomationExecutionContext Context { get; set; }
-
-        public required TaskCompletionSource<AutomationExecutionResult> CompletionSource { get; set; }
-
-        public CancellationToken CancellationToken { get; set; }
     }
 }

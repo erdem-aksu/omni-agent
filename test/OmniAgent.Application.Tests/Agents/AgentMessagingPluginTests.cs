@@ -31,7 +31,7 @@ public class AgentMessagingPluginTests
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
 
-        var result = await plugin.DelegateAutomationStepAsync(targetAgentId, "do it", 1, 30, cancellation.Token);
+        var result = await plugin.DelegateAutomationStepAsync(targetAgentId, "do it", 1, 30, null, cancellation.Token);
 
         result.Cancelled.ShouldBeTrue();
         result.Runs.ShouldHaveSingleItem().RunId.ShouldBe(run.RunId);
@@ -60,7 +60,7 @@ public class AgentMessagingPluginTests
         var plugin = new AgentMessagingPlugin();
         await plugin.StartListeningAsync(bridge, CancellationToken.None);
 
-        var result = await plugin.DelegateAutomationStepAsync(targetAgentId, "do it", 1, 1, CancellationToken.None);
+        var result = await plugin.DelegateAutomationStepAsync(targetAgentId, "do it", 1, 1, null, CancellationToken.None);
 
         result.TimedOut.ShouldBeTrue();
         result.Runs.ShouldHaveSingleItem().RunId.ShouldBe(run.RunId);
@@ -81,7 +81,7 @@ public class AgentMessagingPluginTests
         var plugin = new AgentMessagingPlugin();
         await plugin.StartListeningAsync(bridge, CancellationToken.None);
 
-        var result = await plugin.DelegateAutomationStepAsync(targetAgentId, "do it", 1, 30, CancellationToken.None);
+        var result = await plugin.DelegateAutomationStepAsync(targetAgentId, "do it", 1, 30, null, CancellationToken.None);
 
         result.Success.ShouldBeFalse();
         result.ErrorMessage.ShouldBe("DelegateTargetOffline");
@@ -100,7 +100,7 @@ public class AgentMessagingPluginTests
         var plugin = new AgentMessagingPlugin();
         await plugin.StartListeningAsync(bridge, CancellationToken.None);
 
-        var result = await plugin.DelegateAutomationStepAsync(Guid.NewGuid(), "do it", 1, 30, CancellationToken.None);
+        var result = await plugin.DelegateAutomationStepAsync(Guid.NewGuid(), "do it", 1, 30, null, CancellationToken.None);
 
         result.Success.ShouldBeFalse();
         result.ErrorMessage.ShouldBe("DelegateTargetNotShared");

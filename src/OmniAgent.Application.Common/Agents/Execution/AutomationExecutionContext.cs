@@ -10,6 +10,8 @@ public class AutomationExecutionContext
 {
     public Guid RunId { get; set; } = Guid.NewGuid();
 
+    public Guid? ParentRunId { get; set; }
+
     public AgentRunTracker? RunTracker { get; set; }
 
     public Kernel Kernel { get; set; } = null!;
@@ -23,8 +25,6 @@ public class AutomationExecutionContext
     public List<AutomationLoopFrame> LoopStack { get; } = [];
 
     public List<AutomationLoopIteration> LoopIterations { get; } = [];
-
-    public HashSet<int> ResumedStepOrders { get; } = [];
 
     public Dictionary<string, object?> GlobalContext { get; set; } = new();
 
@@ -41,10 +41,4 @@ public class AutomationExecutionContext
     public int TotalAIInteractions { get; set; }
 
     public int TotalToolCalls { get; set; }
-
-    public void AddResumedStepResult(int order, StepExecutionResult result)
-    {
-        StepResults[order] = result;
-        ResumedStepOrders.Add(order);
-    }
 }

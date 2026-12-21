@@ -46,8 +46,6 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
 
         public Task DeleteAsync(Guid id) => throw new NotImplementedException();
 
-        public Task UpdateAutomationForClientAsync(AutomationUpdateForClientDto input) => throw new NotImplementedException();
-
         public Task ApprovePlanAsync(Guid id) => throw new NotImplementedException();
 
         public Task TriggerManualAutomationAsync(TriggerManualAutomationRequestDto input) => throw new NotImplementedException();

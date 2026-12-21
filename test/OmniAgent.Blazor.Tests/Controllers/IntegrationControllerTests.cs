@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Distributed;
 using NSubstitute;
 using OmniAgent.Services;
@@ -30,11 +29,13 @@ public class IntegrationControllerTests
     private readonly List<Automation> _automations = [];
 
     private readonly Dictionary<Guid, Guid> _automationTargets = [];
-    private readonly List<object?[]> _invocations = [];
+    private readonly List<AutomationRunStartInput> _startedRuns = [];
+    private readonly Dictionary<Guid, AutomationRun> _runs = [];
     private readonly AgentConnectionManager _connectionManager = new();
     private readonly IDistributedCache<string> _authCache = Substitute.For<IDistributedCache<string>>();
     private readonly IAbpDistributedLock _distributedLock = Substitute.For<IAbpDistributedLock>();
-    private readonly ISingleClientProxy _agentProxy = Substitute.For<ISingleClientProxy>();
+    private readonly IAutomationRunStarter _runStarter = Substitute.For<IAutomationRunStarter>();
+    private readonly IAutomationRunWaiter _runWaiter = Substitute.For<IAutomationRunWaiter>();
     private readonly DefaultHttpContext _httpContext = new();
     private readonly IntegrationController _controller;
 
@@ -46,20 +47,36 @@ public class IntegrationControllerTests
 
         _authCache.GetAsync(Arg.Any<string>(), Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns((string?) null);
 
-        var hubContext = Substitute.For<IHubContext<AgentHub>>();
-        hubContext.Clients.Returns(new SingleAgentHubClients(_agentProxy));
+        _runStarter
+            .StartAsync(Arg.Any<AutomationRunStartInput>())
+            .Returns(
+                call =>
+                {
+                    var input = call.Arg<AutomationRunStartInput>();
+                    _startedRuns.Add(input);
+                    var run = CreateCompletedRun(input);
+                    _runs[run.Id] = run;
 
-        _agentProxy.InvokeCoreAsync<Dictionary<string, object?>>(
-                "ProcessApiAutomation",
-                Arg.Do<object?[]>(_invocations.Add),
-                Arg.Any<CancellationToken>()
+                    return Task.FromResult<AutomationRun?>(run);
+                }
+            );
+
+        _runWaiter
+            .WaitAsync(
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<TimeSpan>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<Func<CancellationToken, Task>?>()
             )
-            .Returns(new Dictionary<string, object?> { ["success"] = true });
+            .Returns(
+                call => Task.FromResult(call.Arg<IReadOnlyCollection<Guid>>().Select(id => _runs[id]).ToList())
+            );
 
         _controller = new IntegrationController(
             repository,
-            hubContext,
             _connectionManager,
+            _runStarter,
+            _runWaiter,
             _authCache,
             Substitute.For<IHttpClientFactory>(),
             _distributedLock,
@@ -68,6 +85,36 @@ public class IntegrationControllerTests
         {
             ControllerContext = new ControllerContext { HttpContext = _httpContext }
         };
+    }
+
+    private static AutomationRun CreateCompletedRun(AutomationRunStartInput input)
+    {
+        var run = new AutomationRun(input.RunId ?? Guid.NewGuid())
+        {
+            AutomationId = input.Automation.Id,
+            OwnerUserId = input.Automation.UserId,
+            AutomationName = input.Automation.Name,
+            TriggerType = input.TriggerType,
+            Status = AutomationRunStatus.Completed,
+            StartTime = DateTime.UtcNow,
+            EndTime = DateTime.UtcNow,
+            DeadlineUtc = DateTime.UtcNow.AddHours(1)
+        };
+
+        run.Steps.Add(
+            new AutomationStepRun(Guid.NewGuid())
+            {
+                AutomationRunId = run.Id,
+                Order = 1,
+                Name = "Hook",
+                AgentRunId = Guid.NewGuid(),
+                Status = AutomationStepStatus.Completed,
+                Result = "done",
+                Step = input.Automation.Steps[0]
+            }
+        );
+
+        return run;
     }
 
     [Theory]
@@ -202,7 +249,7 @@ public class IntegrationControllerTests
 
         (await _controller.TriggerApiAutomationAsync(automation.Id)).ShouldBeOfType<UnauthorizedObjectResult>();
 
-        await _agentProxy.DidNotReceiveWithAnyArgs().InvokeCoreAsync<Dictionary<string, object?>>(default!, default!, default);
+        await _runStarter.DidNotReceive().StartAsync(Arg.Any<AutomationRunStartInput>());
     }
 
     [Fact]
@@ -229,9 +276,9 @@ public class IntegrationControllerTests
         );
 
         result.ShouldBeOfType<OkObjectResult>();
-        var arguments = _invocations.ShouldHaveSingleItem();
-        arguments[0].ShouldBe(automation.Id);
-        arguments[1].ShouldBeOfType<Dictionary<string, string>>().ShouldBe(new Dictionary<string, string> { ["UserName"] = "bob" });
+        var started = _startedRuns.ShouldHaveSingleItem();
+        started.Automation.Id.ShouldBe(automation.Id);
+        started.TriggerParameters.ShouldBe(new Dictionary<string, string?> { ["UserName"] = "bob" });
     }
 
     [Fact]
@@ -316,9 +363,9 @@ public class IntegrationControllerTests
             Arg.Any<CancellationToken>()
         );
         await _authCache.DidNotReceive().RemoveAsync(replayKey, Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
-        _invocations.ShouldHaveSingleItem()[1]
-            .ShouldBeOfType<Dictionary<string, string>>()
-            .ShouldBe(new Dictionary<string, string> { ["Event"] = "push", ["Count"] = "3" });
+        _startedRuns.ShouldHaveSingleItem()
+            .TriggerParameters
+            .ShouldBe(new Dictionary<string, string?> { ["Event"] = "push", ["Count"] = "3" });
     }
 
     [Fact]
@@ -335,7 +382,7 @@ public class IntegrationControllerTests
 
         (await _controller.TriggerWebhookAutomationAsync(automation.Id)).ShouldBeOfType<ConflictObjectResult>();
 
-        await _agentProxy.DidNotReceiveWithAnyArgs().InvokeCoreAsync<Dictionary<string, object?>>(default!, default!, default);
+        await _runStarter.DidNotReceive().StartAsync(Arg.Any<AutomationRunStartInput>());
     }
 
     [Fact]
@@ -399,27 +446,4 @@ public class IntegrationControllerTests
 
     private static string ReplayKey(Automation automation, byte[] payload) =>
         $"webhook:{automation.Id}:{WebhookSignatureValidator.ComputeHmacSha256Hex(ApiKey, payload)}";
-
-    private sealed class SingleAgentHubClients(ISingleClientProxy agent) : IHubClients
-    {
-        public IClientProxy All => throw new NotSupportedException();
-
-        public ISingleClientProxy Client(string connectionId) => agent;
-
-        IClientProxy IHubClients<IClientProxy>.Client(string connectionId) => agent;
-
-        public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => throw new NotSupportedException();
-
-        public IClientProxy Clients(IReadOnlyList<string> connectionIds) => throw new NotSupportedException();
-
-        public IClientProxy Group(string groupName) => throw new NotSupportedException();
-
-        public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => throw new NotSupportedException();
-
-        public IClientProxy Groups(IReadOnlyList<string> groupNames) => throw new NotSupportedException();
-
-        public IClientProxy User(string userId) => throw new NotSupportedException();
-
-        public IClientProxy Users(IReadOnlyList<string> userIds) => throw new NotSupportedException();
-    }
 }

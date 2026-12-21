@@ -492,32 +492,6 @@ public partial class AutomationStepParameterToAutomationStepParameterDtoMapper :
     public override partial void ReverseMap(AutomationStepParameterDto destination, AutomationStepParameter source);
 }
 
-[Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target, AllowNullPropertyAssignment = false)]
-public partial class AutomationToAutomationUpdateForClientDtoMapper : TwoWayMapperBase<Automation, AutomationUpdateForClientDto>
-{
-    public override partial AutomationUpdateForClientDto Map(Automation source);
-
-    public override partial void Map(Automation source, AutomationUpdateForClientDto destination);
-
-    public override partial Automation ReverseMap(AutomationUpdateForClientDto destination);
-
-    public override partial void ReverseMap(AutomationUpdateForClientDto destination, Automation source);
-}
-
-[Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
-public partial class AutomationStepToAutomationStepUpdateForClientDtoMapper : TwoWayMapperBase<AutomationStep, AutomationStepUpdateForClientDto>
-{
-    public override partial AutomationStepUpdateForClientDto Map(AutomationStep source);
-
-    public override partial void Map(AutomationStep source, AutomationStepUpdateForClientDto destination);
-
-    [MapperIgnoreTarget(nameof(AutomationStep.TargetAgentId))]
-    public override partial AutomationStep ReverseMap(AutomationStepUpdateForClientDto destination);
-
-    [MapperIgnoreTarget(nameof(AutomationStep.TargetAgentId))]
-    public override partial void ReverseMap(AutomationStepUpdateForClientDto destination, AutomationStep source);
-}
-
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
 public partial class AgentRunToAgentRunDtoMapper : TwoWayMapperBase<AgentRun, AgentRunDto>
 {

@@ -19,5 +19,6 @@ public interface IAgentMessagingPlugin : IAgentPlugin
         string taskText,
         int depth,
         int timeoutSeconds,
+        Guid? parentRunId = null,
         CancellationToken cancellationToken = default);
 }

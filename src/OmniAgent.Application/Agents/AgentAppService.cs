@@ -26,9 +26,7 @@ using Volo.Abp.Data;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Security.Encryption;
-using Volo.Abp.SettingManagement;
 using Volo.Abp.Settings;
-using Volo.Abp.Timing;
 using Volo.Abp.Users;
 
 namespace OmniAgent.Agents;
@@ -1096,19 +1094,6 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         );
 
         var dto = ObjectMapper.Map<Agent, AgentDto>(entity);
-        dto.Automations = (await _automationRepository.GetListAsync(x => x.IsActive))
-            .Where(x => x.Steps.Any(s => s.TargetAgentId == entity.Id))
-            .Select(x => ObjectMapper.Map<Automation, AutomationDto>(x))
-            .ToList();
-        var ownerTimeZone = await LazyServiceProvider.LazyGetRequiredService<ISettingManager>()
-            .GetOrNullForUserAsync(TimingSettingNames.TimeZone, entity.UserId);
-        var maxModelRequestsPerStep = await SettingProvider.GetAsync<int>(OmniAgentSettings.Agent.Automation.MaxModelRequestsPerStep);
-        foreach (var automation in dto.Automations)
-        {
-            automation.TimeZone = ownerTimeZone;
-            automation.MaxModelRequestsPerStep ??= maxModelRequestsPerStep;
-        }
-
         dto.Skills = await AsyncExecuter.ToListAsync(
             (await _agentSkillAttachmentRepository.GetQueryableAsync()).ToSkillDtos(entity.Id, entity.UserId)
         );

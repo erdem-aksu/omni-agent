@@ -11,7 +11,6 @@ using System.Threading.Tasks;
 using Humanizer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Distributed;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -30,8 +29,9 @@ namespace OmniAgent.Controllers;
 public class IntegrationController : OmniAgentController
 {
     private readonly IRepository<Automation, Guid> _agentAutomationRepository;
-    private readonly IHubContext<AgentHub> _hubContext;
     private readonly AgentConnectionManager _connectionManager;
+    private readonly IAutomationRunStarter _runStarter;
+    private readonly IAutomationRunWaiter _runWaiter;
     private readonly IDistributedCache<string> _authCache;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IAbpDistributedLock _distributedLock;
@@ -39,8 +39,9 @@ public class IntegrationController : OmniAgentController
 
     public IntegrationController(
         IRepository<Automation, Guid> agentAutomationRepository,
-        IHubContext<AgentHub> hubContext,
         AgentConnectionManager connectionManager,
+        IAutomationRunStarter runStarter,
+        IAutomationRunWaiter runWaiter,
         IDistributedCache<string> authCache,
         IHttpClientFactory httpClientFactory,
         IAbpDistributedLock distributedLock,
@@ -49,8 +50,9 @@ public class IntegrationController : OmniAgentController
         _distributedLock = distributedLock;
         _apiAutomationRateLimiter = apiAutomationRateLimiter;
         _agentAutomationRepository = agentAutomationRepository;
-        _hubContext = hubContext;
         _connectionManager = connectionManager;
+        _runStarter = runStarter;
+        _runWaiter = runWaiter;
         _authCache = authCache;
         _httpClientFactory = httpClientFactory;
     }
@@ -319,20 +321,57 @@ public class IntegrationController : OmniAgentController
             return StatusCode(503, new { success = false, error = "Agent is not connected" });
         }
 
+        var run = await _runStarter.StartAsync(
+            new AutomationRunStartInput
+            {
+                Automation = automation,
+                TriggerType = AutomationType.Api,
+                TriggerParameters = parameters?.ToDictionary(x => x.Key, x => (string?) x.Value) ?? []
+            }
+        );
+
+        if (run == null)
+        {
+            return StatusCode(503, new { success = false, error = "Agent is not connected" });
+        }
+
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(TimeSpan.FromMinutes(5));
 
+        List<AutomationRun> finished;
+
         try
         {
-            var result = await _hubContext.Clients.Client(connectionId)
-                .InvokeAsync<Dictionary<string, object?>>("ProcessApiAutomation", automation.Id, parameters, timeoutSource.Token);
-
-            return Ok(result);
+            finished = await _runWaiter.WaitAsync([run.Id], TimeSpan.FromMinutes(5), timeoutSource.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return StatusCode(StatusCodes.Status504GatewayTimeout, new { success = false, error = "The agent did not respond in time" });
         }
+
+        var stored = finished.SingleOrDefault(x => x.Id == run.Id);
+
+        if (stored == null)
+        {
+            return StatusCode(StatusCodes.Status504GatewayTimeout, new { success = false, error = "The agent did not respond in time" });
+        }
+
+        return Ok(CreateApiResult(stored));
+    }
+
+    private static Dictionary<string, object?> CreateApiResult(AutomationRun run)
+    {
+        var success = run.Status == AutomationRunStatus.Completed;
+        var lastStep = run.Steps
+            .OrderBy(x => x.Order)
+            .LastOrDefault(x => x.Status is AutomationStepStatus.Completed or AutomationStepStatus.Skipped && !string.IsNullOrWhiteSpace(x.Result));
+
+        return new Dictionary<string, object?>
+        {
+            ["success"] = success,
+            ["result"] = success ? lastStep?.Result : null,
+            ["error"] = success ? null : run.ErrorMessage
+        };
     }
 
     private static Dictionary<string, string>? FlattenPayload(byte[] payload)

@@ -43,11 +43,14 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
             : throw new UserFriendlyException(_localizer["DelegateTargetNotShared", target.Name]);
     }
 
-    public async Task<List<Automation>> GetTaskReceivedAutomationsAsync(Guid targetAgentId) =>
+    public Task<List<Automation>> GetTaskReceivedAutomationsAsync(Guid targetAgentId) =>
+        GetEventAutomationsAsync(targetAgentId, AgentTaskReceivedEventName);
+
+    public async Task<List<Automation>> GetEventAutomationsAsync(Guid targetAgentId, string eventName) =>
         (await _automationRepository.GetListAsync(
             x => x.IsActive
                  && x.Type == AutomationType.EventTriggered
-                 && x.TriggerEventName == AgentTaskReceivedEventName
+                 && x.TriggerEventName == eventName
         )).Where(x => x.Steps.Any(s => s.TargetAgentId == targetAgentId)).ToList();
 
     public async Task<Agent> EnsureCanDelegateAsync(Guid userId, Guid targetAgentId)

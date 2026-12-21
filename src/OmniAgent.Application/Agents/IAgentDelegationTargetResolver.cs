@@ -10,6 +10,8 @@ public interface IAgentDelegationTargetResolver
 
     Task<List<Automation>> GetTaskReceivedAutomationsAsync(Guid targetAgentId);
 
+    Task<List<Automation>> GetEventAutomationsAsync(Guid targetAgentId, string eventName);
+
     Task<Agent> EnsureCanDelegateAsync(Guid userId, Guid targetAgentId);
 
     Task<List<Guid>> GetAllowedAgentIdsAsync(Guid userId);

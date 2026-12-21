@@ -21,6 +21,26 @@ public class AgentStepDispatchDto
 
     public AutomationStepDto Step { get; set; } = null!;
 
+    public AutomationDto Automation { get; set; } = null!;
+
+    public string? TriggerEventName { get; set; }
+
+    public Dictionary<string, string?> TriggerEventData { get; set; } = [];
+
+    public Dictionary<string, string?> TriggerParameters { get; set; } = [];
+
+    public int? LoopStepOrder { get; set; }
+
+    public int? LoopEndOrder { get; set; }
+
+    public int? LoopIterationIndex { get; set; }
+
+    public int? LoopMaxIterations { get; set; }
+
+    public string? LoopUntilCondition { get; set; }
+
+    public List<AutomationLoopIterationData> LoopIterations { get; set; } = [];
+
     public List<AutomationStepResumeData> PreviousStepResults { get; set; } = [];
 
     public int? MaxModelRequestsPerStep { get; set; }

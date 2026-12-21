@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using HandlebarsDotNet;
@@ -36,399 +35,6 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         _humanInputService = humanInputService;
         _delegateService = delegateService;
         _promptBuilder = promptBuilder;
-    }
-
-    public async Task<AutomationExecutionResult> ExecuteAutomationAsync(
-        AutomationExecutionContext context,
-        CancellationToken cancellationToken = default)
-    {
-        var stopwatch = Stopwatch.StartNew();
-
-        using var timeoutSource = context.Automation.Timeout is { } timeout && timeout > TimeSpan.Zero
-            ? new CancellationTokenSource(timeout)
-            : new CancellationTokenSource();
-        using var runSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
-        using var timeoutRegistration = timeoutSource.Token.Register(() => context.TimedOut = true);
-
-        var tracker = new AgentRunTracker(
-            new AgentRunBudget(context.Automation.MaxTokens, context.Automation.MaxToolCalls),
-            _ => runSource.Cancel()
-        );
-        context.RunTracker = tracker;
-
-        using var runScope = AgentRunContext.Begin(context.Automation.Id, tracker, ownerUserId: context.Automation.UserId);
-        using var activity = AutomationTelemetry.Source.StartActivity("automation.run");
-        activity?.SetTag("automation.id", context.Automation.Id);
-        activity?.SetTag("automation.name", context.Automation.Name);
-        activity?.SetTag("automation.run.id", context.RunId);
-        activity?.SetTag("automation.trigger", context.Automation.Type.ToString());
-
-        var result = await RunStepsAsync(context, stopwatch, runSource.Token);
-
-        result.Status = ResolveStatus(result, context, tracker, cancellationToken);
-        result.ErrorMessage = ResolveError(result, context, tracker);
-
-        activity?.SetTag("automation.run.status", result.Status.ToString());
-        activity?.SetTag("automation.run.tokens", tracker.Tokens);
-        activity?.SetTag("automation.run.tool_calls", tracker.ToolCallCount);
-
-        if (!result.Success)
-        {
-            activity?.SetStatus(ActivityStatusCode.Error, result.ErrorMessage);
-        }
-
-        if (result.Status == AgentRunStatus.BudgetExceeded)
-        {
-            _escalationService.Notify(context.Automation, $"The run was stopped. {result.ErrorMessage}");
-        }
-
-        return result;
-    }
-
-    private async Task<AutomationExecutionResult> RunStepsAsync(
-        AutomationExecutionContext context,
-        Stopwatch stopwatch,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            context.Automation.Status = AutomationStatus.InProgress;
-
-            await ExecuteMultiStepAutomationAsync(context, cancellationToken);
-
-            var stepResultsDict = context.StepResults.OrderBy(kvp => kvp.Key).ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
-            var stepResults = stepResultsDict.Values.ToList();
-
-            stopwatch.Stop();
-
-            var messageBuilder = new StringBuilder();
-            foreach (var kvp in stepResultsDict)
-            {
-                if (messageBuilder.Length > 0)
-                {
-                    messageBuilder.Append("\n---\n");
-                }
-
-                messageBuilder.Append($"Step {kvp.Key}: {(kvp.Value.Success ? "Completed" : kvp.Value.Skipped ? "Skipped" : "Failed")}");
-
-                if (kvp.Value is { Success: false, Skipped: false })
-                {
-                    messageBuilder.Append($"\n{kvp.Value.ErrorMessage ?? "Unknown error"}");
-                }
-
-                if (kvp.Value.ToolsUsed.Count > 0)
-                {
-                    messageBuilder.Append($"\nTools used: {kvp.Value.ToolsUsed.JoinAsString(", ")}");
-                }
-            }
-
-            var message = messageBuilder.ToString();
-
-            var result = stepResults.All(r => r.Success || r.Skipped)
-                ? AutomationExecutionResult.CreateSuccess(stepResults, message)
-                : AutomationExecutionResult.CreateFailure(stepResults, message);
-
-            result.StartTime = context.ExecutionStartTime;
-            result.TotalDuration = stopwatch.Elapsed;
-
-            context.Automation.Status = result.Success ? AutomationStatus.Completed : AutomationStatus.Failed;
-            context.Automation.LastExecution = DateTime.UtcNow;
-
-            return result;
-        }
-        catch (Exception ex)
-        {
-            stopwatch.Stop();
-            context.Automation.Status = AutomationStatus.Failed;
-
-            var stepResults = context.StepResults.OrderBy(kvp => kvp.Key).Select(kvp => kvp.Value).ToList();
-
-            var result = AutomationExecutionResult.CreateFailure(stepResults, context.TimedOut ? CreateTimeoutMessage(context) : ex.Message);
-
-            result.StartTime = context.ExecutionStartTime;
-            result.TotalDuration = stopwatch.Elapsed;
-
-            return result;
-        }
-    }
-
-    private async Task ExecuteMultiStepAutomationAsync(
-        AutomationExecutionContext context,
-        CancellationToken cancellationToken)
-    {
-        if (context.Automation.Steps.Select(s => s.Order).Distinct().Count() != context.Automation.Steps.Count)
-        {
-            throw new InvalidOperationException("Step orders must be unique.");
-        }
-
-        switch (context.Automation.StepMode)
-        {
-            case StepExecutionMode.Sequential:
-                await ExecuteSequentialStepsAsync(context, cancellationToken);
-                break;
-            case StepExecutionMode.Parallel:
-                await ExecuteParallelStepsAsync(context, cancellationToken);
-                break;
-            default:
-                throw new ArgumentException($"Unknown step execution mode: {context.Automation.StepMode}");
-        }
-    }
-
-    private async Task ExecuteSequentialStepsAsync(
-        AutomationExecutionContext context,
-        CancellationToken cancellationToken)
-    {
-        var steps = context.Automation.Steps.OrderBy(s => s.Order).ToList();
-        var indexByOrder = steps.Select((step, index) => (step.Order, Index: index)).ToDictionary(x => x.Order, x => x.Index);
-        var index = 0;
-
-        while (index < steps.Count)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var step = steps[index];
-
-            if (step.LoopEndOrder is { } loopEndOrder)
-            {
-                if (context.LoopStack.Count > 0)
-                {
-                    throw new InvalidOperationException("Loops cannot be nested.");
-                }
-
-                var exitIndex = indexByOrder.TryGetValue(loopEndOrder, out var endIndex) ? endIndex + 1 : steps.Count;
-                var blockedResult = await TryBlockStepAsync(step, context);
-
-                if (blockedResult != null)
-                {
-                    if (!blockedResult.Skipped)
-                    {
-                        await ApplyStepErrorPolicyAsync(step, blockedResult, context, cancellationToken);
-
-                        if (!ShouldContinueAfterStep(step, context))
-                        {
-                            break;
-                        }
-                    }
-
-                    index = exitIndex;
-                    continue;
-                }
-
-                step.StartTime = DateTime.UtcNow;
-                context.LoopStack.Add(
-                    new AutomationLoopFrame
-                    {
-                        LoopStepOrder = step.Order,
-                        EndOrder = loopEndOrder,
-                        MaxIterations = Math.Clamp(step.MaxIterations ?? 1, 1, AgentRunLimits.MaxLoopIterations),
-                        UntilCondition = step.UntilCondition
-                    }
-                );
-                index++;
-                continue;
-            }
-
-            StepExecutionResult stepResult;
-
-            if (context.ResumedStepOrders.Contains(step.Order))
-            {
-                stepResult = GetResumedResult(context, step);
-            }
-            else if (await TryBlockStepAsync(step, context) is { } blockedStepResult)
-            {
-                stepResult = blockedStepResult;
-            }
-            else
-            {
-                context.CurrentStepIndex = step.Order;
-                stepResult = await ExecuteStepWithRetryAsync(step, context, cancellationToken);
-            }
-
-            var isLoopEnd = context.LoopStack.Count > 0 && step.Order == context.LoopStack[^1].EndOrder;
-
-            if (!stepResult.Skipped)
-            {
-                await ApplyStepErrorPolicyAsync(step, stepResult, context, cancellationToken);
-            }
-
-            var continueRun = stepResult.Success || stepResult.Skipped || ShouldContinueAfterStep(step, context);
-
-            if (isLoopEnd)
-            {
-                if (!continueRun)
-                {
-                    break;
-                }
-
-                if (await AdvanceLoopAsync(context, indexByOrder, cancellationToken) is { } nextIndex)
-                {
-                    index = nextIndex;
-                }
-                else
-                {
-                    index++;
-                }
-
-                continue;
-            }
-
-            if (!continueRun)
-            {
-                break;
-            }
-
-            index++;
-        }
-    }
-
-    private async Task<int?> AdvanceLoopAsync(
-        AutomationExecutionContext context,
-        Dictionary<int, int> indexByOrder,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var frame = context.LoopStack[^1];
-        var iteration = new AutomationLoopIteration
-        {
-            LoopStepOrder = frame.LoopStepOrder,
-            Index = frame.Index,
-            StepResults = context.StepResults
-                .Where(r => r.Key > frame.LoopStepOrder && r.Key <= frame.EndOrder)
-                .ToDictionary(r => r.Key, r => r.Value)
-        };
-
-        frame.Iterations.Add(iteration);
-        context.LoopIterations.Add(iteration);
-
-        bool untilMet;
-
-        try
-        {
-            untilMet = IsLoopUntilConditionMet(frame, context);
-        }
-        catch (AutomationConditionException ex)
-        {
-            var loopStep = context.Automation.Steps.First(s => s.Order == frame.LoopStepOrder);
-            var failureResult = StepExecutionResult.CreateFailure(ex.Message);
-            CompleteLoop(context, frame, failureResult);
-            await ApplyStepErrorPolicyAsync(loopStep, failureResult, context, cancellationToken);
-
-            if (!ShouldContinueAfterStep(loopStep, context))
-            {
-                throw;
-            }
-
-            return null;
-        }
-
-        if (untilMet || frame.Iterations.Count >= frame.MaxIterations)
-        {
-            CompleteLoop(context, frame, StepExecutionResult.CreateSuccess(CreateLoopSummary(frame)));
-            return null;
-        }
-
-        frame.Index++;
-
-        return indexByOrder[frame.LoopStepOrder] + 1;
-    }
-
-    private bool IsLoopUntilConditionMet(AutomationLoopFrame frame, AutomationExecutionContext context)
-    {
-        if (string.IsNullOrWhiteSpace(frame.UntilCondition))
-        {
-            return false;
-        }
-
-        var condition = _promptBuilder.RenderText(frame.UntilCondition, context);
-
-        return _conditionEvaluator.EvaluateCondition(condition, context);
-    }
-
-    private static void CompleteLoop(AutomationExecutionContext context, AutomationLoopFrame frame, StepExecutionResult result)
-    {
-        context.LoopStack.RemoveAt(context.LoopStack.Count - 1);
-
-        var step = context.Automation.Steps.FirstOrDefault(s => s.Order == frame.LoopStepOrder);
-
-        if (step != null)
-        {
-            step.Status = result.Success ? AgentStepStatus.Completed : AgentStepStatus.Failed;
-            step.EndTime = DateTime.UtcNow;
-            step.Result = result.Result;
-            step.ErrorMessage = result.ErrorMessage;
-        }
-
-        context.StepResults[frame.LoopStepOrder] = result;
-    }
-
-    private static string CreateLoopSummary(AutomationLoopFrame frame)
-    {
-        var lastIteration = frame.Iterations[^1];
-        var lastResults = string.Join(
-            "\n",
-            lastIteration.StepResults
-                .OrderBy(r => r.Key)
-                .Select(r => $"Step {r.Key}: {(r.Value.Success ? r.Value.Result : r.Value.ErrorMessage)}")
-        );
-
-        return $"The loop ran {frame.Iterations.Count} iteration(s). Last iteration results:\n{lastResults}"
-            .Truncate(AgentRunLimits.MaxOutputSummaryLength);
-    }
-
-    private async Task ExecuteParallelStepsAsync(
-        AutomationExecutionContext context,
-        CancellationToken cancellationToken)
-    {
-        if (context.Automation.Steps.Any(s => s.LoopEndOrder.HasValue))
-        {
-            throw new InvalidOperationException("Loops are only supported in sequential step mode.");
-        }
-
-        if (HasCircularDependencies(context.Automation.Steps))
-        {
-            throw new InvalidOperationException("Circular dependencies detected in steps. Cannot execute in parallel.");
-        }
-
-        var stepTasks = new Dictionary<int, Task<StepExecutionResult>>();
-
-        foreach (var step in context.Automation.Steps.OrderBy(s => s.Order))
-        {
-            var task = ExecuteParallelStepAsync(step, context, stepTasks, cancellationToken);
-            stepTasks[step.Order] = task;
-        }
-
-        await Task.WhenAll(stepTasks.Values);
-
-        foreach (var step in context.Automation.Steps.OrderBy(s => s.Order))
-        {
-            var stepResult = await stepTasks[step.Order];
-
-            if (!stepResult.Success && !stepResult.Skipped && !context.ResumedStepOrders.Contains(step.Order))
-            {
-                await ApplyStepErrorPolicyAsync(step, stepResult, context, cancellationToken);
-            }
-        }
-    }
-
-    private async Task<StepExecutionResult> ExecuteParallelStepAsync(
-        AutomationStepDto step,
-        AutomationExecutionContext context,
-        Dictionary<int, Task<StepExecutionResult>> stepTasks,
-        CancellationToken cancellationToken)
-    {
-        if (context.ResumedStepOrders.Contains(step.Order))
-        {
-            return GetResumedResult(context, step);
-        }
-
-        var dependencyTasks = step.Dependencies.Select(dep => stepTasks[dep]).ToArray();
-        if (dependencyTasks.Length > 0)
-        {
-            await Task.WhenAll(dependencyTasks);
-        }
-
-        return await TryBlockStepAsync(step, context) ?? await ExecuteStepWithRetryAsync(step, context, cancellationToken);
     }
 
     private async Task<StepExecutionResult?> TryBlockStepAsync(AutomationStepDto step, AutomationExecutionContext context)
@@ -474,8 +80,67 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     public async Task<StepExecutionResult> ExecuteStepAsync(
         AutomationExecutionContext context,
         AutomationStepDto step,
-        CancellationToken cancellationToken = default) =>
-        await ExecuteStepAttemptAsync(context, step, null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        if (step.LoopEndOrder.HasValue)
+        {
+            if (await TryBlockStepAsync(step, context) is { } blockedLoopStart)
+            {
+                return blockedLoopStart;
+            }
+
+            var loopStartResult = StepExecutionResult.CreateSuccess("The loop started.");
+            context.StepResults[step.Order] = loopStartResult;
+
+            return loopStartResult;
+        }
+
+        if (context.LoopStack.Count > 0 && step.Order == context.LoopStack[^1].EndOrder)
+        {
+            if (await TryBlockStepAsync(step, context) is { } blockedLoopEnd)
+            {
+                return blockedLoopEnd;
+            }
+
+            var loopEndResult = await ExecuteStepWithRetryAsync(step, context, cancellationToken);
+
+            if (loopEndResult.Success)
+            {
+                try
+                {
+                    loopEndResult.LoopCompleted = IsLoopUntilConditionMet(context.LoopStack[^1], context);
+                }
+                catch (AutomationConditionException ex)
+                {
+                    loopEndResult.LoopCompleted = null;
+                    loopEndResult.Success = false;
+                    loopEndResult.ErrorMessage = ex.Message;
+                }
+            }
+
+            return loopEndResult;
+        }
+
+        if (await TryBlockStepAsync(step, context) is { } blocked)
+        {
+            return blocked;
+        }
+
+        return await ExecuteStepWithRetryAsync(step, context, cancellationToken);
+    }
+
+    // The server owns the iteration count; the worker only answers whether the until condition is met.
+    private bool IsLoopUntilConditionMet(AutomationLoopFrame frame, AutomationExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(frame.UntilCondition))
+        {
+            return false;
+        }
+
+        var condition = _promptBuilder.RenderText(frame.UntilCondition, context);
+
+        return _conditionEvaluator.EvaluateCondition(condition, context);
+    }
 
     private async Task<StepExecutionResult> ExecuteStepAttemptAsync(
         AutomationExecutionContext context,
@@ -485,7 +150,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     {
         var stopwatch = Stopwatch.StartNew();
 
-        using var runScope = AgentRunContext.Begin(context.Automation.Id, stepOrder: step.Order, ownerUserId: context.Automation.UserId);
+        using var runScope = AgentRunContext.Begin(context.Automation.Id, context.RunTracker, stepOrder: step.Order, ownerUserId: context.Automation.UserId);
         using var activity = AutomationTelemetry.Source.StartActivity("automation.step");
         activity?.SetTag("automation.step.order", step.Order);
         activity?.SetTag("automation.step.name", step.Name);
@@ -780,43 +445,6 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     private static string CreateTimeoutMessage(AutomationExecutionContext context) =>
         $"The automation timed out after {context.Automation.Timeout?.TotalSeconds:0} seconds";
 
-    private static AgentRunStatus ResolveStatus(
-        AutomationExecutionResult result,
-        AutomationExecutionContext context,
-        AgentRunTracker tracker,
-        CancellationToken cancellationToken)
-    {
-        if (result.Success)
-        {
-            return AgentRunStatus.Completed;
-        }
-
-        if (tracker.ExceededReason != null)
-        {
-            return AgentRunStatus.BudgetExceeded;
-        }
-
-        if (context.TimedOut)
-        {
-            return AgentRunStatus.TimedOut;
-        }
-
-        return cancellationToken.IsCancellationRequested ? AgentRunStatus.Cancelled : AgentRunStatus.Failed;
-    }
-
-    private static string? ResolveError(
-        AutomationExecutionResult result,
-        AutomationExecutionContext context,
-        AgentRunTracker tracker) =>
-        result.Status switch
-        {
-            AgentRunStatus.Completed => null,
-            AgentRunStatus.BudgetExceeded => tracker.ExceededReason,
-            AgentRunStatus.TimedOut => CreateTimeoutMessage(context),
-            AgentRunStatus.Cancelled => "The run was cancelled.",
-            _ => result.StepResults.FirstOrDefault(x => x is { Success: false, Skipped: false })?.ErrorMessage ?? result.Message
-        };
-
     private async Task<StepExecutionResult> ExecuteStepWithRetryAsync(
         AutomationStepDto step,
         AutomationExecutionContext context,
@@ -937,97 +565,6 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         return failure;
     }
 
-    private async Task ApplyStepErrorPolicyAsync(
-        AutomationStepDto step,
-        StepExecutionResult stepResult,
-        AutomationExecutionContext context,
-        CancellationToken cancellationToken)
-    {
-        if (stepResult.Success || stepResult.Skipped)
-        {
-            return;
-        }
-
-        switch (step.ErrorPolicy)
-        {
-            case AutomationStepErrorPolicy.Continue:
-                AppendPolicyNote(step, stepResult, " The run continued because of the step's Continue error policy.");
-                break;
-            case AutomationStepErrorPolicy.Compensate:
-                await RunCompensationAsync(step, stepResult, context, cancellationToken);
-                break;
-        }
-    }
-
-    private async Task RunCompensationAsync(
-        AutomationStepDto step,
-        StepExecutionResult stepResult,
-        AutomationExecutionContext context,
-        CancellationToken cancellationToken)
-    {
-        if (step.CompensateStepOrder is not { } compensateOrder
-            || context.Automation.Steps.FirstOrDefault(s => s.Order == compensateOrder && s.Order != step.Order) is not { } compensationStep)
-        {
-            AppendPolicyNote(step, stepResult, " The step has no valid compensation step, so nothing was compensated.");
-
-            return;
-        }
-
-        if (cancellationToken.IsCancellationRequested)
-        {
-            AppendPolicyNote(step, stepResult, $" The compensation step {compensateOrder} was not run because the run was cancelled.");
-
-            return;
-        }
-
-        if (context.ResumedStepOrders.Contains(compensationStep.Order))
-        {
-            AppendPolicyNote(step, stepResult, $" The compensation step {compensateOrder} was not run again because it already ran in the original run.");
-
-            return;
-        }
-
-        var compensationResult = await ExecuteStepWithRetryAsync(compensationStep, context, cancellationToken);
-
-        AppendPolicyNote(
-            step,
-            stepResult,
-            compensationResult.Success
-                ? $" Compensation step {compensateOrder} ('{compensationStep.Name}') completed."
-                : $" Compensation step {compensateOrder} ('{compensationStep.Name}') failed: {compensationResult.ErrorMessage ?? "Unknown error"}"
-        );
-    }
-
-    private static StepExecutionResult GetResumedResult(AutomationExecutionContext context, AutomationStepDto step)
-    {
-        var result = context.StepResults[step.Order];
-
-        step.Status = result.Success ? AgentStepStatus.Completed : AgentStepStatus.Failed;
-        step.ErrorMessage = result.ErrorMessage;
-
-        if (!result.Success && result.SideEffectCompleted)
-        {
-            result.ErrorMessage += " The step was not run again because it had already changed something outside the agent.";
-            step.ErrorMessage = result.ErrorMessage;
-        }
-
-        return result;
-    }
-
-    private static void AppendPolicyNote(AutomationStepDto step, StepExecutionResult stepResult, string note)
-    {
-        stepResult.ErrorMessage = $"{stepResult.ErrorMessage}{note}";
-        step.ErrorMessage = stepResult.ErrorMessage;
-    }
-
-    private static bool ShouldContinueAfterStep(AutomationStepDto step, AutomationExecutionContext context) =>
-        step.ErrorPolicy switch
-        {
-            AutomationStepErrorPolicy.Continue => true,
-            AutomationStepErrorPolicy.Compensate => false,
-            _ => context.Automation.ContinueOnStepFailure
-        };
-
     private static TimeSpan? ResolveStepTimeout(AutomationStepDto step, AutomationExecutionContext context)
     {
         if (step.TimeoutSeconds is not { } seconds || seconds <= 0)
@@ -1072,38 +609,5 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         }
 
         return true;
-    }
-
-    private bool HasCircularDependencies(IReadOnlyList<AutomationStepDto> steps)
-    {
-        var graph = steps.ToDictionary(s => s.Order, s => s.Dependencies);
-        var visited = new HashSet<int>();
-        var recursionStack = new HashSet<int>();
-
-        return graph.Keys.Any(Dfs);
-
-        bool Dfs(int order)
-        {
-            if (recursionStack.Contains(order))
-            {
-                return true;
-            }
-
-            if (visited.Contains(order))
-            {
-                return false;
-            }
-
-            visited.Add(order);
-            recursionStack.Add(order);
-
-            if (graph[order].Any(Dfs))
-            {
-                return true;
-            }
-
-            recursionStack.Remove(order);
-            return false;
-        }
     }
 }

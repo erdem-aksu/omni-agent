@@ -11,11 +11,8 @@ using OmniAgent.Extensions;
 using OmniAgent.Permissions;
 using OmniAgent.Sharing;
 using Volo.Abp;
-using Volo.Abp.Auditing;
-using Volo.Abp.Authorization;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
-using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Localization;
 using Volo.Abp.Security.Encryption;
 using Volo.Abp.Users;
@@ -27,9 +24,10 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<Automation, Guid> _agentAutomationRepository;
     private readonly IRepository<AgentRun, Guid> _automationRunRepository;
+    private readonly IRepository<AutomationStepRun, Guid> _automationStepRunRepository;
+    private readonly IAutomationRunStarter _runStarter;
     private readonly IStringEncryptionService _stringEncryptionService;
     private readonly IAutomationPlanningService _agentAutomationPlanningService;
-    private readonly IDistributedEventBus _distributedEventBus;
     private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly IAgentDelegationTargetResolver _agentDelegationTargetResolver;
     private readonly IAutomationTargetAccessChecker _targetAccessChecker;
@@ -38,9 +36,10 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         IRepository<Agent, Guid> agentRepository,
         IRepository<Automation, Guid> agentAutomationRepository,
         IRepository<AgentRun, Guid> automationRunRepository,
+        IRepository<AutomationStepRun, Guid> automationStepRunRepository,
+        IAutomationRunStarter runStarter,
         IStringEncryptionService stringEncryptionService,
         IAutomationPlanningService agentAutomationPlanningService,
-        IDistributedEventBus distributedEventBus,
         AgentAccessPolicy agentAccessPolicy,
         IAgentDelegationTargetResolver agentDelegationTargetResolver,
         IAutomationTargetAccessChecker targetAccessChecker)
@@ -48,9 +47,10 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         _agentRepository = agentRepository;
         _agentAutomationRepository = agentAutomationRepository;
         _automationRunRepository = automationRunRepository;
+        _automationStepRunRepository = automationStepRunRepository;
+        _runStarter = runStarter;
         _stringEncryptionService = stringEncryptionService;
         _agentAutomationPlanningService = agentAutomationPlanningService;
-        _distributedEventBus = distributedEventBus;
         _agentAccessPolicy = agentAccessPolicy;
         _agentDelegationTargetResolver = agentDelegationTargetResolver;
         _targetAccessChecker = targetAccessChecker;
@@ -291,38 +291,6 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         await _agentAutomationRepository.DeleteAsync(automation);
     }
 
-    [Authorize(OmniAgentPermissions.AgentApp.Default)]
-    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemoteClientServiceName)]
-    [DisableAuditing]
-    public async Task UpdateAutomationForClientAsync(AutomationUpdateForClientDto input)
-    {
-        using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
-
-        var automation = await _agentAutomationRepository.GetAsync(input.Id);
-        var callerAgentId = GetCallerAgentId();
-
-        if (automation.Steps.All(x => x.TargetAgentId != callerAgentId))
-        {
-            throw new AbpAuthorizationException(L["AgentClientNotAuthorized"]);
-        }
-
-        ObjectMapper.Map(input, automation);
-
-        if (input.Steps != null)
-        {
-            CollectionMerger.MergeByKey(
-                automation.Steps,
-                input.Steps,
-                x => x.Order,
-                x => x.Order,
-                (source, destination) => ObjectMapper.Map(source, destination),
-                source => ObjectMapper.Map<AutomationStepUpdateForClientDto, AutomationStep>(source)
-            );
-        }
-
-        await _agentAutomationRepository.UpdateAsync(automation, autoSave: true);
-    }
-
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task ApprovePlanAsync(Guid id)
@@ -349,7 +317,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task TriggerManualAutomationAsync(TriggerManualAutomationRequestDto input)
     {
-        var transformedParameters = new Dictionary<string, string>();
+        var transformedParameters = new Dictionary<string, string?>();
         foreach (var paramDto in input.Parameters)
         {
             using (CultureHelper.Use(CultureInfo.InvariantCulture))
@@ -365,22 +333,22 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         await _targetAccessChecker.CheckAsync(access.UserId, automation.GetTargetAgentIds());
 
-        var hostAgentId = ResolveHostAgentId(automation);
+        var run = await _runStarter.StartAsync(
+            new AutomationRunStartInput
+            {
+                Automation = automation,
+                TriggerType = AutomationType.Manual,
+                TriggerParameters = transformedParameters
+            }
+        );
 
-        if (hostAgentId == Guid.Empty)
+        if (run == null)
         {
             throw new UserFriendlyException(L["AutomationHasNoTargetAgent"]);
         }
 
-        await _distributedEventBus.PublishAsync(
-            new AutomationManualTriggerEventData
-            {
-                AgentId = hostAgentId,
-                AutomationId = automation.Id,
-                Parameters = transformedParameters
-            },
-            false
-        );
+        automation.LastExecution = Clock.Now;
+        await _agentAutomationRepository.UpdateAsync(automation, autoSave: true);
     }
 
     [Authorize]
@@ -394,18 +362,15 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
 
-        await _targetAccessChecker.CheckAsync(access.UserId, automation.GetTargetAgentIds());
-
-        await _distributedEventBus.PublishAsync(
-            new AutomationRerunEventData
+        await _runStarter.StartAsync(
+            new AutomationRunStartInput
             {
-                AgentId = run.AgentId,
-                AutomationId = automation.Id,
+                Automation = automation,
+                TriggerType = automation.Type,
                 TriggerEventName = run.TriggerEventName,
-                EventData = WithoutMaskedValues(run.TriggerEventData),
-                Parameters = WithoutMaskedValues(run.TriggerParameters)
-            },
-            false
+                TriggerEventData = WithoutMaskedValues(run.TriggerEventData),
+                TriggerParameters = WithoutMaskedValues(run.TriggerParameters)
+            }
         );
     }
 
@@ -447,22 +412,26 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
 
-        await _targetAccessChecker.CheckAsync(access.UserId, automation.GetTargetAgentIds());
+        // The parent is the server run that dispatched this agent run, so the resumed run joins the same run tree.
+        var parentRunId = await AsyncExecuter.FirstOrDefaultAsync(
+            (await _automationStepRunRepository.GetQueryableAsync())
+            .Where(x => x.AgentRunId == run.Id)
+            .Select(x => (Guid?) x.AutomationRunId)
+        );
 
         // The resumed run keeps the parent's trigger input but starts with a fresh timeout and budget,
         // because it only performs the remaining steps and the parent's consumed time and tokens are not tracked per step.
-        await _distributedEventBus.PublishAsync(
-            new AutomationResumeEventData
+        await _runStarter.StartAsync(
+            new AutomationRunStartInput
             {
-                AgentId = run.AgentId,
-                AutomationId = automation.Id,
-                ParentRunId = run.Id,
+                Automation = automation,
+                TriggerType = automation.Type,
+                ParentRunId = parentRunId,
                 TriggerEventName = run.TriggerEventName,
-                EventData = WithoutMaskedValues(run.TriggerEventData),
-                Parameters = WithoutMaskedValues(run.TriggerParameters),
-                Steps = steps
-            },
-            false
+                TriggerEventData = WithoutMaskedValues(run.TriggerEventData),
+                TriggerParameters = WithoutMaskedValues(run.TriggerParameters),
+                ResumedSteps = steps
+            }
         );
     }
 
@@ -651,9 +620,6 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         return await AsyncExecuter.FirstOrDefaultAsync(query)
                ?? throw new EntityNotFoundException(typeof(Automation), id);
     }
-
-    private static Guid ResolveHostAgentId(Automation automation) =>
-        automation.GetTargetAgentIds().FirstOrDefault();
 
     private AutomationEditDto ToEditDto(Automation automation) => new()
     {

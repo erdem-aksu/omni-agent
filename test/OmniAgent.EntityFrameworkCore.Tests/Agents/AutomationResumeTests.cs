@@ -8,7 +8,6 @@ using OmniAgent.Nodes;
 using Shouldly;
 using Volo.Abp;
 using Volo.Abp.Domain.Repositories;
-using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Identity;
 using Xunit;
 
@@ -25,42 +24,51 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
 
     private IRepository<AgentRun, Guid> Runs => ServiceProvider.GetRequiredService<IRepository<AgentRun, Guid>>();
 
+    private IRepository<AutomationRun, Guid> ServerRuns => ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
+
     private IRepository<Automation, Guid> Automations => ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
 
     [Fact]
-    public async Task Resume_Should_Seed_The_Completed_And_Side_Effect_Steps_And_Link_The_Parent()
+    public async Task Resume_Should_Create_A_Server_Run_With_The_Completed_Steps_Seeded_And_Link_The_Parent()
     {
         await WithUnitOfWorkAsync(
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync();
+                var parent = await CreateParentServerRunAsync(automation);
                 var run = await CreateRunAsync(automation, AgentRunStatus.Failed, StepRun(1, AgentStepStatus.Completed, "one", duration: TimeSpan.FromSeconds(2), retryCount: 1), StepRun(2, AgentStepStatus.Failed), StepRun(3, AgentStepStatus.Failed, sideEffect: true), StepRun(4, AgentStepStatus.Skipped));
                 run.TriggerEventData = new Dictionary<string, string?> { ["message"] = "hello", ["card"] = "card [REDACTED:card]" };
                 await Runs.UpdateAsync(run, autoSave: true);
+
+                var stepRun = (await ServiceProvider.GetRequiredService<IRepository<AutomationStepRun, Guid>>()
+                    .GetListAsync(x => x.AutomationRunId == parent.Id)).Single();
+                stepRun.AgentRunId = run.Id;
+                await ServiceProvider.GetRequiredService<IRepository<AutomationStepRun, Guid>>().UpdateAsync(stepRun, autoSave: true);
+
                 var previousEndTime = run.EndTime;
-                var resumes = new List<AutomationResumeEventData>();
 
-                using (Subscribe<AutomationResumeEventData>(resumes.Add))
-                {
-                    await AutomationService.ResumeAsync(run.Id);
-                }
+                await AutomationService.ResumeAsync(run.Id);
 
-                var resume = resumes.ShouldHaveSingleItem();
-                resume.AgentId.ShouldBe(run.AgentId);
-                resume.AutomationId.ShouldBe(automation.Id);
-                resume.ParentRunId.ShouldBe(run.Id);
-                resume.TriggerEventName.ShouldBe(run.TriggerEventName);
-                resume.EventData.ShouldBe(new Dictionary<string, string?> { ["message"] = "hello" });
-                resume.Parameters.ShouldBe(run.TriggerParameters);
+                var resumed = (await ServerRuns.AsyncExecuter.ToListAsync(
+                    (await ServerRuns.WithDetailsAsync(x => x.Steps)).Where(x => x.Id != parent.Id)
+                )).Single();
+                resumed.ParentRunId.ShouldBe(parent.Id);
+                resumed.TriggerEventName.ShouldBe(run.TriggerEventName);
+                resumed.TriggerEventData.ShouldBe(new Dictionary<string, string?> { ["message"] = "hello" });
+                resumed.TriggerParameters.ShouldBe(run.TriggerParameters);
 
-                var seeded = resume.Steps.OrderBy(x => x.Order).ToList();
-                seeded.Select(x => x.Order).ShouldBe([1, 3]);
-                seeded[0].Success.ShouldBeTrue();
+                var seeded = resumed.Steps.OrderBy(x => x.Order).ToList();
+                seeded.Select(x => x.Status).ShouldBe(
+                    [
+                        AutomationStepStatus.Completed,
+                        AutomationStepStatus.Pending,
+                        AutomationStepStatus.Failed,
+                        AutomationStepStatus.Pending
+                    ]
+                );
                 seeded[0].Result.ShouldBe("one");
                 seeded[0].Duration.ShouldBe(TimeSpan.FromSeconds(2));
-                seeded[0].RetryCount.ShouldBe(1);
-                seeded[1].Success.ShouldBeFalse();
-                seeded[1].SideEffectCompleted.ShouldBeTrue();
+                seeded[0].AttemptCount.ShouldBe(1);
 
                 var stored = await Runs.GetAsync(run.Id);
                 stored.Status.ShouldBe(AgentRunStatus.Failed);
@@ -77,14 +85,8 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             {
                 var (_, automation) = await CreateAutomationAsync();
                 var run = await CreateRunAsync(automation, AgentRunStatus.Completed, StepRun(1, AgentStepStatus.Completed));
-                var resumes = new List<AutomationResumeEventData>();
 
-                using (Subscribe<AutomationResumeEventData>(resumes.Add))
-                {
-                    await Should.ThrowAsync<UserFriendlyException>(() => AutomationService.ResumeAsync(run.Id));
-                }
-
-                resumes.ShouldBeEmpty();
+                await Should.ThrowAsync<UserFriendlyException>(() => AutomationService.ResumeAsync(run.Id));
             }
         );
     }
@@ -97,14 +99,8 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             {
                 var (_, automation) = await CreateAutomationAsync();
                 var run = await CreateRunAsync(automation, AgentRunStatus.Failed, StepRun(1, AgentStepStatus.Failed));
-                var resumes = new List<AutomationResumeEventData>();
 
-                using (Subscribe<AutomationResumeEventData>(resumes.Add))
-                {
-                    await Should.ThrowAsync<UserFriendlyException>(() => AutomationService.ResumeAsync(run.Id));
-                }
-
-                resumes.ShouldBeEmpty();
+                await Should.ThrowAsync<UserFriendlyException>(() => AutomationService.ResumeAsync(run.Id));
             }
         );
     }
@@ -133,16 +129,37 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
         );
     }
 
-    private IDisposable Subscribe<TEvent>(Action<TEvent> capture) where TEvent : class =>
-        ServiceProvider.GetRequiredService<IDistributedEventBus>()
-            .Subscribe<TEvent>(
-                eventData =>
-                {
-                    capture(eventData);
+    private async Task<AutomationRun> CreateParentServerRunAsync(Automation automation)
+    {
+        var run = new AutomationRun(Guid.NewGuid())
+        {
+            AutomationId = automation.Id,
+            OwnerUserId = CurrentUserId,
+            AutomationName = automation.Name,
+            TriggerType = automation.Type,
+            Status = AutomationRunStatus.Completed,
+            StartTime = DateTime.UtcNow.AddMinutes(-2),
+            EndTime = DateTime.UtcNow.AddMinutes(-1),
+            DeadlineUtc = DateTime.UtcNow.AddHours(1)
+        };
 
-                    return Task.CompletedTask;
-                }
-            );
+        run.Steps.Add(
+            new AutomationStepRun(Guid.NewGuid())
+            {
+                AutomationRunId = run.Id,
+                Order = 1,
+                Name = "Step 1",
+                TargetAgentId = automation.Steps[0].TargetAgentId,
+                AgentRunId = Guid.NewGuid(),
+                Status = AutomationStepStatus.Completed,
+                Step = automation.Steps[0]
+            }
+        );
+
+        await ServerRuns.InsertAsync(run, autoSave: true);
+
+        return run;
+    }
 
     private async Task<(Agent Agent, Automation Automation)> CreateAutomationAsync()
     {
@@ -182,7 +199,13 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             Type = AutomationType.Manual,
             IsActive = true,
             Status = AutomationStatus.Completed,
-            Steps = [new AutomationStep { Order = 1, Name = "Step 1", TargetAgentId = agent.Id }]
+            Steps =
+            [
+                new AutomationStep { Order = 1, Name = "Step 1", TargetAgentId = agent.Id },
+                new AutomationStep { Order = 2, Name = "Step 2", TargetAgentId = agent.Id },
+                new AutomationStep { Order = 3, Name = "Step 3", TargetAgentId = agent.Id },
+                new AutomationStep { Order = 4, Name = "Step 4", TargetAgentId = agent.Id }
+            ]
         };
 
         await Automations.InsertAsync(automation, autoSave: true);

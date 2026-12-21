@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents.Execution;
+using OmniAgent.Agents.Plugins;
 using OmniAgent.Workers;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Timing;
@@ -17,6 +19,7 @@ public class DispatchedStepExecutor : ITransientDependency
     private readonly AgentRunCancellationRegistry _runCancellations;
     private readonly AgentStepRunRegistry _runRegistry;
     private readonly AgentStepCapacityGuard _capacity;
+    private readonly AgentResourceGuard _resourceGuard;
     private readonly IClock _clock;
 
     public DispatchedStepExecutor(
@@ -25,6 +28,7 @@ public class DispatchedStepExecutor : ITransientDependency
         AgentRunCancellationRegistry runCancellations,
         AgentStepRunRegistry runRegistry,
         AgentStepCapacityGuard capacity,
+        AgentResourceGuard resourceGuard,
         IClock clock)
     {
         _executionEngine = executionEngine;
@@ -32,6 +36,7 @@ public class DispatchedStepExecutor : ITransientDependency
         _runCancellations = runCancellations;
         _runRegistry = runRegistry;
         _capacity = capacity;
+        _resourceGuard = resourceGuard;
         _clock = clock;
     }
 
@@ -44,6 +49,16 @@ public class DispatchedStepExecutor : ITransientDependency
             dispatch.RunId,
             async () =>
             {
+                if (agent.Status != AgentStatus.Running)
+                {
+                    return AgentStepDispatchResultDto.CreateError(dispatch.RunId, "Agent is stopped.");
+                }
+
+                if (!_resourceGuard.AreResourcesAvailable())
+                {
+                    return AgentStepDispatchResultDto.CreateBusy(dispatch.RunId, "The agent is under resource pressure; the step will be retried.");
+                }
+
                 if (!_capacity.TryAcquire())
                 {
                     return AgentStepDispatchResultDto.CreateBusy(dispatch.RunId, "The agent is busy; the step will be retried.");
@@ -67,6 +82,9 @@ public class DispatchedStepExecutor : ITransientDependency
         CancellationToken cancellationToken)
     {
         var context = CreateContext(dispatch, kernel, agent);
+        context.RunTracker = new AgentRunTracker(
+            new AgentRunBudget(dispatch.Automation.MaxTokens, dispatch.Automation.MaxToolCalls)
+        );
         var runCancellation = _runCancellations.Register(dispatch.RunId, cancellationToken);
 
         try
@@ -101,24 +119,22 @@ public class DispatchedStepExecutor : ITransientDependency
         var context = new AutomationExecutionContext
         {
             RunId = dispatch.RunId,
+            ParentRunId = dispatch.ParentRunId,
             Kernel = kernel,
             Agent = agent,
-            Automation = new AutomationDto
-            {
-                Id = dispatch.AutomationId,
-                Name = dispatch.AutomationName,
-                Description = dispatch.Step.Description ?? dispatch.AutomationName,
-                Type = dispatch.AutomationType,
-                UserId = dispatch.OwnerUserId,
-                Steps = [dispatch.Step],
-                MaxModelRequestsPerStep = dispatch.MaxModelRequestsPerStep,
-                DryRun = dispatch.DryRun
-            },
+            Automation = dispatch.Automation,
             IsDryRun = dispatch.DryRun,
             ExecutionStartTime = _clock.Now
         };
 
-        context.GlobalContext["EventName"] = "StepDispatched";
+        context.Automation.UserId ??= dispatch.OwnerUserId;
+        context.Automation.Timeout = TimeSpan.FromSeconds(dispatch.TimeoutSeconds);
+        context.CurrentStepIndex = dispatch.Step.Order;
+
+        if (!string.IsNullOrEmpty(dispatch.TriggerEventName))
+        {
+            context.GlobalContext["EventName"] = dispatch.TriggerEventName;
+        }
 
         var eventData = new Dictionary<string, string?>();
 
@@ -127,7 +143,52 @@ public class DispatchedStepExecutor : ITransientDependency
             eventData[AgentRunTriggerKeys.ParentRunId] = parentRunId.ToString();
         }
 
+        foreach (var entry in dispatch.TriggerEventData)
+        {
+            eventData[entry.Key] = entry.Value;
+        }
+
         context.GlobalContext["EventData"] = eventData;
+
+        foreach (var entry in dispatch.TriggerParameters)
+        {
+            context.UserContext[entry.Key] = entry.Value;
+        }
+
+        if (dispatch.LoopStepOrder is { } loopStepOrder)
+        {
+            context.LoopStack.Add(
+                new AutomationLoopFrame
+                {
+                    LoopStepOrder = loopStepOrder,
+                    EndOrder = dispatch.LoopEndOrder ?? loopStepOrder,
+                    MaxIterations = dispatch.LoopMaxIterations ?? 1,
+                    UntilCondition = dispatch.LoopUntilCondition,
+                    Index = dispatch.LoopIterationIndex ?? 0
+                }
+            );
+        }
+
+        foreach (var iteration in dispatch.LoopIterations)
+        {
+            context.LoopIterations.Add(
+                new AutomationLoopIteration
+                {
+                    LoopStepOrder = iteration.LoopStepOrder,
+                    Index = iteration.Index,
+                    StepResults = iteration.StepResults.ToDictionary(
+                        x => x.Key,
+                        x => new StepExecutionResult
+                        {
+                            Success = x.Value.Success,
+                            Result = x.Value.Result,
+                            ErrorMessage = x.Value.ErrorMessage,
+                            Duration = x.Value.Duration
+                        }
+                    )
+                }
+            );
+        }
 
         foreach (var previous in dispatch.PreviousStepResults)
         {
@@ -174,7 +235,8 @@ public class DispatchedStepExecutor : ITransientDependency
             Duration = stepResult.Duration,
             RetryCount = stepResult.RetryCount,
             SideEffectCompleted = stepResult.SideEffectCompleted,
-            ToolsUsed = stepResult.ToolsUsed
+            ToolsUsed = stepResult.ToolsUsed,
+            LoopCompleted = stepResult.LoopCompleted
         };
 
     private async Task ReportRunAsync(AgentRunDto run)

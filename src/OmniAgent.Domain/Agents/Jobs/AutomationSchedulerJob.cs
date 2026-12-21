@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using OmniAgent.Data;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.SettingManagement;
 using Volo.Abp.Timing;
 using Volo.Abp.Uow;
 
@@ -15,26 +16,24 @@ namespace OmniAgent.Agents.Jobs;
 public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDependency
 {
     private readonly IRepository<Automation, Guid> _automationRepository;
-    private readonly IRepository<Agent, Guid> _agentRepository;
-    private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
-    private readonly IAutomationTargetAccessChecker _targetAccessChecker;
+    private readonly IAutomationRunStarter _runStarter;
+    private readonly ISettingManager _settingManager;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
     private readonly IClock _clock;
     private readonly ILogger<AutomationSchedulerJob> _logger;
+    private readonly Dictionary<Guid, TimeZoneInfo> _timeZones = [];
 
     public AutomationSchedulerJob(
         IRepository<Automation, Guid> automationRepository,
-        IRepository<Agent, Guid> agentRepository,
-        IRepository<AutomationRun, Guid> automationRunRepository,
-        IAutomationTargetAccessChecker targetAccessChecker,
+        IAutomationRunStarter runStarter,
+        ISettingManager settingManager,
         IUnitOfWorkManager unitOfWorkManager,
         IClock clock,
         ILogger<AutomationSchedulerJob> logger)
     {
         _automationRepository = automationRepository;
-        _agentRepository = agentRepository;
-        _automationRunRepository = automationRunRepository;
-        _targetAccessChecker = targetAccessChecker;
+        _runStarter = runStarter;
+        _settingManager = settingManager;
         _unitOfWorkManager = unitOfWorkManager;
         _clock = clock;
         _logger = logger;
@@ -73,7 +72,7 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
 
         foreach (var automation in unscheduled)
         {
-            var next = CalculateNextExecution(automation, automation.LastExecution ?? automation.CreationTime);
+            var next = await CalculateNextExecutionAsync(automation, automation.LastExecution ?? automation.CreationTime);
             automation.NextExecution = next ?? now.AddYears(1);
 
             await _automationRepository.UpdateAsync(automation, autoSave: false);
@@ -101,17 +100,12 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
             return 0;
         }
 
-        var targetAgentIds = due.SelectMany(x => x.GetTargetAgentIds()).Distinct().ToList();
-        var agents = targetAgentIds.Count == 0
-            ? new Dictionary<Guid, Agent>()
-            : (await _agentRepository.GetListAsync(x => targetAgentIds.Contains(x.Id))).ToDictionary(x => x.Id);
-
         var createdRunCount = 0;
 
         foreach (var automation in due)
         {
             var observedNext = automation.NextExecution;
-            var next = CalculateNextExecution(automation, now);
+            var next = await CalculateNextExecutionAsync(automation, now);
 
             var claimed = await (await _automationRepository.GetQueryableAsync())
                 .Where(x => x.Id == automation.Id && x.NextExecution == observedNext)
@@ -138,144 +132,68 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
                 continue;
             }
 
-            var run = await CreateRunAsync(automation, agents, now);
+            var run = await _runStarter.StartAsync(
+                new AutomationRunStartInput
+                {
+                    Automation = automation,
+                    TriggerType = AutomationType.Scheduled,
+                    CommitImmediately = false
+                }
+            );
 
-            if (run == null)
+            if (run != null)
             {
-                continue;
+                createdRunCount++;
             }
-
-            await _automationRunRepository.InsertAsync(run, autoSave: false);
-            createdRunCount++;
         }
 
         return createdRunCount;
     }
 
     // A missed schedule is compensated once and the cadence then resumes from now.
-    private static DateTime? CalculateNextExecution(Automation automation, DateTime from) =>
-        automation.Interval != null
-            ? from.Add(automation.Interval.ToTimeSpan())
-            : !string.IsNullOrEmpty(automation.Cron)
-                ? CronExpression.Parse(automation.Cron).GetNextOccurrence(from, TimeZoneInfo.Utc)
-                : null;
-
-    private async Task<AutomationRun?> CreateRunAsync(Automation automation, Dictionary<Guid, Agent> agents, DateTime now)
+    private async Task<DateTime?> CalculateNextExecutionAsync(Automation automation, DateTime from)
     {
-        var steps = automation.Steps.OrderBy(x => x.Order).Take(AgentRunLimits.MaxSteps).ToList();
-        var targets = ResolveStepTargets(steps);
-
-        if (targets.Any(x => x.Value == null))
+        if (automation.Interval != null)
         {
-            _logger.LogWarning(
-                "Automation {AutomationId} was not queued because it has no target agent for every step",
-                automation.Id
-            );
+            return from.Add(automation.Interval.ToTimeSpan());
+        }
 
+        if (string.IsNullOrEmpty(automation.Cron))
+        {
             return null;
         }
 
-        var targetIds = targets.Values.OfType<Guid>().Distinct().ToList();
+        var timeZone = await GetTimeZoneAsync(automation.UserId);
 
-        if (targetIds.Any(x => !agents.ContainsKey(x)))
+        return CronExpression.Parse(automation.Cron).GetNextOccurrence(from, timeZone);
+    }
+
+    // The owner's time zone is what the agent worker used for the cron, so the server keeps the same cadence.
+    private async Task<TimeZoneInfo> GetTimeZoneAsync(Guid userId)
+    {
+        if (_timeZones.TryGetValue(userId, out var cached))
         {
-            _logger.LogWarning("Automation {AutomationId} targets an agent that no longer exists", automation.Id);
-
-            return null;
+            return cached;
         }
+
+        var timeZone = TimeZoneInfo.Utc;
 
         try
         {
-            await _targetAccessChecker.CheckAsync(automation.UserId, targetIds);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Automation {AutomationId} was not queued because its owner cannot run a target agent",
-                automation.Id
-            );
+            var timeZoneId = await _settingManager.GetOrNullForUserAsync(TimingSettingNames.TimeZone, userId);
 
-            return null;
-        }
-
-        var timeoutSeconds = automation.Timeout.HasValue
-            ? Math.Clamp((int) automation.Timeout.Value.TotalSeconds, 1, AgentRunLimits.MaxStepTimeoutSeconds)
-            : AutomationRunLimits.DefaultTimeoutSeconds;
-
-        var run = new AutomationRun(Guid.NewGuid())
-        {
-            AutomationId = automation.Id,
-            OwnerUserId = automation.UserId,
-            AutomationName = automation.Name,
-            TriggerType = automation.Type,
-            Status = steps.Count == 0 ? AutomationRunStatus.Completed : AutomationRunStatus.Pending,
-            StartTime = now,
-            EndTime = steps.Count == 0 ? now : null,
-            Duration = steps.Count == 0 ? TimeSpan.Zero : null,
-            DeadlineUtc = now.AddSeconds(timeoutSeconds),
-            MaxTokens = automation.MaxTokens,
-            MaxToolCalls = automation.MaxToolCalls,
-            MaxModelRequestsPerStep = automation.MaxModelRequestsPerStep,
-            IsDryRun = automation.DryRun
-        };
-
-        var isFirstStep = true;
-
-        foreach (var step in steps)
-        {
-            var targetAgentId = targets[step.Order]!.Value;
-
-            run.Steps.Add(
-                new AutomationStepRun(Guid.NewGuid())
-                {
-                    AutomationRunId = run.Id,
-                    Order = step.Order,
-                    Name = step.Name,
-                    TargetAgentId = targetAgentId,
-                    TargetAgentName = agents[targetAgentId].Name,
-                    AgentRunId = Guid.NewGuid(),
-                    Status = AutomationStepStatus.Pending,
-                    Step = step,
-                    NextAttemptTime = isFirstStep ? now : DateTime.MaxValue,
-                    TimeoutSeconds = step.TimeoutSeconds
-                }
-            );
-
-            isFirstStep = false;
-        }
-
-        return run;
-    }
-
-    // Control steps carry no target of their own, so they run on the nearest agent step of the run.
-    private static Dictionary<int, Guid?> ResolveStepTargets(List<AutomationStep> steps)
-    {
-        var targets = new Dictionary<int, Guid?>();
-        Guid? previous = null;
-
-        foreach (var step in steps)
-        {
-            if (step.TargetAgentId.HasValue)
+            if (!string.IsNullOrWhiteSpace(timeZoneId))
             {
-                previous = step.TargetAgentId;
+                timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
             }
-
-            targets[step.Order] = previous;
         }
-
-        Guid? next = null;
-
-        foreach (var step in steps.AsEnumerable().Reverse())
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
         {
-            if (targets[step.Order] == null)
-            {
-                targets[step.Order] = next;
-            }
-
-            next = targets[step.Order] ?? next;
+            // An unknown time zone falls back to UTC, like the clock provider does.
         }
 
-        return targets;
+        _timeZones[userId] = timeZone;
+
+        return timeZone;
     }
 }

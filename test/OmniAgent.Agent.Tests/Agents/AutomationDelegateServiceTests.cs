@@ -31,7 +31,7 @@ public class AutomationDelegateServiceTests
         var targetAgentId = Guid.NewGuid();
         var run = new AutomationDelegationRun { AutomationId = Guid.NewGuid(), RunId = Guid.NewGuid() };
         _messaging
-            .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(new AutomationDelegationResult { Success = true, Result = "the target output", Runs = [run] });
 
         var result = await _service.ExecuteStepAsync(CreateStep(targetAgentId), CreateContext(), CancellationToken.None);
@@ -47,7 +47,7 @@ public class AutomationDelegateServiceTests
         var targetAgentId = Guid.NewGuid();
         var run = new AutomationDelegationRun { AutomationId = Guid.NewGuid(), RunId = Guid.NewGuid() };
         _messaging
-            .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(
                 new AutomationDelegationResult
                 {
@@ -71,7 +71,7 @@ public class AutomationDelegateServiceTests
         var targetAgentId = Guid.NewGuid();
         var run = new AutomationDelegationRun { AutomationId = Guid.NewGuid(), RunId = Guid.NewGuid() };
         _messaging
-            .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(
                 new AutomationDelegationResult
                 {
@@ -95,7 +95,7 @@ public class AutomationDelegateServiceTests
         var targetAgentId = Guid.NewGuid();
         var capturedDepth = 0;
         _messaging
-            .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Do<int>(x => capturedDepth = x), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Do<int>(x => capturedDepth = x), Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(new AutomationDelegationResult { Success = true, Result = "done" });
 
         var context = CreateContext(new Dictionary<string, string?> { ["Depth"] = "3" });
@@ -116,7 +116,7 @@ public class AutomationDelegateServiceTests
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("AgentTaskMaxDepthExceeded");
         await _messaging
             .DidNotReceive()
-            .DelegateAutomationStepAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+            .DelegateAutomationStepAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public class AutomationDelegateServiceTests
     {
         var targetAgentId = Guid.NewGuid();
         _messaging
-            .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(new AutomationDelegationResult { Success = true, Result = "done" });
 
         using var scope = AgentRunContext.Begin(Guid.NewGuid());

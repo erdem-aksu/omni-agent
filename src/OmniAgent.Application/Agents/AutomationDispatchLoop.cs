@@ -21,6 +21,7 @@ public class AutomationDispatchLoop : ITransientDependency
 {
     private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
     private readonly IRepository<AutomationStepRun, Guid> _automationStepRunRepository;
+    private readonly IRepository<Automation, Guid> _automationRepository;
     private readonly IRepository<AgentRun, Guid> _agentRunRepository;
     private readonly IAutomationStepDispatcher _dispatcher;
     private readonly IAutomationTargetAccessChecker _targetAccessChecker;
@@ -34,6 +35,7 @@ public class AutomationDispatchLoop : ITransientDependency
     public AutomationDispatchLoop(
         IRepository<AutomationRun, Guid> automationRunRepository,
         IRepository<AutomationStepRun, Guid> automationStepRunRepository,
+        IRepository<Automation, Guid> automationRepository,
         IRepository<AgentRun, Guid> agentRunRepository,
         IAutomationStepDispatcher dispatcher,
         IAutomationTargetAccessChecker targetAccessChecker,
@@ -46,6 +48,7 @@ public class AutomationDispatchLoop : ITransientDependency
     {
         _automationRunRepository = automationRunRepository;
         _automationStepRunRepository = automationStepRunRepository;
+        _automationRepository = automationRepository;
         _agentRunRepository = agentRunRepository;
         _dispatcher = dispatcher;
         _targetAccessChecker = targetAccessChecker;
@@ -57,13 +60,16 @@ public class AutomationDispatchLoop : ITransientDependency
         _logger = logger;
     }
 
-    public async Task<int> DispatchOnceAsync(CancellationToken cancellationToken = default)
+    public async Task<List<ClaimedStep>> ClaimAsync(CancellationToken cancellationToken = default)
     {
         await CloseExpiredRunsAsync(cancellationToken);
         await RecoverExpiredDispatchesAsync(cancellationToken);
 
-        var claimed = await ClaimReadyStepsAsync(cancellationToken);
+        return await ClaimReadyStepsAsync(cancellationToken);
+    }
 
+    public async Task<int> DispatchAsync(IReadOnlyList<ClaimedStep> claimed, CancellationToken cancellationToken = default)
+    {
         if (claimed.Count == 0)
         {
             return 0;
@@ -101,6 +107,13 @@ public class AutomationDispatchLoop : ITransientDependency
         return claimed.Count;
     }
 
+    public async Task<int> DispatchOnceAsync(CancellationToken cancellationToken = default)
+    {
+        var claimed = await ClaimAsync(cancellationToken);
+
+        return await DispatchAsync(claimed, cancellationToken);
+    }
+
     private async Task CloseExpiredRunsAsync(CancellationToken cancellationToken)
     {
         var now = _clock.Now;
@@ -113,7 +126,7 @@ public class AutomationDispatchLoop : ITransientDependency
                 x => (x.Status == AutomationRunStatus.Pending || x.Status == AutomationRunStatus.Running || x.Status == AutomationRunStatus.Waiting)
                      && x.DeadlineUtc < now
             )
-            .Select(x => new { x.Id, x.StartTime })
+            .Select(x => new { x.Id, x.StartTime, x.AutomationId })
             .Take(AutomationRunLimits.DispatchBatchSize),
             cancellationToken
         );
@@ -136,6 +149,18 @@ public class AutomationDispatchLoop : ITransientDependency
                 );
 
             await CancelStepsAsync(run.Id, error, now, cancellationToken);
+        }
+
+        var automationIds = expired.Select(x => x.AutomationId).Distinct().ToList();
+
+        if (automationIds.Count > 0)
+        {
+            await (await _automationRepository.GetQueryableAsync())
+                .Where(x => automationIds.Contains(x.Id) && x.Status == AutomationStatus.InProgress)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(x => x.Status, AutomationStatus.Failed),
+                    cancellationToken
+                );
         }
 
         await unitOfWork.CompleteAsync();
@@ -205,6 +230,12 @@ public class AutomationDispatchLoop : ITransientDependency
             cancellationToken
         );
 
+        var automationIds = runs.Select(x => x.AutomationId).Distinct().ToList();
+        var automations = (await _asyncExecuter.ToListAsync(
+            (await _automationRepository.GetQueryableAsync()).Where(x => automationIds.Contains(x.Id)),
+            cancellationToken
+        )).ToDictionary(x => x.Id);
+
         var capacity = Math.Max(
             1,
             await _settingProvider.GetAsync<int>(OmniAgentSettings.Agent.MaxConcurrentAutomations)
@@ -232,13 +263,19 @@ public class AutomationDispatchLoop : ITransientDependency
 
         foreach (var run in runs)
         {
-            var step = run.Steps
+            var readySteps = run.Steps
                 .Where(x => x.Status == AutomationStepStatus.Pending && x.NextAttemptTime <= now)
                 .OrderBy(x => x.Order)
-                .FirstOrDefault();
+                .ToList();
 
-            if (step == null)
+            if (readySteps.Count == 0)
             {
+                continue;
+            }
+
+            if (!automations.TryGetValue(run.AutomationId, out var automation))
+            {
+                FailStepForAccess(run, readySteps[0], _localizer["AutomationNotFound", run.AutomationId].Value, now);
                 continue;
             }
 
@@ -248,55 +285,62 @@ public class AutomationDispatchLoop : ITransientDependency
                 continue;
             }
 
-            if (step.TargetAgentId is not { } targetAgentId)
+            // Parallel automations dispatch every step whose dependencies are already satisfied; the
+            // sequential mode keeps one step in flight per run so order and error policy stay exact.
+            var stepsToClaim = automation.StepMode == StepExecutionMode.Parallel ? readySteps : [readySteps[0]];
+
+            foreach (var step in stepsToClaim)
             {
-                FailStepForAccess(run, step, _localizer["AutomationStepHasNoTargetAgent"].Value, now);
-                continue;
+                if (step.TargetAgentId is not { } targetAgentId)
+                {
+                    FailStepForAccess(run, step, _localizer["AutomationStepHasNoTargetAgent"].Value, now);
+                    break;
+                }
+
+                string? accessError = null;
+
+                try
+                {
+                    await _targetAccessChecker.CheckAsync(run.OwnerUserId, [targetAgentId]);
+                }
+                catch (Exception ex)
+                {
+                    accessError = ex.Message;
+                }
+
+                if (accessError != null)
+                {
+                    FailStepForAccess(run, step, accessError, now);
+                    break;
+                }
+
+                var used = runningCounts.GetValueOrDefault(targetAgentId)
+                           + claimed.Count(x => x.Step.TargetAgentId == targetAgentId);
+
+                if (used >= capacity)
+                {
+                    break;
+                }
+
+                var claimedCount = await (await _automationStepRunRepository.GetQueryableAsync())
+                    .Where(x => x.Id == step.Id && x.Status == AutomationStepStatus.Pending)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(x => x.Status, AutomationStepStatus.Dispatched)
+                            .SetProperty(x => x.AttemptCount, x => x.AttemptCount + 1)
+                            .SetProperty(x => x.StartTime, now)
+                            .SetProperty(x => x.NextAttemptTime, now.AddSeconds(ResolveLeaseSeconds(step, automation))),
+                        cancellationToken
+                    );
+
+                if (claimedCount == 0)
+                {
+                    continue;
+                }
+
+                runIdsToMarkRunning.Add(run.Id);
+                claimed.Add(new ClaimedStep(run, step, CreateDispatch(run, step, automation, now)));
             }
-
-            string? accessError = null;
-
-            try
-            {
-                await _targetAccessChecker.CheckAsync(run.OwnerUserId, [targetAgentId]);
-            }
-            catch (Exception ex)
-            {
-                accessError = ex.Message;
-            }
-
-            if (accessError != null)
-            {
-                FailStepForAccess(run, step, accessError, now);
-                continue;
-            }
-
-            var used = runningCounts.GetValueOrDefault(targetAgentId)
-                       + claimed.Count(x => x.Step.TargetAgentId == targetAgentId);
-
-            if (used >= capacity)
-            {
-                continue;
-            }
-
-            var claimedCount = await (await _automationStepRunRepository.GetQueryableAsync())
-                .Where(x => x.Id == step.Id && x.Status == AutomationStepStatus.Pending)
-                .ExecuteUpdateAsync(
-                    setters => setters
-                        .SetProperty(x => x.Status, AutomationStepStatus.Dispatched)
-                        .SetProperty(x => x.AttemptCount, x => x.AttemptCount + 1)
-                        .SetProperty(x => x.StartTime, now)
-                        .SetProperty(x => x.NextAttemptTime, now.AddSeconds(ResolveLeaseSeconds(step))),
-                    cancellationToken
-                );
-
-            if (claimedCount == 0)
-            {
-                continue;
-            }
-
-            runIdsToMarkRunning.Add(run.Id);
-            claimed.Add(new ClaimedStep(run, step, CreateDispatch(run, step, now)));
         }
 
         if (runIdsToMarkRunning.Count > 0)
@@ -310,6 +354,19 @@ public class AutomationDispatchLoop : ITransientDependency
                 )
                 .ExecuteUpdateAsync(
                     setters => setters.SetProperty(x => x.Status, AutomationRunStatus.Running),
+                    cancellationToken
+                );
+
+            var runningAutomationIds = runs
+                .Where(x => runIdsToMarkRunning.Contains(x.Id))
+                .Select(x => x.AutomationId)
+                .Distinct()
+                .ToList();
+
+            await (await _automationRepository.GetQueryableAsync())
+                .Where(x => runningAutomationIds.Contains(x.Id) && x.Status == AutomationStatus.Pending)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(x => x.Status, AutomationStatus.InProgress),
                     cancellationToken
                 );
         }
@@ -337,6 +394,8 @@ public class AutomationDispatchLoop : ITransientDependency
         }
 
         var now = _clock.Now;
+        var automation = await _automationRepository.FindAsync(run.AutomationId);
+        var stepMode = automation?.StepMode ?? StepExecutionMode.Sequential;
 
         switch (result.Status)
         {
@@ -367,16 +426,56 @@ public class AutomationDispatchLoop : ITransientDependency
                 {
                     FailRun(run, run.ErrorMessage, now);
                 }
+                else if (step.Step.LoopEndOrder is { } loopEndOrder)
+                {
+                    ApplyLoopStart(run, step, loopEndOrder, now);
+                }
+                else if (AutomationLoopState.Parse(run.LoopState) is { } loop && loop.EndOrder == step.Order)
+                {
+                    ApplyLoopEnd(run, step, loop, result.StepResult?.LoopCompleted == true, now);
+                }
                 else
                 {
-                    AdvanceRun(run, now);
+                    AdvanceRun(run, now, stepMode);
                 }
 
                 break;
             default:
                 FinishStep(step, AutomationStepStatus.Failed, result.ErrorMessage ?? result.StepResult?.ErrorMessage, now);
-                ApplyErrorPolicy(run, step, now);
+
+                if (step.Step.LoopEndOrder is { } failedLoopEnd)
+                {
+                    SkipLoopBody(run, step.Order, failedLoopEnd, now);
+                    ApplyErrorPolicy(run, step, now, stepMode);
+                }
+                else if (AutomationLoopState.Parse(run.LoopState) is { } failedLoop
+                         && failedLoop.EndOrder == step.Order
+                         && step.Step.ErrorPolicy == AutomationStepErrorPolicy.Continue)
+                {
+                    // The loop end itself failed under Continue, so the loop keeps its iteration like the agent engine did.
+                    ApplyLoopEnd(run, step, failedLoop, untilMet: false, now);
+                }
+                else
+                {
+                    ApplyErrorPolicy(run, step, now, stepMode);
+                }
+
                 break;
+        }
+
+        if (automation != null && run.IsTerminal())
+        {
+            automation.Status = run.Status switch
+            {
+                AutomationRunStatus.Completed when automation.Type == AutomationType.Scheduled
+                                                    && automation.IsActive
+                                                    && automation.NextExecution != null => AutomationStatus.Pending,
+                AutomationRunStatus.Completed => AutomationStatus.Completed,
+                AutomationRunStatus.Failed => AutomationStatus.Failed,
+                _ => automation.Status
+            };
+
+            await _automationRepository.UpdateAsync(automation, autoSave: false);
         }
 
         await _automationRunRepository.UpdateAsync(run, autoSave: false);
@@ -419,12 +518,117 @@ public class AutomationDispatchLoop : ITransientDependency
         return AutomationRunLimits.OfflineRetryDelaysSeconds[index];
     }
 
-    private void ApplyErrorPolicy(AutomationRun run, AutomationStepRun step, DateTime now)
+    private void ApplyLoopStart(AutomationRun run, AutomationStepRun step, int loopEndOrder, DateTime now)
+    {
+        if (AutomationLoopState.Parse(run.LoopState) != null)
+        {
+            FailRun(run, "Loops cannot be nested.", now);
+            return;
+        }
+
+        if (step.Status == AutomationStepStatus.Skipped)
+        {
+            SkipLoopBody(run, step.Order, loopEndOrder, now);
+            AdvanceRun(run, now);
+            return;
+        }
+
+        run.LoopState = new AutomationLoopState
+        {
+            LoopStepOrder = step.Order,
+            EndOrder = loopEndOrder,
+            Index = 0,
+            MaxIterations = Math.Clamp(step.Step.MaxIterations ?? 1, 1, AgentRunLimits.MaxLoopIterations),
+            UntilCondition = step.Step.UntilCondition
+        }.Serialize();
+
+        AdvanceRun(run, now);
+    }
+
+    private static void SkipLoopBody(AutomationRun run, int loopStartOrder, int loopEndOrder, DateTime now)
+    {
+        foreach (var skipped in run.Steps.Where(
+                     x => x.Order > loopStartOrder
+                          && x.Order <= loopEndOrder
+                          && x.Status is AutomationStepStatus.Pending or AutomationStepStatus.Dispatched or AutomationStepStatus.Running
+                 ))
+        {
+            skipped.Status = AutomationStepStatus.Skipped;
+            skipped.NextAttemptTime = null;
+            skipped.EndTime = now;
+        }
+    }
+
+    private void ApplyLoopEnd(AutomationRun run, AutomationStepRun step, AutomationLoopState loop, bool untilMet, DateTime now)
+    {
+        loop.Iterations.Add(CreateIteration(loop, run));
+
+        var finished = untilMet || loop.Index + 1 >= loop.MaxIterations;
+
+        if (finished)
+        {
+            if (run.Steps.FirstOrDefault(x => x.Order == loop.LoopStepOrder) is { } loopStart)
+            {
+                loopStart.Result = $"The loop ran {loop.Iterations.Count} iteration(s).";
+            }
+
+            run.LoopState = null;
+            AdvanceRun(run, now);
+            return;
+        }
+
+        loop.Index++;
+        run.LoopState = loop.Serialize();
+
+        foreach (var bodyStep in run.Steps.Where(x => x.Order > loop.LoopStepOrder && x.Order <= loop.EndOrder))
+        {
+            ResetStep(bodyStep);
+        }
+
+        AdvanceRun(run, now);
+    }
+
+    private static AutomationLoopIterationState CreateIteration(AutomationLoopState loop, AutomationRun run) =>
+        new()
+        {
+            Index = loop.Index,
+            StepResults = run.Steps
+                .Where(
+                    x => x.Order > loop.LoopStepOrder
+                         && x.Order <= loop.EndOrder
+                         && x.Status is not (AutomationStepStatus.Pending or AutomationStepStatus.Dispatched or AutomationStepStatus.Running)
+                )
+                .ToDictionary(
+                    x => x.Order,
+                    x => new AutomationLoopStepResultState
+                    {
+                        Success = x.Status == AutomationStepStatus.Completed,
+                        Skipped = x.Status == AutomationStepStatus.Skipped,
+                        Result = x.Result.Truncate(AgentRunLimits.MaxOutputSummaryLength),
+                        ErrorMessage = x.ErrorMessage.Truncate(AutomationRunLimits.MaxErrorLength),
+                        Duration = x.Duration ?? TimeSpan.Zero
+                    }
+                )
+        };
+
+    private static void ResetStep(AutomationStepRun step)
+    {
+        step.Status = AutomationStepStatus.Pending;
+        step.Result = null;
+        step.ErrorMessage = null;
+        step.StartTime = null;
+        step.EndTime = null;
+        step.Duration = null;
+        step.NextAttemptTime = DateTime.MaxValue;
+        step.IsCompensation = false;
+    }
+
+    private void ApplyErrorPolicy(AutomationRun run, AutomationStepRun step, DateTime now, StepExecutionMode stepMode)
     {
         switch (step.Step.ErrorPolicy)
         {
             case AutomationStepErrorPolicy.Continue:
-                AdvanceRun(run, now);
+                AdvanceRun(run, now, stepMode);
                 break;
             case AutomationStepErrorPolicy.Compensate
                 when run.Steps.FirstOrDefault(
@@ -441,8 +645,14 @@ public class AutomationDispatchLoop : ITransientDependency
         }
     }
 
-    private void AdvanceRun(AutomationRun run, DateTime now)
+    private void AdvanceRun(AutomationRun run, DateTime now, StepExecutionMode stepMode = StepExecutionMode.Sequential)
     {
+        if (stepMode == StepExecutionMode.Parallel)
+        {
+            AdvanceParallelRun(run, now);
+            return;
+        }
+
         var next = run.Steps
             .Where(x => x.Status == AutomationStepStatus.Pending && !x.IsCompensation)
             .OrderBy(x => x.Order)
@@ -467,6 +677,54 @@ public class AutomationDispatchLoop : ITransientDependency
 
         next.NextAttemptTime = now;
         run.Status = AutomationRunStatus.Running;
+    }
+
+    private void AdvanceParallelRun(AutomationRun run, DateTime now)
+    {
+        foreach (var step in run.Steps.Where(x => x.Status == AutomationStepStatus.Pending && !x.IsCompensation).OrderBy(x => x.Order))
+        {
+            if (step.Step.Dependencies.Count == 0)
+            {
+                step.NextAttemptTime = now;
+                continue;
+            }
+
+            var dependencies = step.Step.Dependencies
+                .Select(order => run.Steps.FirstOrDefault(x => x.Order == order))
+                .ToList();
+
+            if (dependencies.Any(x => x == null || x.Status is AutomationStepStatus.Skipped or AutomationStepStatus.Failed or AutomationStepStatus.Cancelled))
+            {
+                step.Status = AutomationStepStatus.Skipped;
+                step.NextAttemptTime = null;
+                step.EndTime = now;
+                step.ErrorMessage = "Not all dependencies are satisfied.";
+                continue;
+            }
+
+            if (dependencies.All(x => x!.Status == AutomationStepStatus.Completed))
+            {
+                step.NextAttemptTime = now;
+            }
+        }
+
+        if (run.Steps.Any(x => x.Status == AutomationStepStatus.Pending))
+        {
+            run.Status = AutomationRunStatus.Running;
+            return;
+        }
+
+        var failed = run.Steps.LastOrDefault(x => x.Status == AutomationStepStatus.Failed);
+
+        if (failed != null)
+        {
+            FailRun(run, failed.ErrorMessage, now);
+        }
+        else
+        {
+            run.Status = AutomationRunStatus.Completed;
+            CloseRun(run, now);
+        }
     }
 
     private void FailRun(AutomationRun run, string? error, DateTime now)
@@ -557,13 +815,69 @@ public class AutomationDispatchLoop : ITransientDependency
             );
     }
 
-    private static int ResolveLeaseSeconds(AutomationStepRun step) =>
-        Math.Min(step.TimeoutSeconds ?? AgentRunLimits.MaxStepTimeoutSeconds, AgentRunLimits.MaxStepTimeoutSeconds)
-        + AutomationRunLimits.DispatchedLeaseGraceSeconds;
+    // A dispatched step may retry and run goal rounds before it reports, so its lease covers every
+    // attempt; the run deadline still closes the run when the whole budget is spent.
+    private static int ResolveLeaseSeconds(AutomationStepRun step, Automation automation)
+    {
+        var stepTimeout = Math.Min(step.TimeoutSeconds ?? AgentRunLimits.MaxStepTimeoutSeconds, AgentRunLimits.MaxStepTimeoutSeconds);
+        var goalRounds = string.IsNullOrWhiteSpace(step.Step.GoalCondition)
+            ? 0
+            : Math.Clamp(step.Step.MaxGoalRounds ?? 1, 1, AgentRunLimits.MaxStepIterations);
+        var attempts = 1L + Math.Max(automation.MaxRetries, 0) + goalRounds;
 
-    private static AgentStepDispatchDto CreateDispatch(AutomationRun run, AutomationStepRun step, DateTime now)
+        return (int) Math.Min(stepTimeout * attempts, AgentRunLimits.MaxStepTimeoutSeconds * 10L)
+               + AutomationRunLimits.DispatchedLeaseGraceSeconds;
+    }
+
+    private static AgentStepDispatchDto CreateDispatch(
+        AutomationRun run,
+        AutomationStepRun step,
+        Automation automation,
+        DateTime now)
     {
         var remainingSeconds = (int) Math.Max(1, (run.DeadlineUtc - now).TotalSeconds);
+        var loop = AutomationLoopState.Parse(run.LoopState);
+        var isLoopStart = step.Step.LoopEndOrder.HasValue;
+
+        var previousResults = run.Steps
+            .Where(x => x.Status is AutomationStepStatus.Completed or AutomationStepStatus.Skipped)
+            .OrderBy(x => x.Order)
+            .Select(
+                x => new AutomationStepResumeData
+                {
+                    Order = x.Order,
+                    Success = x.Status == AutomationStepStatus.Completed,
+                    Result = x.Result,
+                    ErrorMessage = x.ErrorMessage,
+                    Duration = x.Duration ?? TimeSpan.Zero,
+                    RetryCount = x.AttemptCount
+                }
+            )
+            .ToList();
+
+        // Inside a loop, steps that have not run yet in this iteration still see the previous
+        // iteration's values, exactly like the in-memory step results of the old agent engine.
+        if (loop?.Iterations.LastOrDefault() is { } lastIteration)
+        {
+            foreach (var (order, iterationResult) in lastIteration.StepResults.OrderBy(x => x.Key))
+            {
+                if (previousResults.Any(x => x.Order == order))
+                {
+                    continue;
+                }
+
+                previousResults.Add(
+                    new AutomationStepResumeData
+                    {
+                        Order = order,
+                        Success = iterationResult.Success,
+                        Result = iterationResult.Result,
+                        ErrorMessage = iterationResult.ErrorMessage,
+                        Duration = iterationResult.Duration
+                    }
+                );
+            }
+        }
 
         return new AgentStepDispatchDto
         {
@@ -571,28 +885,51 @@ public class AutomationDispatchLoop : ITransientDependency
             OwnerUserId = run.OwnerUserId,
             AutomationId = run.AutomationId,
             AutomationName = run.AutomationName,
-            AutomationType = run.TriggerType,
+            AutomationType = automation.Type,
             RunId = step.AgentRunId,
             ParentRunId = run.Id,
             Step = MapStep(step.Step),
-            PreviousStepResults = run.Steps
-                .Where(x => x.Status is AutomationStepStatus.Completed or AutomationStepStatus.Skipped)
-                .OrderBy(x => x.Order)
-                .Select(
-                    x => new AutomationStepResumeData
-                    {
-                        Order = x.Order,
-                        Success = true,
-                        Result = x.Result,
-                        Duration = x.Duration ?? TimeSpan.Zero
-                    }
-                )
-                .ToList(),
+            Automation = MapAutomation(run, automation),
+            TriggerEventName = run.TriggerEventName,
+            TriggerEventData = run.TriggerEventData,
+            TriggerParameters = run.TriggerParameters,
+            LoopStepOrder = loop?.LoopStepOrder ?? (isLoopStart ? step.Order : null),
+            LoopEndOrder = loop?.EndOrder ?? step.Step.LoopEndOrder,
+            LoopIterationIndex = loop?.Index ?? (isLoopStart ? 0 : null),
+            LoopMaxIterations = loop?.MaxIterations
+                              ?? (isLoopStart ? Math.Clamp(step.Step.MaxIterations ?? 1, 1, AgentRunLimits.MaxLoopIterations) : null),
+            LoopUntilCondition = loop?.UntilCondition ?? (isLoopStart ? step.Step.UntilCondition : null),
+            LoopIterations = loop?.ToIterationData() ?? [],
+            PreviousStepResults = previousResults,
             MaxModelRequestsPerStep = run.MaxModelRequestsPerStep,
             DryRun = run.IsDryRun,
             TimeoutSeconds = Math.Min(remainingSeconds, step.TimeoutSeconds ?? remainingSeconds)
         };
     }
+
+    private static AutomationDto MapAutomation(AutomationRun run, Automation automation) =>
+        new()
+        {
+            Id = automation.Id,
+            Name = automation.Name,
+            Description = automation.Description,
+            UserId = automation.UserId,
+            Type = automation.Type,
+            Priority = automation.Priority,
+            Status = automation.Status,
+            StepMode = automation.StepMode,
+            ContinueOnStepFailure = automation.ContinueOnStepFailure,
+            MaxRetries = automation.MaxRetries,
+            Timeout = automation.Timeout,
+            MaxTokens = automation.MaxTokens,
+            MaxToolCalls = automation.MaxToolCalls,
+            MaxModelRequestsPerStep = automation.MaxModelRequestsPerStep,
+            MaxConsecutiveFailures = automation.MaxConsecutiveFailures,
+            IsActive = automation.IsActive,
+            DryRun = automation.DryRun,
+            TriggerEventName = automation.TriggerEventName,
+            Steps = run.Steps.OrderBy(x => x.Order).Select(x => MapStep(x.Step)).ToList()
+        };
 
     private static AutomationStepDto MapStep(AutomationStep step) =>
         new()
@@ -607,14 +944,23 @@ public class AutomationDispatchLoop : ITransientDependency
             Dependencies = [.. step.Dependencies],
             ExecutionType = step.ExecutionType,
             ForEachItems = step.ForEachItems,
+            MaxConcurrency = step.MaxConcurrency,
             Condition = step.Condition,
             IsConditionAIAssisted = step.IsConditionAIAssisted,
             TimeoutSeconds = step.TimeoutSeconds,
             ErrorPolicy = step.ErrorPolicy,
-            CompensateStepOrder = step.CompensateStepOrder
+            CompensateStepOrder = step.CompensateStepOrder,
+            LoopEndOrder = step.LoopEndOrder,
+            MaxIterations = step.MaxIterations,
+            UntilCondition = step.UntilCondition,
+            WaitSeconds = step.WaitSeconds,
+            WaitUntilCondition = step.WaitUntilCondition,
+            WaitTimeoutSeconds = step.WaitTimeoutSeconds,
+            GoalCondition = step.GoalCondition,
+            MaxGoalRounds = step.MaxGoalRounds
         };
 
-    private sealed class ClaimedStep(AutomationRun run, AutomationStepRun step, AgentStepDispatchDto dispatch)
+    public sealed class ClaimedStep(AutomationRun run, AutomationStepRun step, AgentStepDispatchDto dispatch)
     {
         public AutomationRun Run { get; } = run;
 

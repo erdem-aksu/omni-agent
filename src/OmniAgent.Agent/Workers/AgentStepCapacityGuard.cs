@@ -11,9 +11,8 @@ public class AgentStepCapacityGuard : ISingletonDependency, IDisposable
 
     public AgentStepCapacityGuard(IConfiguration configuration)
     {
-        _semaphore = new SemaphoreSlim(
-            Math.Clamp(configuration.GetValue("Agent:MaxConcurrentAutomations", 5), 1, 20)
-        );
+        var capacity = Math.Clamp(configuration.GetValue("Agent:MaxConcurrentAutomations", 5), 1, 20);
+        _semaphore = new SemaphoreSlim(capacity);
     }
 
     public bool TryAcquire() => _semaphore.Wait(0);

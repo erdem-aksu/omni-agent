@@ -50,6 +50,11 @@ public class AutomationRun : BasicAggregateRoot<Guid>
 
     public bool IsDryRun { get; set; }
 
+    /// <summary>
+    /// Serialized loop frame while the run is inside a loop, so a restart resumes the same iteration.
+    /// </summary>
+    public string? LoopState { get; set; }
+
     public List<AutomationStepRun> Steps { get; set; } = [];
 
     public AutomationRun()

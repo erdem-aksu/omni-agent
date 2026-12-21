@@ -1,0 +1,30 @@
+using System;
+using System.Collections.Generic;
+
+namespace OmniAgent.Agents;
+
+public class AutomationRunStartInput
+{
+    public Automation Automation { get; set; } = null!;
+
+    public AutomationType TriggerType { get; set; }
+
+    public string? TriggerEventName { get; set; }
+
+    public Dictionary<string, string?> TriggerEventData { get; set; } = [];
+
+    public Dictionary<string, string?> TriggerParameters { get; set; } = [];
+
+    public Guid? ParentRunId { get; set; }
+
+    public Guid? RunId { get; set; }
+
+    /// <summary>
+    /// When true (the default) the run is committed in its own unit of work before returning, so a
+    /// caller that waits for the run can see it from another connection. The scheduler keeps the
+    /// run in its claim transaction instead.
+    /// </summary>
+    public bool CommitImmediately { get; set; } = true;
+
+    public List<AutomationStepResumeData> ResumedSteps { get; set; } = [];
+}

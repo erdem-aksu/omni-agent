@@ -174,6 +174,12 @@ public abstract class AutomationRunTestBase : OmniAgentEntityFrameworkCoreTestBa
             }
         );
 
+    protected Task<AutomationRun?> StartRunAsync(Automation automation, AutomationType triggerType = AutomationType.Manual) =>
+        WithUnitOfWorkAsync(
+            () => ServiceProvider.GetRequiredService<IAutomationRunStarter>()
+                .StartAsync(new AutomationRunStartInput { Automation = automation, TriggerType = triggerType })
+        );
+
     private static AutomationStep EnsureTarget(AutomationStep step, Guid agentId)
     {
         step.TargetAgentId ??= agentId;
@@ -210,13 +216,14 @@ public abstract class AutomationRunTestBase : OmniAgentEntityFrameworkCoreTestBa
             CompensateStepOrder = compensateOrder
         };
 
-    protected static AutomationStepDispatchResult Completed(string result = "done") =>
+    protected static AutomationStepDispatchResult Completed(string result = "done", bool? loopCompleted = null) =>
         AutomationStepDispatchResult.FromStepResult(
             new AgentStepDispatchResultDto
             {
                 Success = true,
                 Status = AgentRunStatus.Completed,
-                Result = result
+                Result = result,
+                LoopCompleted = loopCompleted
             }
         );
 

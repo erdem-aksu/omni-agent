@@ -22,8 +22,6 @@ public interface IAutomationAppService : IApplicationService
 
     Task DeleteAsync(Guid id);
 
-    Task UpdateAutomationForClientAsync(AutomationUpdateForClientDto input);
-
     Task ApprovePlanAsync(Guid id);
 
     Task TriggerManualAutomationAsync(TriggerManualAutomationRequestDto input);

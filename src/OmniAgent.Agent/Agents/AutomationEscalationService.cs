@@ -46,22 +46,6 @@ public class AutomationEscalationService : ITransientDependency
         }
     }
 
-    // The decision does not matter here, so the caller never waits for the approver.
-    public void Notify(AutomationDto automation, string reason) =>
-        _ = Task.Run(
-            async () =>
-            {
-                try
-                {
-                    await RequestAsync(automation, reason);
-                }
-                catch
-                {
-                    // ignore
-                }
-            }
-        );
-
     private Task RequestAsync(AutomationDto automation, string message) =>
         _approvalGate.EnsureApprovedAsync($"Escalation from automation '{automation.Name}': {message}", ApprovalPluginName, TimeoutSeconds);
 }

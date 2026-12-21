@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.SignalR;
 using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Hubs;
-using Shouldly;
 using Xunit;
 
 namespace OmniAgent.Services;
@@ -17,6 +16,7 @@ public class AgentEventHandlerTests
 
     private readonly AgentConnectionManager _connectionManager = new();
     private readonly ISingleClientProxy _agentProxy = Substitute.For<ISingleClientProxy>();
+    private readonly IAutomationRunCanceller _canceller = Substitute.For<IAutomationRunCanceller>();
     private readonly AgentEventHandler _handler;
     private readonly Guid _agentId = Guid.NewGuid();
 
@@ -25,48 +25,18 @@ public class AgentEventHandlerTests
         var hubContext = Substitute.For<IHubContext<AgentHub>>();
         hubContext.Clients.Returns(new SingleAgentHubClients(_agentProxy));
 
-        _handler = new AgentEventHandler(hubContext, _connectionManager, Substitute.For<IAutomationRunCanceller>());
+        _handler = new AgentEventHandler(hubContext, _connectionManager, _canceller);
         _connectionManager.AddConnection(ConnectionId, _agentId, Guid.NewGuid());
     }
 
     [Fact]
-    public async Task Rerun_Should_Send_The_Stored_Trigger_To_The_Agent_Connection()
-    {
-        var automationId = Guid.NewGuid();
-        var eventData = new Dictionary<string, string?> { ["message"] = "hello" };
-        var parameters = new Dictionary<string, string?> { ["Name"] = "Ada" };
-
-        await _handler.HandleEventAsync(
-            new AutomationRerunEventData
-            {
-                AgentId = _agentId,
-                AutomationId = automationId,
-                TriggerEventName = "WebhookReceived",
-                EventData = eventData,
-                Parameters = parameters
-            }
-        );
-
-        await _agentProxy.Received(1).SendCoreAsync(
-            "RerunAutomation",
-            Arg.Is<object?[]>(
-                arguments => arguments.Length == 4
-                             && (Guid) arguments[0]! == automationId
-                             && (string?) arguments[1] == "WebhookReceived"
-                             && arguments[2] == eventData
-                             && arguments[3] == parameters
-            ),
-            Arg.Any<CancellationToken>()
-        );
-    }
-
-    [Fact]
-    public async Task Cancel_Should_Send_The_Run_Id_To_The_Agent_Connection()
+    public async Task Cancel_Should_Cancel_The_Server_Run_And_Send_The_Run_Id_To_The_Agent_Connection()
     {
         var runId = Guid.NewGuid();
 
         await _handler.HandleEventAsync(new AgentRunCancelEventData { AgentId = _agentId, RunId = runId });
 
+        await _canceller.Received(1).CancelByAgentRunAsync(runId);
         await _agentProxy.Received(1).SendCoreAsync(
             "CancelAgentRuns",
             Arg.Is<object?[]>(arguments => arguments.Length == 1 && (Guid?) arguments[0] == runId),
@@ -79,6 +49,7 @@ public class AgentEventHandlerTests
     {
         await _handler.HandleEventAsync(new AgentRunCancelEventData { AgentId = _agentId });
 
+        await _canceller.DidNotReceive().CancelByAgentRunAsync(Arg.Any<Guid>());
         await _agentProxy.Received(1).SendCoreAsync(
             "CancelAgentRuns",
             Arg.Is<object?[]>(arguments => arguments.Length == 1 && arguments[0] == null),
@@ -90,7 +61,6 @@ public class AgentEventHandlerTests
     public async Task Events_Should_Be_Dropped_When_The_Agent_Is_Offline()
     {
         await _handler.HandleEventAsync(new AgentRunCancelEventData { AgentId = Guid.NewGuid(), RunId = Guid.NewGuid() });
-        await _handler.HandleEventAsync(new AutomationRerunEventData { AgentId = Guid.NewGuid(), AutomationId = Guid.NewGuid() });
 
         await _agentProxy.DidNotReceive().SendCoreAsync(
             Arg.Any<string>(),

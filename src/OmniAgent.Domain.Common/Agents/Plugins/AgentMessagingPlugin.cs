@@ -75,6 +75,7 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
         string taskText,
         int depth,
         int timeoutSeconds,
+        Guid? parentRunId = null,
         CancellationToken cancellationToken = default)
     {
         if (_hubBridge == null)
@@ -89,7 +90,7 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
 
         try
         {
-            var preparedJson = await _hubBridge.InvokeAsync("PrepareAutomationDelegation", targetAgentId, depth);
+            var preparedJson = await _hubBridge.InvokeAsync("PrepareAutomationDelegation", targetAgentId, depth, parentRunId);
             prepared = JsonSerializer.Deserialize<AutomationDelegationResult>(preparedJson, DelegationJsonOptions)
                        ?? new AutomationDelegationResult { ErrorMessage = "Error: The delegation preparation returned no result." };
             prepared.ErrorMessage ??= ReadError(preparedJson);
@@ -113,7 +114,8 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
                     taskText,
                     JsonSerializer.Serialize(prepared.Runs),
                     depth,
-                    timeoutSeconds
+                    timeoutSeconds,
+                    parentRunId
                 )
                 .WaitAsync(cancellationToken);
 

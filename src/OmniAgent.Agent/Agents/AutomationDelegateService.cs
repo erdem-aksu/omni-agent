@@ -87,6 +87,7 @@ public class AutomationDelegateService : ITransientDependency
             taskText,
             depth,
             timeoutSeconds,
+            context.ParentRunId,
             cancellationToken
         );
 

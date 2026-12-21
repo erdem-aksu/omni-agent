@@ -32,6 +32,11 @@ public class StepExecutionResult
 
     public List<string> ToolsUsed { get; set; } = [];
 
+    /// <summary>
+    /// Set by a loop end step: true when the loop is finished, false when another iteration is due.
+    /// </summary>
+    public bool? LoopCompleted { get; set; }
+
     public static StepExecutionResult CreateSuccess(string? result = null, TimeSpan? duration = null)
     {
         return new StepExecutionResult

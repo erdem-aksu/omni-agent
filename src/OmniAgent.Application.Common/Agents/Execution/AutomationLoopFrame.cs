@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace OmniAgent.Agents.Execution;
 
 public sealed class AutomationLoopFrame
@@ -13,6 +11,4 @@ public sealed class AutomationLoopFrame
     public string? UntilCondition { get; init; }
 
     public int Index { get; set; }
-
-    public List<AutomationLoopIteration> Iterations { get; } = [];
 }
