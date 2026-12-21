@@ -1,0 +1,39 @@
+using System.Threading.Tasks;
+using OmniAgent.Agents;
+using Volo.Abp.DependencyInjection;
+using Volo.Abp.EventBus.Distributed;
+
+namespace OmniAgent.Services;
+
+public class AgentChatCommandHandler : IDistributedEventHandler<AgentChatCommandEto>, ITransientDependency
+{
+    private readonly AgentChatService _chatService;
+
+    public AgentChatCommandHandler(AgentChatService chatService)
+    {
+        _chatService = chatService;
+    }
+
+    public async Task HandleEventAsync(AgentChatCommandEto eventData)
+    {
+        switch (eventData.Type)
+        {
+            case AgentChatCommandType.SendSessionMessage:
+            case AgentChatCommandType.SendDirectMessage:
+                await _chatService.SendChatMessageAsync(
+                    eventData.AgentId,
+                    eventData.SessionId,
+                    eventData.Message ?? string.Empty,
+                    eventData.History,
+                    eventData.Attachment
+                );
+                break;
+            case AgentChatCommandType.CancelMessage:
+                await _chatService.CancelChatMessageAsync(eventData.SessionId, eventData.AgentId);
+                break;
+            case AgentChatCommandType.ClearSession:
+                await _chatService.ClearChatSessionAsync(eventData.SessionId, eventData.AgentId);
+                break;
+        }
+    }
+}

@@ -173,14 +173,14 @@ public class AgentRealTimeListenerManager : ITransientDependency
     {
         try
         {
-            var webAccessToken = await _authenticationService.GetAccessTokenAsync(_identityClientOptions.IdentityClients.GetOrDefault("Web")!);
+            var accessToken = await _authenticationService.GetAccessTokenAsync(_identityClientOptions.IdentityClients.GetOrDefault("Default")!);
 
             _hubConnection = new HubConnectionBuilder()
                 .WithUrl(
-                    _configuration["App:WebUrl"]?.RemovePostFix("/") + _configuration["App:AgentHubPath"]?.EnsureStartsWith('/') + $"?agentId={Worker.Agent.Id}",
+                    _configuration["RemoteServices:Default:BaseUrl"]?.RemovePostFix("/") + _configuration["App:AgentHubPath"]?.EnsureStartsWith('/') + $"?agentId={Worker.Agent.Id}",
                     options =>
                     {
-                        options.AccessTokenProvider = () => Task.FromResult(webAccessToken)!;
+                        options.AccessTokenProvider = () => Task.FromResult(accessToken)!;
                         options.Headers[AgentClientConsts.HeaderName] = _configuration["Agent:ClientToken"] ?? string.Empty;
                     }
                 )

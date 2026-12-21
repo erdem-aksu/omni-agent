@@ -13,19 +13,20 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Localization;
 using NSubstitute;
 using OmniAgent.Agents;
-using OmniAgent.Blazor.Services;
 using OmniAgent.Localization;
+using OmniAgent.Services;
 using OmniAgent.Permissions;
 using Shouldly;
 using Volo.Abp;
 using Volo.Abp.Clients;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Linq;
 using Volo.Abp.Uow;
 using Xunit;
 
-namespace OmniAgent.Blazor.Hubs;
+namespace OmniAgent.Hubs;
 
 public class AgentHubTests
 {
@@ -355,6 +356,42 @@ public class AgentHubTests
         result.Status.ShouldBe(AgentRunStatus.TimedOut);
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("ExecuteStepTimedOut");
         await proxy.Received(1).SendCoreAsync("CancelAgentRuns", Arg.Any<object?[]>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_valid_agent_token_should_register_the_connection_and_publish_presence()
+    {
+        var agentId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers[AgentClientConsts.HeaderName] = "agent-token";
+        var features = new FeatureCollection();
+        features.Set<IHttpContextFeature>(new TestHttpContextFeature { HttpContext = httpContext });
+        _context.Features.Returns(features);
+        _asyncExecuter.FirstOrDefaultAsync(Arg.Any<IQueryable<AgentClientIdentity>>())
+            .Returns(new AgentClientIdentity(agentId, userId));
+        var eventBus = Substitute.For<IDistributedEventBus>();
+        var hub = new AgentHub(
+            new AgentChatService(Substitute.For<IHubContext<AgentHub>>(), _connectionManager, eventBus),
+            _connectionManager,
+            new AgentActivityRegistry(),
+            null!
+        )
+        {
+            Context = _context,
+            Clients = _clients,
+            Groups = Substitute.For<IGroupManager>(),
+            LazyServiceProvider = _lazyServiceProvider
+        };
+
+        await hub.OnConnectedAsync();
+
+        _connectionManager.GetConnectionId(agentId).ShouldBe(ConnectionId);
+        await eventBus.Received(1).PublishAsync(
+            Arg.Is<AgentPresenceEto>(x => x.AgentId == agentId && x.UserId == userId && x.IsConnected),
+            Arg.Any<bool>(),
+            Arg.Any<bool>()
+        );
     }
 
     private static ISingleClientProxy CreateTargetProxy(

@@ -21,6 +21,7 @@ using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApplicationModels;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
@@ -35,6 +36,7 @@ using OmniAgent.Data;
 using OmniAgent.ElasticSearch;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.EventLogs;
+using OmniAgent.Hubs;
 using OmniAgent.Localization;
 using OmniAgent.Services;
 using OmniAgent.Swagger;
@@ -52,16 +54,19 @@ using Volo.Abp.AspNetCore.Mvc.ApplicationConfigurations;
 using Volo.Abp.AspNetCore.Mvc.Libs;
 using Volo.Abp.AspNetCore.Mvc.Localization;
 using Volo.Abp.AspNetCore.Serilog;
+using Volo.Abp.AspNetCore.SignalR;
 using Volo.Abp.AspNetCore.VirtualFileSystem;
 using Volo.Abp.Auditing;
 using Volo.Abp.Autofac;
 using Volo.Abp.BackgroundJobs;
+using Volo.Abp.BackgroundWorkers;
 using Volo.Abp.BlobStoring;
 using Volo.Abp.BlobStoring.FileSystem;
 using Volo.Abp.BlobStoring.Minio;
 using Volo.Abp.Caching;
 using Volo.Abp.Caching.StackExchangeRedis;
 using Volo.Abp.DistributedLocking;
+using Volo.Abp.EventBus.RabbitMq;
 using Volo.Abp.ExceptionHandling;
 using Volo.Abp.Identity.AspNetCore;
 using Volo.Abp.Modularity;
@@ -83,7 +88,9 @@ namespace OmniAgent;
     typeof(AbpAspNetCoreSerilogModule),
     typeof(AbpOpenIddictAspNetCoreModule),
     typeof(AbpExceptionHandlingModule),
-    typeof(AbpCachingStackExchangeRedisModule)
+    typeof(AbpCachingStackExchangeRedisModule),
+    typeof(AbpAspNetCoreSignalRModule),
+    typeof(AbpEventBusRabbitMqModule)
 )]
 public class OmniAgentHttpApiInternalHostModule : AbpModule
 {
@@ -167,6 +174,14 @@ public class OmniAgentHttpApiInternalHostModule : AbpModule
         context.Services.AddRazorComponents()
             .AddInteractiveServerComponents();
         context.Services.AddHealthChecks();
+
+        Configure<HubOptions>(
+            options =>
+            {
+                options.MaximumReceiveMessageSize = 1024 * 1024;
+                options.DisableImplicitFromServicesParameters = true;
+            }
+        );
 
         ConfigureUrls(configuration);
         ConfigureConventionalControllers();
@@ -578,6 +593,9 @@ public class OmniAgentHttpApiInternalHostModule : AbpModule
     public override async Task OnPostApplicationInitializationAsync(ApplicationInitializationContext context)
     {
         await InitializeBackgroundJobsAsync(context);
+
+        var backgroundWorkerManager = context.ServiceProvider.GetRequiredService<IBackgroundWorkerManager>();
+        await backgroundWorkerManager.AddAsync(context.ServiceProvider.GetRequiredService<AutomationDispatchWorker>());
     }
 
     private async Task InitializeBackgroundJobsAsync(ApplicationInitializationContext context)

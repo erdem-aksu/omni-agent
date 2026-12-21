@@ -32,6 +32,8 @@
   <ItemGroup>
     <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="Volo.Abp.AspNetCore.Mvc" />
+    <PackageReference Include="Volo.Abp.AspNetCore.SignalR" />
+    <PackageReference Include="Volo.Abp.EventBus.RabbitMQ" />
     <PackageReference Include="Volo.Abp.Autofac" />
     <PackageReference Include="Volo.Abp.Caching.StackExchangeRedis" />
     <PackageReference Include="Volo.Abp.AspNetCore.Serilog" />

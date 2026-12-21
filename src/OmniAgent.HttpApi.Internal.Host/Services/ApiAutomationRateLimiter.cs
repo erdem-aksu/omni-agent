@@ -2,7 +2,7 @@ using System;
 using System.Threading.RateLimiting;
 using Volo.Abp.DependencyInjection;
 
-namespace OmniAgent.Blazor.Services;
+namespace OmniAgent.Services;
 
 public class ApiAutomationRateLimiter : ISingletonDependency, IDisposable
 {

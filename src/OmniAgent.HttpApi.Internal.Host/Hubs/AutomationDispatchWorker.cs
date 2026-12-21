@@ -7,7 +7,7 @@ using OmniAgent.Agents;
 using Volo.Abp.BackgroundWorkers;
 using Volo.Abp.DistributedLocking;
 
-namespace OmniAgent.Blazor.Hubs;
+namespace OmniAgent.Hubs;
 
 public class AutomationDispatchWorker : BackgroundWorkerBase
 {

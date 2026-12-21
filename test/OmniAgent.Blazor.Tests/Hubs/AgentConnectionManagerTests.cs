@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using OmniAgent.Blazor.Hubs;
 using Shouldly;
 using Xunit;
 

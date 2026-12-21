@@ -14,7 +14,7 @@ using Volo.Abp.Authorization;
 using Volo.Abp.Authorization.Permissions;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
-using Volo.Abp.EventBus.Local;
+using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Identity;
 using Volo.Abp.Security.Claims;
 using Xunit;
@@ -405,7 +405,7 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     private IDisposable Subscribe<TEvent>(Action<TEvent> capture) where TEvent : class =>
-        ServiceProvider.GetRequiredService<ILocalEventBus>()
+        ServiceProvider.GetRequiredService<IDistributedEventBus>()
             .Subscribe<TEvent>(
                 eventData =>
                 {

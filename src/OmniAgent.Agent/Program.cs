@@ -43,10 +43,7 @@ builder.ConfigureAppConfiguration((_, configuration) =>
                  "Agent:ClientToken",
                  "RemoteServices:Default:BaseUrl",
                  "IdentityClients:Default:Authority",
-                 "IdentityClients:Default:ClientSecret",
-                 "IdentityClients:Web:Authority",
-                 "IdentityClients:Web:ClientSecret",
-                 "App:WebUrl"
+                 "IdentityClients:Default:ClientSecret"
              })
     {
         var value = Environment.GetEnvironmentVariable(key.Replace(":", "__"));

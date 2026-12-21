@@ -94,7 +94,7 @@ public class AgentMcpAppService : OmniAgentAppService, IAgentMcpAppService
             return null;
         }
 
-        var redirectUri = $"{_configuration["App:SelfUrl"]!.TrimEnd('/')}/api/integration/mcp/auth";
+        var redirectUri = $"{(_configuration["App:InternalApiUrl"] ?? _configuration["App:SelfUrl"])!.TrimEnd('/')}/api/integration/mcp/auth";
         var registrationRequest = new
         {
             redirect_uris = new[] { redirectUri },

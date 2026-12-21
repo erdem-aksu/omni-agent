@@ -15,18 +15,18 @@ using Microsoft.Extensions.Caching.Distributed;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using OmniAgent.Agents;
-using OmniAgent.Blazor.Hubs;
-using OmniAgent.Blazor.Services;
+using OmniAgent.Hubs;
+using OmniAgent.Services;
 using Volo.Abp.DistributedLocking;
 using Volo.Abp.Caching;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Localization;
 
-namespace OmniAgent.Blazor.Controllers;
+namespace OmniAgent.Controllers;
 
 [Route("api/integration")]
 [RemoteService(AllowedNames = [OmniAgentRemoteServiceConsts.RemoteServiceName, OmniAgentRemoteServiceConsts.RemotePublicServiceName])]
-public class IntegrationController : OmniAgentControllerBase
+public class IntegrationController : OmniAgentController
 {
     private readonly IRepository<Automation, Guid> _agentAutomationRepository;
     private readonly IHubContext<AgentHub> _hubContext;

@@ -10,16 +10,16 @@ using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
-using OmniAgent.Blazor.Services;
 using OmniAgent.Chats;
 using OmniAgent.Localization;
 using OmniAgent.Permissions;
+using OmniAgent.Services;
 using Volo.Abp;
 using Volo.Abp.AspNetCore.SignalR;
 using Volo.Abp.Clients;
 using Volo.Abp.Domain.Repositories;
 
-namespace OmniAgent.Blazor.Hubs;
+namespace OmniAgent.Hubs;
 
 [Authorize(OmniAgentPermissions.AgentApp.Default)]
 public class AgentHub : AbpHub
@@ -28,7 +28,7 @@ public class AgentHub : AbpHub
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    private readonly ChatService _chatService;
+    private readonly AgentChatService _chatService;
     private readonly AgentConnectionManager _connectionManager;
     private readonly AgentActivityRegistry _activityRegistry;
     private readonly AgentDisconnectHandler _disconnectHandler;
@@ -38,7 +38,7 @@ public class AgentHub : AbpHub
     private IStringLocalizer Localizer => LazyServiceProvider.LazyGetRequiredService<IStringLocalizer<OmniAgentResource>>();
 
     public AgentHub(
-        ChatService chatService,
+        AgentChatService chatService,
         AgentConnectionManager connectionManager,
         AgentActivityRegistry activityRegistry,
         AgentDisconnectHandler disconnectHandler)
@@ -63,7 +63,7 @@ public class AgentHub : AbpHub
         try
         {
             var replacedConnectionId = _connectionManager.AddConnection(Context.ConnectionId, agent.Id, agent.UserId);
-            _chatService.NotifyAgentConnected(agent.Id);
+            await _chatService.NotifyAgentConnectedAsync(agent.Id, agent.UserId);
 
             if (replacedConnectionId != null)
             {
@@ -102,48 +102,70 @@ public class AgentHub : AbpHub
 
         if (_connectionManager.RemoveConnection(Context.ConnectionId) && info != null)
         {
+            await _chatService.NotifyAgentDisconnectedAsync(info.Value.AgentId, info.Value.UserId);
             _disconnectHandler.Schedule(info.Value.AgentId);
         }
 
         await base.OnDisconnectedAsync(exception);
     }
 
-    public Task<bool> SendChatResponse(string agentId, string response, string sessionId) =>
-        IsCallerAgent(agentId)
-            ? _chatService.SendChatResponseToUser(agentId, response, sessionId)
-            : Task.FromResult(false);
+    public async Task<bool> SendChatResponse(string agentId, string response, string sessionId)
+    {
+        if (!TryGetCallerAgent(agentId, out var id))
+        {
+            return false;
+        }
 
-    public Task<bool> SendChatStreamChunk(string agentId, string chunk, string sessionId) =>
-        IsCallerAgent(agentId)
-            ? _chatService.SendChatStreamChunkToUser(agentId, chunk, sessionId)
-            : Task.FromResult(false);
+        await _chatService.SendChatResponseToUserAsync(id, response, sessionId);
 
-    public Task<bool> SendChatStreamEnd(string agentId, string sessionId) =>
-        IsCallerAgent(agentId)
-            ? _chatService.SendChatStreamEndToUser(agentId, sessionId)
-            : Task.FromResult(false);
+        return true;
+    }
+
+    public async Task<bool> SendChatStreamChunk(string agentId, string chunk, string sessionId)
+    {
+        if (!TryGetCallerAgent(agentId, out var id))
+        {
+            return false;
+        }
+
+        await _chatService.SendChatStreamChunkToUserAsync(id, chunk, sessionId);
+
+        return true;
+    }
+
+    public async Task<bool> SendChatStreamEnd(string agentId, string sessionId)
+    {
+        if (!TryGetCallerAgent(agentId, out var id))
+        {
+            return false;
+        }
+
+        await _chatService.SendChatStreamEndToUserAsync(id, sessionId);
+
+        return true;
+    }
 
     public async Task SendImageResponse(string agentId, string imageData, string sessionId)
     {
-        if (IsCallerAgent(agentId))
+        if (TryGetCallerAgent(agentId, out var id))
         {
-            await _chatService.SendImageResponseToUser(agentId, imageData, sessionId);
+            await _chatService.SendImageResponseToUserAsync(id, imageData, sessionId);
         }
     }
 
     public async Task SendTypingIndicator(string agentId, string sessionId)
     {
-        if (IsCallerAgent(agentId))
+        if (TryGetCallerAgent(agentId, out var id))
         {
-            await _chatService.SendTypingIndicatorToUser(agentId, sessionId);
+            await _chatService.SendTypingIndicatorToUserAsync(id, sessionId);
         }
     }
 
     public async Task SendImageGenerationStatus(string agentId, string status, string sessionId)
     {
-        if (IsCallerAgent(agentId))
+        if (TryGetCallerAgent(agentId, out var id))
         {
-            await _chatService.SendImageGenerationStatusToUser(agentId, status, sessionId);
+            await _chatService.SendImageGenerationStatusToUserAsync(id, status, sessionId);
         }
     }
 
@@ -213,9 +235,9 @@ public class AgentHub : AbpHub
 
     public async Task SendToolActivity(string agentId, string sessionId, string payloadJson)
     {
-        if (IsCallerAgent(agentId))
+        if (TryGetCallerAgent(agentId, out var id))
         {
-            await _chatService.SendToolActivityToUser(agentId, sessionId, payloadJson);
+            await _chatService.SendToolActivityToUserAsync(id, sessionId, payloadJson);
         }
     }
 
@@ -234,8 +256,8 @@ public class AgentHub : AbpHub
         return false;
     }
 
-    private bool IsCallerAgent(string agentId) =>
-        Guid.TryParse(agentId, out var id) && _connectionManager.GetUserAndAgentId(Context.ConnectionId)?.AgentId == id;
+    private bool TryGetCallerAgent(string agentId, out Guid id) =>
+        Guid.TryParse(agentId, out id) && _connectionManager.GetUserAndAgentId(Context.ConnectionId)?.AgentId == id;
 
     public async Task ReportAgentActivity(string payloadJson)
     {
@@ -257,6 +279,7 @@ public class AgentHub : AbpHub
 
             activity.AgentId = info.Value.AgentId;
             _activityRegistry.Report(activity);
+            await _chatService.NotifyActivityAsync(activity);
         }
         catch
         {
@@ -759,7 +782,7 @@ public class AgentHub : AbpHub
                     ? $"[Agent task completed]\nTask: {task.TaskText}\nResult from {completed.ToAgentName}:\n{result}\nBriefly report the result to the user."
                     : $"[Agent task failed]\nTask: {task.TaskText}\nError from {completed.ToAgentName}: {errorMessage}\nInform the user about the failure.";
 
-                await _chatService.SendChatMessageToSessionAsync(task.ChatSessionId.Value, task.FromAgentId, prompt, null, null);
+                await _chatService.SendChatMessageAsync(task.FromAgentId, task.ChatSessionId.Value, prompt, null, null);
             }
         }
         catch

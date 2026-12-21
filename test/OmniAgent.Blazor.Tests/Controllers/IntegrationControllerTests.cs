@@ -11,16 +11,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Distributed;
 using NSubstitute;
-using OmniAgent.Blazor.Services;
+using OmniAgent.Services;
 using OmniAgent.Agents;
-using OmniAgent.Blazor.Hubs;
+using OmniAgent.Hubs;
 using Shouldly;
 using Volo.Abp.Caching;
 using Volo.Abp.DistributedLocking;
 using Volo.Abp.Domain.Repositories;
 using Xunit;
 
-namespace OmniAgent.Blazor.Controllers;
+namespace OmniAgent.Controllers;
 
 public class IntegrationControllerTests
 {

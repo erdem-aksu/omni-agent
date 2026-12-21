@@ -12,7 +12,7 @@ using Volo.Abp.Auditing;
 using Volo.Abp.Authorization;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
-using Volo.Abp.EventBus.Local;
+using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Settings;
 using Volo.Abp.Users;
 
@@ -24,20 +24,20 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
     private readonly IRepository<Automation, Guid> _automationRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly AgentAccessPolicy _agentAccessPolicy;
-    private readonly ILocalEventBus _localEventBus;
+    private readonly IDistributedEventBus _distributedEventBus;
 
     public AgentRunAppService(
         IRepository<AgentRun, Guid> automationRunRepository,
         IRepository<Automation, Guid> automationRepository,
         IRepository<Agent, Guid> agentRepository,
         AgentAccessPolicy agentAccessPolicy,
-        ILocalEventBus localEventBus)
+        IDistributedEventBus distributedEventBus)
     {
         _automationRunRepository = automationRunRepository;
         _automationRepository = automationRepository;
         _agentRepository = agentRepository;
         _agentAccessPolicy = agentAccessPolicy;
-        _localEventBus = localEventBus;
+        _distributedEventBus = distributedEventBus;
     }
 
     [Authorize]
@@ -112,7 +112,7 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
             await _automationRunRepository.UpdateAsync(run, autoSave: true);
         }
 
-        await _localEventBus.PublishAsync(new AgentRunCancelEventData { AgentId = run.AgentId, RunId = run.Id }, false);
+        await _distributedEventBus.PublishAsync(new AgentRunCancelEventData { AgentId = run.AgentId, RunId = run.Id }, false);
     }
 
     [Authorize]
@@ -140,7 +140,7 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
 
         await _automationRunRepository.UpdateManyAsync(runs, autoSave: true);
 
-        await _localEventBus.PublishAsync(new AgentRunCancelEventData { AgentId = agentId }, false);
+        await _distributedEventBus.PublishAsync(new AgentRunCancelEventData { AgentId = agentId }, false);
     }
 
     [Authorize(OmniAgentPermissions.AgentApp.Default)]

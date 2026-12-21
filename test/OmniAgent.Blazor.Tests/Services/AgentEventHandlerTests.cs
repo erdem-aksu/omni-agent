@@ -5,11 +5,11 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using NSubstitute;
 using OmniAgent.Agents;
-using OmniAgent.Blazor.Hubs;
+using OmniAgent.Hubs;
 using Shouldly;
 using Xunit;
 
-namespace OmniAgent.Blazor.Services;
+namespace OmniAgent.Services;
 
 public class AgentEventHandlerTests
 {

@@ -44,6 +44,7 @@
   <ItemGroup>
     <PackageReference Include="Riok.Mapperly" PrivateAssets="All" />
     <PackageReference Include="Volo.Abp.Caching.StackExchangeRedis" />
+    <PackageReference Include="Volo.Abp.EventBus.RabbitMQ" />
     <PackageReference Include="Volo.Abp.Identity.AspNetCore" />
     <PackageReference Include="Volo.Abp.Swashbuckle" />
     <PackageReference Include="Volo.Abp.OpenIddict.AspNetCore" />

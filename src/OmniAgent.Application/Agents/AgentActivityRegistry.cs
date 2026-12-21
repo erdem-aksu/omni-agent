@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Concurrent;
-using OmniAgent.Agents;
 using Volo.Abp.DependencyInjection;
 
-namespace OmniAgent.Blazor.Services;
+namespace OmniAgent.Agents;
 
 public class AgentActivityRegistry : ISingletonDependency
 {

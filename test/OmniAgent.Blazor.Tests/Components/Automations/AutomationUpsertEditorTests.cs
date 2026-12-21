@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Bunit;
 using FluentValidation;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
@@ -31,6 +32,7 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
     public AutomationUpsertEditorTests()
     {
         ((IServiceCollection) Services).AddSingleton<IAbpLazyServiceProvider>(sp => new AbpLazyServiceProvider(sp));
+        ((IServiceCollection) Services).AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         ((IServiceCollection) Services).AddSingleton<IStringLocalizer<OmniAgentResource>>(new TestStringLocalizer<OmniAgentResource>());
         ((IServiceCollection) Services).AddSingleton<IUserExceptionInformer>(_userExceptionInformer);
 

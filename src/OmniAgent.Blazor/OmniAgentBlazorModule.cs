@@ -43,7 +43,6 @@ using OmniAgent.Blazor.Bundling;
 using OmniAgent.Blazor.Components;
 using OmniAgent.Blazor.Controllers;
 using OmniAgent.Blazor.Filters;
-using OmniAgent.Blazor.Hubs;
 using OmniAgent.Blazor.Menus;
 using OmniAgent.Blazor.Routing;
 using OmniAgent.Blazor.Services;
@@ -77,7 +76,6 @@ using Volo.Abp.AspNetCore.Mvc.UI.Bundling;
 using Volo.Abp.AspNetCore.Mvc.UI.Theme.Shared.Bundling;
 using Volo.Abp.AspNetCore.Mvc.UI.Theming;
 using Volo.Abp.AspNetCore.Serilog;
-using Volo.Abp.AspNetCore.SignalR;
 using Volo.Abp.AspNetCore.VirtualFileSystem;
 using Volo.Abp.Auditing;
 using Volo.Abp.Autofac;
@@ -89,6 +87,7 @@ using Volo.Abp.BlobStoring.Minio;
 using Volo.Abp.Caching;
 using Volo.Abp.Caching.StackExchangeRedis;
 using Volo.Abp.DistributedLocking;
+using Volo.Abp.EventBus.RabbitMq;
 using Volo.Abp.ExceptionHandling;
 using Volo.Abp.Http;
 using Volo.Abp.Identity.AspNetCore;
@@ -121,7 +120,7 @@ namespace OmniAgent.Blazor;
     typeof(AbpOpenIddictAspNetCoreModule),
     typeof(AbpExceptionHandlingModule),
     typeof(AbpCachingStackExchangeRedisModule),
-    typeof(AbpAspNetCoreSignalRModule)
+    typeof(AbpEventBusRabbitMqModule)
 )]
 public class OmniAgentBlazorModule : AbpModule
 {
@@ -868,9 +867,6 @@ public class OmniAgentBlazorModule : AbpModule
 
         await backgroundWorkerManager.AddAsync(
             context.ServiceProvider.GetRequiredService<ApprovalChannelWorker>()
-        );
-        await backgroundWorkerManager.AddAsync(
-            context.ServiceProvider.GetRequiredService<AutomationDispatchWorker>()
         );
     }
 

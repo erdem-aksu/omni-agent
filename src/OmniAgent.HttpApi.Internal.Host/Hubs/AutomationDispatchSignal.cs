@@ -3,7 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Volo.Abp.DependencyInjection;
 
-namespace OmniAgent.Blazor.Hubs;
+namespace OmniAgent.Hubs;
 
 /// <summary>
 /// Wakes the dispatch loop when a target agent connects, so a pending step does not wait for the next poll.

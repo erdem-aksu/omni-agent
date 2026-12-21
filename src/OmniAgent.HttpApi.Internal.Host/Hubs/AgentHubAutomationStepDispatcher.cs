@@ -11,7 +11,7 @@ using OmniAgent.Localization;
 using Volo.Abp;
 using Volo.Abp.DependencyInjection;
 
-namespace OmniAgent.Blazor.Hubs;
+namespace OmniAgent.Hubs;
 
 public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITransientDependency
 {

@@ -14,7 +14,7 @@ using Volo.Abp;
 using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
-using Volo.Abp.EventBus.Local;
+using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Localization;
 using Volo.Abp.Security.Encryption;
 using Volo.Abp.Users;
@@ -28,7 +28,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     private readonly IRepository<AgentRun, Guid> _automationRunRepository;
     private readonly IStringEncryptionService _stringEncryptionService;
     private readonly IAutomationPlanningService _agentAutomationPlanningService;
-    private readonly ILocalEventBus _localEventBus;
+    private readonly IDistributedEventBus _distributedEventBus;
     private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly IAgentDelegationTargetResolver _agentDelegationTargetResolver;
 
@@ -38,7 +38,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         IRepository<AgentRun, Guid> automationRunRepository,
         IStringEncryptionService stringEncryptionService,
         IAutomationPlanningService agentAutomationPlanningService,
-        ILocalEventBus localEventBus,
+        IDistributedEventBus distributedEventBus,
         AgentAccessPolicy agentAccessPolicy,
         IAgentDelegationTargetResolver agentDelegationTargetResolver)
     {
@@ -49,7 +49,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         _automationRunRepository = automationRunRepository;
         _stringEncryptionService = stringEncryptionService;
         _agentAutomationPlanningService = agentAutomationPlanningService;
-        _localEventBus = localEventBus;
+        _distributedEventBus = distributedEventBus;
     }
 
     [Authorize]
@@ -319,7 +319,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var automation = await PrepareTriggerAsync(await GetTriggerAccessAsync(), input.AutomationId, manualOnly: true);
 
-        await _localEventBus.PublishAsync(
+        await _distributedEventBus.PublishAsync(
             new AutomationManualTriggerEventData
             {
                 AgentId = automation.AgentId,
@@ -341,7 +341,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
 
-        await _localEventBus.PublishAsync(
+        await _distributedEventBus.PublishAsync(
             new AutomationRerunEventData
             {
                 AgentId = automation.AgentId,
@@ -394,7 +394,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         // The resumed run keeps the parent's trigger input but starts with a fresh timeout and budget,
         // because it only performs the remaining steps and the parent's consumed time and tokens are not tracked per step.
-        await _localEventBus.PublishAsync(
+        await _distributedEventBus.PublishAsync(
             new AutomationResumeEventData
             {
                 AgentId = automation.AgentId,

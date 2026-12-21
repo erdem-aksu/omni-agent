@@ -703,11 +703,12 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
         foreach (var savedAttachment in savedAttachments)
         {
-            var payload = new ChatService.ChatAttachmentPayload(
-                savedAttachment.Content,
-                savedAttachment.FileName ?? string.Empty,
-                savedAttachment.ContentType.ToString()
-            );
+            var payload = new AgentChatAttachmentEto
+            {
+                DataUrl = savedAttachment.Content,
+                FileName = savedAttachment.FileName ?? string.Empty,
+                ContentType = savedAttachment.ContentType.ToString()
+            };
 
             anySent = (await DeliverToTargetsAsync(sessionId, effectiveTargets, savedAttachment.Id, string.Empty, history, payload)).Count > 0 || anySent;
         }
@@ -726,7 +727,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         Guid messageId,
         string message,
         List<string> history,
-        ChatService.ChatAttachmentPayload? attachment)
+        AgentChatAttachmentEto? attachment)
     {
         var sentTargets = new HashSet<Guid>();
 
@@ -927,11 +928,12 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         }
         else
         {
-            var attachment = new ChatService.ChatAttachmentPayload(
-                message.Content,
-                message.FileName ?? string.Empty,
-                message.ContentType.ToString()
-            );
+            var attachment = new AgentChatAttachmentEto
+            {
+                DataUrl = message.Content,
+                FileName = message.FileName ?? string.Empty,
+                ContentType = message.ContentType.ToString()
+            };
 
             messageSent = (await DeliverToTargetsAsync(
                 session.Id,
@@ -1340,13 +1342,14 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                         : ResolveTargets(session, pendingMessage.ContentType == ChatMessageContentType.Text ? pendingMessage.Content : string.Empty);
 
                     var history = BuildHistoryFromDto(session.Messages, pendingMessage.CreationTime, session.Mode == ChatSessionMode.Multi);
-                    ChatService.ChatAttachmentPayload? attachment = pendingMessage.ContentType == ChatMessageContentType.Text
+                    AgentChatAttachmentEto? attachment = pendingMessage.ContentType == ChatMessageContentType.Text
                         ? null
-                        : new ChatService.ChatAttachmentPayload(
-                            pendingMessage.Content,
-                            pendingMessage.FileName ?? string.Empty,
-                            pendingMessage.ContentType.ToString()
-                        );
+                        : new AgentChatAttachmentEto
+                        {
+                            DataUrl = pendingMessage.Content,
+                            FileName = pendingMessage.FileName ?? string.Empty,
+                            ContentType = pendingMessage.ContentType.ToString()
+                        };
 
                     var sentAny = false;
 

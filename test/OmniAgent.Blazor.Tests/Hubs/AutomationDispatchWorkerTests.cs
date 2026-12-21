@@ -6,7 +6,7 @@ using Volo.Abp.DependencyInjection;
 using Volo.Abp.DistributedLocking;
 using Xunit;
 
-namespace OmniAgent.Blazor.Hubs;
+namespace OmniAgent.Hubs;
 
 public class AutomationDispatchWorkerTests : OmniAgentTestBase<OmniAgentTestBaseModule>
 {

@@ -3,10 +3,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using OmniAgent.Agents;
-using OmniAgent.Blazor.Hubs;
+using OmniAgent.Hubs;
 using Volo.Abp.DependencyInjection;
 
-namespace OmniAgent.Blazor.Services;
+namespace OmniAgent.Services;
 
 [ExposeServices(typeof(IAgentMcpStdioTester))]
 public class AgentHubMcpStdioTester : IAgentMcpStdioTester, ITransientDependency

@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.SignalR;
 using Volo.Abp.AspNetCore.SignalR.Auditing;
 using Volo.Abp.DependencyInjection;
 
-namespace OmniAgent.Blazor.Filters;
+namespace OmniAgent.Filters;
 
 [ExposeServices(typeof(AbpAuditHubFilter))]
 public class NullAuditHubFilter : AbpAuditHubFilter, IScopedDependency

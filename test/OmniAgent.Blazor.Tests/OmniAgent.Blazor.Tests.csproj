@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OmniAgent.Blazor\OmniAgent.Blazor.csproj" />
+    <ProjectReference Include="..\..\src\OmniAgent.HttpApi.Internal.Host\OmniAgent.HttpApi.Internal.Host.csproj" />
     <ProjectReference Include="..\OmniAgent.TestBase\OmniAgent.TestBase.csproj" />
   </ItemGroup>
 

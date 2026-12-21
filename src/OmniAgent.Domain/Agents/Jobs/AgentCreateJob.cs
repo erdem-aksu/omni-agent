@@ -174,7 +174,6 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
             if (!string.IsNullOrEmpty(clientSecret))
             {
                 containerEnv.Add($"IdentityClients__Default__ClientSecret={clientSecret}");
-                containerEnv.Add($"IdentityClients__Web__ClientSecret={clientSecret}");
             }
 
             var nodeToken = _stringEncryptionService.Decrypt(agent.Node.Token);
@@ -182,12 +181,6 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
             if (!string.IsNullOrEmpty(nodeToken))
             {
                 containerEnv.Add($"Agent__NodeToken={NodeTokens.DeriveAgentToken(nodeToken, agent.Id)}");
-            }
-
-            if (!string.IsNullOrWhiteSpace(agent.Node.WebEndpoint))
-            {
-                containerEnv.Add($"App__WebUrl={agent.Node.WebEndpoint}");
-                containerEnv.Add($"IdentityClients__Web__Authority={agent.Node.WebEndpoint}");
             }
 
             var dockerNetwork = agent.Node.DockerNetwork;

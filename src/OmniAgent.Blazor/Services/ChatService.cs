@@ -1,44 +1,47 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using OmniAgent.Blazor.Hubs;
+using OmniAgent.Agents;
 using OmniAgent.Chats;
 using Volo.Abp.DependencyInjection;
+using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Threading;
 
 namespace OmniAgent.Blazor.Services;
 
+/// <summary>
+/// The user interface side of a chat: keeps the open session connections and publishes commands for the agent host.
+/// </summary>
 public class ChatService : ISingletonDependency, IDisposable
 {
-    private readonly IHubContext<AgentHub> _hubContext;
-    private readonly AgentConnectionManager _connectionManager;
+    private readonly IDistributedEventBus _eventBus;
+    private readonly AgentActivityRegistry _activityRegistry;
     private readonly ILogger<ChatService> _logger;
     private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly Dictionary<string, ChatConnection> _sessions = new();
+    private readonly ConcurrentDictionary<Guid, bool> _agentPresence = new();
     private readonly ConcurrentDictionary<string, StringBuilder> _unseenStreams = new();
     private readonly object _lockObject = new();
     private readonly AbpAsyncTimer _sessionCleanupTimer;
     private readonly TimeSpan _sessionTimeout = TimeSpan.FromHours(2);
 
     public ChatService(
-        IHubContext<AgentHub> hubContext,
-        AgentConnectionManager connectionManager,
+        IDistributedEventBus eventBus,
         AbpAsyncTimer sessionCleanupTimer,
         AgentActivityRegistry activityRegistry,
         IServiceScopeFactory serviceScopeFactory,
         ILogger<ChatService> logger)
     {
+        _eventBus = eventBus;
+        _activityRegistry = activityRegistry;
         _logger = logger;
         _serviceScopeFactory = serviceScopeFactory;
-        _hubContext = hubContext;
-        _connectionManager = connectionManager;
         _sessionCleanupTimer = sessionCleanupTimer;
         activityRegistry.Updated += activity => AgentActivityUpdated?.Invoke(activity);
 
@@ -49,7 +52,7 @@ public class ChatService : ISingletonDependency, IDisposable
 
     public event Action<Guid>? AgentConnected;
 
-    public event Action<OmniAgent.Agents.AgentActivityDto>? AgentActivityUpdated;
+    public event Action<AgentActivityDto>? AgentActivityUpdated;
 
     public event Action<Guid>? AgentDisconnected;
 
@@ -57,9 +60,8 @@ public class ChatService : ISingletonDependency, IDisposable
 
     public void NotifyAgentDisconnected(Guid agentId) => AgentDisconnected?.Invoke(agentId);
 
-    public bool IsAgentOnline(Guid agentId) => _connectionManager.GetConnectionId(agentId) != null;
-
-    public record ChatAttachmentPayload(string DataUrl, string FileName, string ContentType);
+    // A restarted web host has no presence information yet; an agent is assumed online until told otherwise.
+    public bool IsAgentOnline(Guid agentId) => !_agentPresence.TryGetValue(agentId, out var isConnected) || isConnected;
 
     public Guid RegisterSessionConnection(
         Guid sessionId,
@@ -125,7 +127,7 @@ public class ChatService : ISingletonDependency, IDisposable
         Guid agentId,
         string message,
         IReadOnlyList<string>? history = null,
-        ChatAttachmentPayload? attachment = null)
+        AgentChatAttachmentEto? attachment = null)
     {
         ChatConnection? connection;
 
@@ -145,8 +147,7 @@ public class ChatService : ISingletonDependency, IDisposable
             connection.LastActivity = DateTime.UtcNow;
         }
 
-        var connectionId = _connectionManager.GetConnectionId(connection.AgentId);
-        if (connectionId == null)
+        if (!IsAgentOnline(agentId))
         {
             return false;
         }
@@ -156,7 +157,14 @@ public class ChatService : ISingletonDependency, IDisposable
             return false;
         }
 
-        await SendToAgentAsync(connectionId, connection.SessionId, message, history, attachment);
+        await PublishCommandAsync(
+            AgentChatCommandType.SendSessionMessage,
+            agentId,
+            sessionId,
+            message,
+            history,
+            attachment
+        );
 
         return true;
     }
@@ -166,40 +174,39 @@ public class ChatService : ISingletonDependency, IDisposable
         Guid sessionId,
         string message,
         IReadOnlyList<string>? history = null,
-        ChatAttachmentPayload? attachment = null)
+        AgentChatAttachmentEto? attachment = null)
     {
-        var connectionId = _connectionManager.GetConnectionId(agentId);
-        if (connectionId == null)
+        if (!IsAgentOnline(agentId))
         {
             return false;
         }
 
-        await SendToAgentAsync(connectionId, sessionId, message, history, attachment);
+        await PublishCommandAsync(
+            AgentChatCommandType.SendDirectMessage,
+            agentId,
+            sessionId,
+            message,
+            history,
+            attachment
+        );
 
         return true;
     }
 
     public async Task<bool> CancelChatMessageToSessionAsync(Guid sessionId, Guid agentId)
     {
-        var connectionId = _connectionManager.GetConnectionId(agentId);
-        if (connectionId == null)
+        if (!IsAgentOnline(agentId))
         {
             return false;
         }
 
-        await _hubContext.Clients.Client(connectionId).SendAsync("CancelChatMessage", sessionId.ToString());
+        await PublishCommandAsync(AgentChatCommandType.CancelMessage, agentId, sessionId);
 
         return true;
     }
 
-    public async Task ClearAgentChatSessionAsync(Guid sessionId, Guid agentId)
-    {
-        var connectionId = _connectionManager.GetConnectionId(agentId);
-        if (connectionId != null)
-        {
-            await _hubContext.Clients.Client(connectionId).SendAsync("ClearChatSession", sessionId.ToString());
-        }
-    }
+    public Task ClearAgentChatSessionAsync(Guid sessionId, Guid agentId) =>
+        PublishCommandAsync(AgentChatCommandType.ClearSession, agentId, sessionId);
 
     public async Task<bool> SendChatResponseToUser(string agentId, string response, string sessionId)
     {
@@ -332,6 +339,54 @@ public class ChatService : ISingletonDependency, IDisposable
         return true;
     }
 
+    public void HandlePresence(AgentPresenceEto presence)
+    {
+        _agentPresence[presence.AgentId] = presence.IsConnected;
+
+        if (presence.IsConnected)
+        {
+            NotifyAgentConnected(presence.AgentId);
+        }
+        else
+        {
+            _activityRegistry.Remove(presence.AgentId);
+            NotifyAgentDisconnected(presence.AgentId);
+        }
+    }
+
+    public Task HandleAgentEventAsync(AgentChatEventEto agentEvent) =>
+        agentEvent.Type switch
+        {
+            AgentChatEventType.ChatResponse => SendChatResponseToUser(agentEvent.AgentId.ToString(), agentEvent.Content ?? string.Empty, agentEvent.SessionId),
+            AgentChatEventType.ChatStreamChunk => SendChatStreamChunkToUser(agentEvent.AgentId.ToString(), agentEvent.Content ?? string.Empty, agentEvent.SessionId),
+            AgentChatEventType.ChatStreamEnd => SendChatStreamEndToUser(agentEvent.AgentId.ToString(), agentEvent.SessionId),
+            AgentChatEventType.ImageResponse => SendImageResponseToUser(agentEvent.AgentId.ToString(), agentEvent.Content ?? string.Empty, agentEvent.SessionId),
+            AgentChatEventType.TypingIndicator => SendTypingIndicatorToUser(agentEvent.AgentId.ToString(), agentEvent.SessionId),
+            AgentChatEventType.ImageGenerationStatus => SendImageGenerationStatusToUser(agentEvent.AgentId.ToString(), agentEvent.Content ?? string.Empty, agentEvent.SessionId),
+            AgentChatEventType.ToolActivity => SendToolActivityToUser(agentEvent.AgentId.ToString(), agentEvent.SessionId, agentEvent.Content ?? "{}"),
+            AgentChatEventType.PendingAction => Guid.TryParse(agentEvent.SessionId, out var sessionId) ? NotifyPendingActionAsync(sessionId) : Task.CompletedTask,
+            _ => Task.CompletedTask
+        };
+
+    private Task PublishCommandAsync(
+        AgentChatCommandType type,
+        Guid agentId,
+        Guid sessionId,
+        string? message = null,
+        IReadOnlyList<string>? history = null,
+        AgentChatAttachmentEto? attachment = null) =>
+        _eventBus.PublishAsync(
+            new AgentChatCommandEto
+            {
+                Type = type,
+                AgentId = agentId,
+                SessionId = sessionId,
+                Message = message,
+                History = history?.ToList(),
+                Attachment = attachment
+            }
+        );
+
     private static string GetKey(Guid sessionId, Guid agentId) => $"{sessionId:N}:{agentId:N}";
 
     private async Task<bool> IsAgentUsableInSessionAsync(Guid sessionId, Guid agentId)
@@ -368,25 +423,6 @@ public class ChatService : ISingletonDependency, IDisposable
             _logger.LogError(ex, "Failed to save chat message for agent {AgentId} session {SessionId}", agentId, sessionId);
 
             return false;
-        }
-    }
-
-    private async Task SendToAgentAsync(string connectionId, Guid sessionId, string message, IReadOnlyList<string>? history, ChatAttachmentPayload? attachment)
-    {
-        var client = _hubContext.Clients.Client(connectionId);
-
-        if (history is { Count: > 0 })
-        {
-            await client.SendAsync("SeedChatHistory", sessionId.ToString(), JsonSerializer.Serialize(history));
-        }
-
-        if (attachment != null)
-        {
-            await client.SendAsync("ReceiveChatAttachment", attachment.DataUrl, attachment.FileName, attachment.ContentType, sessionId.ToString());
-        }
-        else
-        {
-            await client.SendAsync("ReceiveChatMessage", message, sessionId.ToString());
         }
     }
 

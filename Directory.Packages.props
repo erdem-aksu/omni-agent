@@ -210,6 +210,8 @@
     <PackageVersion Include="Volo.Abp.OpenIddict.AspNetCore" Version="$(VoloAbpVersion)" />
     <PackageVersion Include="Volo.Abp.Autofac" Version="$(VoloAbpVersion)" />
     <PackageVersion Include="Volo.Abp.AspNetCore.Serilog" Version="$(VoloAbpVersion)" />
+    <PackageVersion Include="Volo.Abp.AspNetCore.SignalR" Version="$(VoloAbpVersion)" />
+    <PackageVersion Include="Volo.Abp.EventBus.RabbitMQ" Version="$(VoloAbpVersion)" />
     <PackageVersion Include="Volo.Abp.AspNetCore.Components.Server" Version="$(VoloAbpVersion)" />
     <PackageVersion Include="Volo.Abp.AspNetCore.Mvc.UI.Bundling" Version="$(VoloAbpVersion)" />
     <PackageVersion Include="Volo.Abp.AspNetCore.Mvc" Version="$(VoloAbpVersion)" />

@@ -8,7 +8,7 @@ using OmniAgent.Nodes;
 using Shouldly;
 using Volo.Abp;
 using Volo.Abp.Domain.Repositories;
-using Volo.Abp.EventBus.Local;
+using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Identity;
 using Xunit;
 
@@ -134,7 +134,7 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     private IDisposable Subscribe<TEvent>(Action<TEvent> capture) where TEvent : class =>
-        ServiceProvider.GetRequiredService<ILocalEventBus>()
+        ServiceProvider.GetRequiredService<IDistributedEventBus>()
             .Subscribe<TEvent>(
                 eventData =>
                 {

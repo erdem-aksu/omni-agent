@@ -11,7 +11,7 @@ using Shouldly;
 using Volo.Abp;
 using Xunit;
 
-namespace OmniAgent.Blazor.Hubs;
+namespace OmniAgent.Hubs;
 
 public class AgentHubAutomationStepDispatcherTests
 {

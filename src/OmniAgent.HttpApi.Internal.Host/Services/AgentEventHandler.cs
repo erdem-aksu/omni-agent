@@ -2,17 +2,17 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using OmniAgent.Agents;
-using OmniAgent.Blazor.Hubs;
+using OmniAgent.Hubs;
 using Volo.Abp.DependencyInjection;
-using Volo.Abp.EventBus;
+using Volo.Abp.EventBus.Distributed;
 
-namespace OmniAgent.Blazor.Services;
+namespace OmniAgent.Services;
 
 public class AgentEventHandler :
-    ILocalEventHandler<AutomationManualTriggerEventData>,
-    ILocalEventHandler<AgentRunCancelEventData>,
-    ILocalEventHandler<AutomationRerunEventData>,
-    ILocalEventHandler<AutomationResumeEventData>,
+    IDistributedEventHandler<AutomationManualTriggerEventData>,
+    IDistributedEventHandler<AgentRunCancelEventData>,
+    IDistributedEventHandler<AutomationRerunEventData>,
+    IDistributedEventHandler<AutomationResumeEventData>,
     ITransientDependency
 {
     private IHubContext<AgentHub> HubContext { get; }

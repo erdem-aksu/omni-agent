@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.Configuration;
 using Microsoft.JSInterop;
 using MudBlazor;
 using OmniAgent.Agents;
@@ -30,6 +31,9 @@ namespace OmniAgent.Blazor.Components.Pages.Automations;
 
 public partial class AutomationUpsert
 {
+    [Inject]
+    private IConfiguration Configuration { get; set; } = null!;
+
     [Inject]
     private IValidator<AutomationUpsertDto> Validator { get; set; } = null!;
 
@@ -1435,7 +1439,7 @@ public partial class AutomationUpsert
     {
         if (EditingEntity.Id.HasValue)
         {
-            return NavigationManager.ToAbsoluteUri($"/api/integration/agent/execute/{EditingEntity.Id.Value}").ToString();
+            return $"{GetInternalApiUrl()}/api/integration/agent/execute/{EditingEntity.Id.Value}";
         }
 
         return string.Empty;
@@ -1445,11 +1449,14 @@ public partial class AutomationUpsert
     {
         if (EditingEntity.Id.HasValue)
         {
-            return NavigationManager.ToAbsoluteUri($"/api/integration/webhook/{EditingEntity.Id.Value}").ToString();
+            return $"{GetInternalApiUrl()}/api/integration/webhook/{EditingEntity.Id.Value}";
         }
 
         return string.Empty;
     }
+
+    private string GetInternalApiUrl() =>
+        (Configuration["App:InternalApiUrl"] ?? NavigationManager.BaseUri).RemovePostFix("/");
 
     private async Task HandleFileUpload(InputFileChangeEventArgs e, AutomationStepParameterDto param)
     {
