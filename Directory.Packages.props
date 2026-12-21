@@ -10,10 +10,10 @@
     <!-- Microsoft/System packages -->
     <MicrosoftExtensionsVersion>11.0.1</MicrosoftExtensionsVersion>
     <MicrosoftAspNetCoreVersion>11.0.1</MicrosoftAspNetCoreVersion>
-    <MicrosoftEntityFrameworkCoreVersion>11.0.0</MicrosoftEntityFrameworkCoreVersion>
+    <MicrosoftEntityFrameworkCoreVersion>11.0.1</MicrosoftEntityFrameworkCoreVersion>
     <MicrosoftSemanticKernelVersion>1.83.0</MicrosoftSemanticKernelVersion>
     <MicrosoftSemanticKernelPreviewVersion>1.80.0</MicrosoftSemanticKernelPreviewVersion>
-    <SystemPackagesVersion>11.0.0</SystemPackagesVersion>
+    <SystemPackagesVersion>11.0.1</SystemPackagesVersion>
     <!-- ABP Framework -->
     <VoloAbpVersion>11.0.1</VoloAbpVersion>
   </PropertyGroup>
@@ -124,7 +124,7 @@
     <PackageVersion Include="Microsoft.AspNetCore.Authorization" Version="$(MicrosoftAspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Cryptography.Internal" Version="$(MicrosoftAspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Cryptography.KeyDerivation" Version="$(MicrosoftAspNetCoreVersion)" />
-    <PackageVersion Include="Microsoft.AspNetCore.DataProtection.StackExchangeRedis" Version="$(MicrosoftAspNetCoreVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="$(MicrosoftAspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Components" Version="$(MicrosoftAspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.Authorization" Version="$(MicrosoftAspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.Forms" Version="$(MicrosoftAspNetCoreVersion)" />

@@ -1,4 +1,5 @@
 using System;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -32,7 +33,8 @@ namespace OmniAgent.EntityFrameworkCore;
 public class OmniAgentDbContext :
     AbpDbContext<OmniAgentDbContext>,
     IIdentityDbContext,
-    ISettingManagementDbContext
+    ISettingManagementDbContext,
+    IDataProtectionKeyContext
 {
     public DbSet<IdentityUser> Users { get; set; }
     public DbSet<IdentityRole> Roles { get; set; }
@@ -47,6 +49,7 @@ public class OmniAgentDbContext :
     public DbSet<SettingDefinitionRecord> SettingDefinitionRecords { get; set; } = null!;
 
     public DbSet<EventLog> EventLogs { get; set; } = null!;
+    public DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = null!;
     public DbSet<Node> Nodes { get; set; } = null!;
     public DbSet<NodeRegistrationToken> NodeRegistrationTokens { get; set; } = null!;
     public DbSet<Agent> Agents { get; set; } = null!;
@@ -130,6 +133,14 @@ public class OmniAgentDbContext :
                         ob.OwnsOne(e => e.Properties);
                     }
                 );
+            }
+        );
+
+        modelBuilder.Entity<DataProtectionKey>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "DataProtectionKeys", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
             }
         );
 

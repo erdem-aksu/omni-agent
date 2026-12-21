@@ -35,7 +35,7 @@
     <PackageReference Include="Serilog.Sinks.Elasticsearch" />
     <PackageReference Include="FluentValidation.AspNetCore" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
-    <PackageReference Include="Microsoft.AspNetCore.DataProtection.StackExchangeRedis" />
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" />
     <PackageReference Include="DistributedLock.Redis" />
     <PackageReference Include="QRCoder" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />

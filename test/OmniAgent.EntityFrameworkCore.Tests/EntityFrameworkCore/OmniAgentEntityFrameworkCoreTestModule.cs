@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -41,6 +43,9 @@ public class OmniAgentEntityFrameworkCoreTestModule : AbpModule
             options.IsDynamicSettingStoreEnabled = false;
         });
         context.Services.AddAlwaysDisableUnitOfWorkTransaction();
+
+        context.Services.AddDataProtection()
+            .PersistKeysToDbContext<OmniAgentDbContext>();
 
         ConfigureInMemorySqlite(context.Services);
     }

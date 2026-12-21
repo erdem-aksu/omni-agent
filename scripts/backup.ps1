@@ -9,8 +9,8 @@
     from -ConnectionString or the OMNIAGENT_BACKUP_CONNECTION environment variable,
     so no secret is stored in this script.
 
-    This script only backs up the database. Blob storage, Redis (data protection
-    keys) and certificates are separate copies; see docs/backup-restore.md.
+    This script only backs up the database. Blob storage and certificates are
+    separate copies; see docs/backup-restore.md.
 
     Exit codes:
         0  Backup written and old files pruned

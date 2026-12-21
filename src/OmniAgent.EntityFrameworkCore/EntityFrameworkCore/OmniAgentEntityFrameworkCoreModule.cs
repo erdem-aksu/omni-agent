@@ -1,5 +1,6 @@
 using System;
 using EFCoreSecondLevelCacheInterceptor;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -91,7 +92,8 @@ public class OmniAgentEntityFrameworkCoreModule : AbpModule
                     typeof(EntityChange),
                     typeof(EntityPropertyChange),
                     typeof(EventLog),
-                    typeof(ResourceShare)
+                    typeof(ResourceShare),
+                    typeof(DataProtectionKey)
                 );
                 options.ConfigureLogging(true);
                 options.SkipCacheInvalidationCommands(

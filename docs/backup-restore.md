@@ -8,12 +8,12 @@ A self-hosted OmniAgent installation keeps its state in several places, so a dat
 | --- | --- | --- |
 | PostgreSQL database `OmniAgent` | `dbdata` volume of the `postgresql` service (or your own PostgreSQL server) | Users, agents, automations, runs, audit and application logs and the encrypted credentials are gone. This is the only copy of most of the data. |
 | Blob storage | FileSystem: `blobdata` volume, mounted at `/app/blob-storage`. MinIO: the bucket on `miniodata` | Uploaded files, knowledge-base documents, skill files and attachments disappear. The database keeps their names and URLs, so the app then shows broken files. |
-| Data protection keys | Redis key `OmniAgent-Protection-Keys` (in the `redisdata` volume), protected with `certificates/encryption-certificate.pfx` | Sign-in cookies, antiforgery tokens and pending 2FA or password-reset flows stop working. The app creates new keys on start and everyone signs in again. |
+| Data protection keys | `DataProtectionKeys` table in the PostgreSQL database `OmniAgent`, encrypted with `certificates/encryption-certificate.pfx` | Sign-in cookies, antiforgery tokens and pending 2FA or password-reset flows stop working. The app creates new keys on start and everyone signs in again. |
 | Certificates and configuration | `certificates/encryption-certificate.pfx`, `certificates/signing-certificate.pfx`, `etc/docker/.env` (or the `appsettings.secrets.json` files of a source install) | OpenIddict tokens become invalid, the protection keys cannot be decrypted, and `StringEncryption:DefaultPassPhrase` is gone. Encrypted values in a database dump are then unreadable. |
 | Qdrant (optional) | `qdrantdata` volume, only in the full profile | Knowledge-base vectors are gone. They can be rebuilt by indexing the documents again, but that costs embedding calls. |
 | Optional | Traefik `acme.json`, Elasticsearch logs, the workers' `appsettings.secrets.json` and node token files | TLS certificates are re-issued, logs are lost, workers need new tokens. |
 
-Redis also holds cache entries, distributed locks and SignalR state; losing those is harmless. Only the data protection keys matter.
+Redis also holds cache entries, distributed locks, Hangfire job state and SignalR state; losing those is harmless, because the data protection keys now live in the database.
 
 Take backups in a short maintenance window when you can: `pg_dump` is consistent on its own, but blob files are not part of its snapshot, so a dump and a blob copy taken minutes apart can disagree.
 
@@ -69,17 +69,6 @@ docker run --rm -v omniagent_qdrantdata:/data:ro -v "$BACKUP_DIR":/backup \
 
 Stop the `qdrant` container first (or use its snapshot API) so the files are consistent.
 
-### Redis (data protection keys)
-
-```bash
-$COMPOSE stop redis
-docker run --rm -v omniagent_redisdata:/data:ro -v "$BACKUP_DIR":/backup \
-  alpine tar czf /backup/redisdata-$STAMP.tgz -C /data .
-$COMPOSE start redis
-```
-
-The infrastructure compose file gives Redis no volume, so in the full deployment these keys disappear whenever the container is recreated. Add a `redisdata` volume if you want sessions to survive that.
-
 ### Certificates and secrets
 
 ```bash
@@ -106,7 +95,7 @@ When no PostgreSQL client is installed on the host (a NAS that only runs Docker)
 ./scripts/backup.ps1 -DockerContainer <postgres-container> -RetentionCount 14
 ```
 
-Find the container with `docker ps --filter name=postgresql`. The script does not copy blobs, Redis or certificates; use the commands above or your volume backup tool for those.
+Find the container with `docker ps --filter name=postgresql`. The script does not copy blobs or certificates; use the commands above or your volume backup tool for those.
 
 ## Restoring
 
@@ -151,20 +140,7 @@ docker run --rm -v omniagent_blobdata:/data alpine ls -ln /data | head
 
 If everything belongs to root, the app can read but not overwrite the files; fix the owner to the user the containers run as.
 
-### 4. Restore Redis (optional)
-
-Only needed to bring the old protection keys back:
-
-```bash
-$COMPOSE stop redis
-docker run --rm -v omniagent_redisdata:/data -v "$BACKUP_DIR":/backup \
-  alpine sh -c 'rm -rf /data/* && tar xzf /backup/redisdata-<stamp>.tgz -C /data'
-$COMPOSE start redis
-```
-
-If in doubt, skip this: the app regenerates keys and users sign in again.
-
-### 5. Restore certificates and configuration
+### 4. Restore certificates and configuration
 
 ```bash
 age -d -o config.tgz "$BACKUP_DIR/config-<stamp>.tgz.age"
@@ -174,7 +150,7 @@ rm config.tgz
 
 Use the `.env` and certificates from around the time of the dump. If the encryption passphrase changed after it was taken, the encrypted values in the dump cannot be read; keep the old passphrase.
 
-### 6. Start and check
+### 5. Start and check
 
 ```bash
 $COMPOSE up -d
@@ -226,7 +202,7 @@ $COMPOSE exec -T postgresql pg_restore --list < "$BACKUP_DIR/OmniAgent-$STAMP.du
 
 - **A database without its blobs.** The restore succeeds, but uploads and knowledge-base documents are missing. Back both up at the same time.
 - **A dump without the passphrase or certificates.** The database restores, but API keys, plugin tokens and MCP headers stay encrypted garbage, and clients cannot sign in.
-- **Redis from another point in time.** Old protection keys with a new database (or the reverse) log everyone out or fail to decrypt. Skipping Redis is usually safer than mixing.
+- **Protection keys without their certificate.** The `DataProtectionKeys` rows are part of the database dump, but the encryption certificate is not. If the restored certificate is not the one from around the dump, the keys cannot be decrypted and everyone signs in again.
 - **pg_dump / pg_restore version mismatch.** A dump from a newer PostgreSQL cannot be restored into an older server, and a newer `pg_dump` may emit options an older `pg_restore` does not understand. Run both inside the postgres container, or install the matching client.
 - **Restoring while the app runs.** Open connections, locks and workers write into the database while it is being replaced. Stop the web app, the internal API and the workers.
 - **Wrong volume name.** `<project>_blobdata` differs when `COMPOSE_PROJECT_NAME` changed; check `docker volume ls`.

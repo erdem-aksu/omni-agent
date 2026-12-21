@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <PackageReference Include="EFCoreSecondLevelCacheInterceptor" />
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" />
   </ItemGroup>
 
   <ItemGroup>

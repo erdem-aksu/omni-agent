@@ -149,8 +149,8 @@ services:
   redis:
     image: redis:alpine
     restart: unless-stopped
-    # --appendonly + the redisdata volume persisting /data keeps the
-    # DataProtection keys (stored in Redis) across container recreation.
+    # --appendonly + the redisdata volume persisting /data keeps Hangfire jobs,
+    # cache entries and distributed locks across container recreation.
     command: redis-server --requirepass ${APP_REDIS_PASSWORD} --appendonly yes
     environment:
       # Only used by the healthcheck below.

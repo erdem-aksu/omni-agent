@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Localization;
@@ -406,8 +407,7 @@ public class OmniAgentHttpApiInternalHostModule : AbpModule
             OpenIddictCertificateLoader.Load(configuration, hostingEnvironment.ContentRootPath, OpenIddictCertificateLoader.EncryptionCertificateFileName, keyStorage)
         );
 
-        var redis = ConnectionMultiplexer.Connect(configuration["Redis:Configuration"]!);
-        dataProtectionBuilder.PersistKeysToStackExchangeRedis(redis, "OmniAgent-Protection-Keys");
+        dataProtectionBuilder.PersistKeysToDbContext<OmniAgentDbContext>();
     }
 
     private void ConfigureDistributedLocking(ServiceConfigurationContext context, IConfiguration configuration)
@@ -580,12 +580,12 @@ public class OmniAgentHttpApiInternalHostModule : AbpModule
     public override async Task OnPreApplicationInitializationAsync(ApplicationInitializationContext context)
     {
         await context.ServiceProvider
-            .GetRequiredService<DataProtectionKeyInitializer>()
-            .EnsureKeysAsync();
-
-        await context.ServiceProvider
             .GetRequiredService<OmniAgentDbMigrationService>()
             .MigrateAsync();
+
+        await context.ServiceProvider
+            .GetRequiredService<DataProtectionKeyInitializer>()
+            .EnsureKeysAsync();
 
         context.ServiceProvider.GetRequiredService<JobStorage>();
     }
