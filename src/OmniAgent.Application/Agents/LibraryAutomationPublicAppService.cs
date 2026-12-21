@@ -158,7 +158,9 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
 
         foreach (var entry in template.Automations)
         {
-            var automationUpsert = ToAutomationUpsertDto(ObjectMapper.Map<LibraryAutomationEntry, AutomationDto>(entry));
+            var automationUpsert = ToAutomationUpsertDto(
+                ObjectMapper.Map<Automation, AutomationDto>(ObjectMapper.Map<LibraryAutomationEntry, Automation>(entry))
+            );
 
             foreach (var step in automationUpsert.Steps.Where(
                          x => x.TargetAgentId == null && AutomationStepTargetRules.RequiresTargetAgent(x.ExecutionType, x.LoopEndOrder)
