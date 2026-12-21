@@ -22,10 +22,10 @@ public class ChatService : ISingletonDependency, IDisposable
 {
     private readonly IDistributedEventBus _eventBus;
     private readonly AgentActivityRegistry _activityRegistry;
+    private readonly IAgentPresenceStore _presenceStore;
     private readonly ILogger<ChatService> _logger;
     private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly Dictionary<string, ChatConnection> _sessions = new();
-    private readonly ConcurrentDictionary<Guid, bool> _agentPresence = new();
     private readonly ConcurrentDictionary<string, StringBuilder> _unseenStreams = new();
     private readonly Dictionary<string, long> _lastStreamSequences = new();
     private readonly object _streamSequenceLock = new();
@@ -37,11 +37,13 @@ public class ChatService : ISingletonDependency, IDisposable
         IDistributedEventBus eventBus,
         AbpAsyncTimer sessionCleanupTimer,
         AgentActivityRegistry activityRegistry,
+        IAgentPresenceStore presenceStore,
         IServiceScopeFactory serviceScopeFactory,
         ILogger<ChatService> logger)
     {
         _eventBus = eventBus;
         _activityRegistry = activityRegistry;
+        _presenceStore = presenceStore;
         _logger = logger;
         _serviceScopeFactory = serviceScopeFactory;
         _sessionCleanupTimer = sessionCleanupTimer;
@@ -62,8 +64,10 @@ public class ChatService : ISingletonDependency, IDisposable
 
     public void NotifyAgentDisconnected(Guid agentId) => AgentDisconnected?.Invoke(agentId);
 
-    // A restarted web host has no presence information yet; an agent is assumed online until told otherwise.
-    public bool IsAgentOnline(Guid agentId) => !_agentPresence.TryGetValue(agentId, out var isConnected) || isConnected;
+    public Task<AgentPresenceStatus> GetAgentPresenceAsync(Guid agentId) => _presenceStore.GetStatusAsync(agentId);
+
+    public async Task<bool> IsAgentOnlineAsync(Guid agentId) =>
+        await GetAgentPresenceAsync(agentId) == AgentPresenceStatus.Online;
 
     public Guid RegisterSessionConnection(
         Guid sessionId,
@@ -151,7 +155,7 @@ public class ChatService : ISingletonDependency, IDisposable
             connection.LastActivity = DateTime.UtcNow;
         }
 
-        if (!IsAgentOnline(agentId))
+        if (!await IsAgentOnlineAsync(agentId))
         {
             return false;
         }
@@ -180,7 +184,7 @@ public class ChatService : ISingletonDependency, IDisposable
         IReadOnlyList<string>? history = null,
         AgentChatAttachmentEto? attachment = null)
     {
-        if (!IsAgentOnline(agentId))
+        if (!await IsAgentOnlineAsync(agentId))
         {
             return false;
         }
@@ -199,7 +203,7 @@ public class ChatService : ISingletonDependency, IDisposable
 
     public async Task<bool> CancelChatMessageToSessionAsync(Guid sessionId, Guid agentId)
     {
-        if (!IsAgentOnline(agentId))
+        if (!await IsAgentOnlineAsync(agentId))
         {
             return false;
         }
@@ -343,19 +347,22 @@ public class ChatService : ISingletonDependency, IDisposable
         return true;
     }
 
-    public void HandlePresence(AgentPresenceEto presence)
+    public async Task HandlePresenceAsync(AgentPresenceEto presence)
     {
-        _agentPresence[presence.AgentId] = presence.IsConnected;
-
         if (presence.IsConnected)
         {
             NotifyAgentConnected(presence.AgentId);
+            return;
         }
-        else
+
+        // Another connection of the same agent may still be alive on another host.
+        if (await IsAgentOnlineAsync(presence.AgentId))
         {
-            _activityRegistry.Remove(presence.AgentId);
-            NotifyAgentDisconnected(presence.AgentId);
+            return;
         }
+
+        _activityRegistry.Remove(presence.AgentId);
+        NotifyAgentDisconnected(presence.AgentId);
     }
 
     public Task HandleAgentEventAsync(AgentChatEventEto agentEvent)

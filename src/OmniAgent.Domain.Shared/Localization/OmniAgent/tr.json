@@ -243,6 +243,7 @@
     "ChatAgentDisconnected": "Ajanın bağlantısı koptu. Yanıt yarıda kaldı ve bekleyen onaylar iptal edildi.",
     "ChatAgentNotRunning": "Bu ajan çalışmıyor. Başlatılana kadar mesajlar iletilemez.",
     "ChatAgentOffline": "Bu ajan şu an bağlı değil. Mesajlar yeniden bağlandığında iletilir.",
+    "ChatAgentPresenceUnknown": "Bu ajanın bağlantı durumu henüz bilinmiyor.",
     "ChatAgentWebChatNotEnabled": "Bu aracıda Web Sohbeti eklentisi etkin değil.",
     "ChatApprovalTitle": "Onay gerekiyor",
     "ChatAttachFile": "Dosya ekle",

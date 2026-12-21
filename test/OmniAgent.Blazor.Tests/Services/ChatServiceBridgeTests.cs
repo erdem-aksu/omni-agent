@@ -20,6 +20,7 @@ public class ChatServiceBridgeTests
 {
     private readonly IDistributedEventBus _eventBus = Substitute.For<IDistributedEventBus>();
     private readonly AgentActivityRegistry _activityRegistry = new();
+    private readonly IAgentPresenceStore _presenceStore = Substitute.For<IAgentPresenceStore>();
     private readonly AbpAsyncTimer _sessionCleanupTimer = new();
     private readonly ChatService _chatService;
     private readonly Guid _agentId = Guid.NewGuid();
@@ -31,35 +32,55 @@ public class ChatServiceBridgeTests
             _eventBus,
             _sessionCleanupTimer,
             _activityRegistry,
+            _presenceStore,
             new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             Substitute.For<ILogger<ChatService>>()
         );
     }
 
     [Fact]
-    public void A_connected_presence_event_should_mark_the_agent_online_and_notify_the_ui()
+    public async Task A_connected_presence_event_should_notify_the_ui()
     {
         var connected = new List<Guid>();
         _chatService.AgentConnected += connected.Add;
 
-        _chatService.HandlePresence(new AgentPresenceEto { AgentId = _agentId, IsConnected = true });
+        await _chatService.HandlePresenceAsync(new AgentPresenceEto { AgentId = _agentId, IsConnected = true });
 
-        _chatService.IsAgentOnline(_agentId).ShouldBeTrue();
         connected.ShouldBe([_agentId]);
     }
 
     [Fact]
-    public void A_disconnected_presence_event_should_mark_the_agent_offline_and_notify_the_ui()
+    public async Task A_disconnected_presence_event_should_clear_the_activity_and_notify_the_ui()
     {
         var disconnected = new List<Guid>();
         _chatService.AgentDisconnected += disconnected.Add;
         _activityRegistry.Report(new AgentActivityDto { AgentId = _agentId });
+        _presenceStore.GetStatusAsync(_agentId).Returns(AgentPresenceStatus.Offline);
 
-        _chatService.HandlePresence(new AgentPresenceEto { AgentId = _agentId, IsConnected = false });
+        await _chatService.HandlePresenceAsync(new AgentPresenceEto { AgentId = _agentId, IsConnected = false });
 
-        _chatService.IsAgentOnline(_agentId).ShouldBeFalse();
         disconnected.ShouldBe([_agentId]);
         _activityRegistry.Get(_agentId).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_disconnected_presence_event_should_be_ignored_while_another_connection_is_online()
+    {
+        var disconnected = new List<Guid>();
+        _chatService.AgentDisconnected += disconnected.Add;
+        _presenceStore.GetStatusAsync(_agentId).Returns(AgentPresenceStatus.Online);
+
+        await _chatService.HandlePresenceAsync(new AgentPresenceEto { AgentId = _agentId, IsConnected = false });
+
+        disconnected.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_agent_with_unknown_presence_should_not_be_treated_as_online()
+    {
+        _presenceStore.GetStatusAsync(_agentId).Returns(AgentPresenceStatus.Unknown);
+
+        (await _chatService.IsAgentOnlineAsync(_agentId)).ShouldBeFalse();
     }
 
     [Fact]
@@ -166,6 +187,8 @@ public class ChatServiceBridgeTests
     [Fact]
     public async Task A_direct_chat_message_should_be_published_as_an_agent_command()
     {
+        _presenceStore.GetStatusAsync(_agentId).Returns(AgentPresenceStatus.Online);
+
         (await _chatService.SendChatMessageDirectToAgentAsync(_agentId, _sessionId, "hello")).ShouldBeTrue();
 
         await _eventBus.Received(1).PublishAsync(
@@ -215,6 +238,7 @@ public class ChatServiceBridgeTests
             _eventBus,
             new AbpAsyncTimer(),
             _activityRegistry,
+            _presenceStore,
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             Substitute.For<ILogger<ChatService>>()
         );

@@ -64,13 +64,15 @@ public class AgentHub : AbpHub
         try
         {
             var replacedConnectionId = _connectionManager.AddConnection(Context.ConnectionId, agent.Id, agent.UserId);
-            await _chatService.NotifyAgentConnectedAsync(agent.Id, agent.UserId);
 
             if (replacedConnectionId != null)
             {
+                await UpdateAgentPresenceAsync(agent.Id, replacedConnectionId, isConnected: false);
                 Logger.LogWarning("Agent {AgentId} connected again; the previous connection was replaced", agent.Id);
             }
 
+            await UpdateAgentPresenceAsync(agent.Id, Context.ConnectionId, isConnected: true);
+            await _chatService.NotifyAgentConnectedAsync(agent.Id, agent.UserId);
             await FlushPendingAgentTasksAsync(agent.Id);
 
             LazyServiceProvider.LazyGetService<AutomationDispatchSignal>()?.Notify();
@@ -96,11 +98,33 @@ public class AgentHub : AbpHub
 
         if (_connectionManager.RemoveConnection(Context.ConnectionId) && info != null)
         {
+            await UpdateAgentPresenceAsync(info.Value.AgentId, Context.ConnectionId, isConnected: false);
             await _chatService.NotifyAgentDisconnectedAsync(info.Value.AgentId, info.Value.UserId);
             _disconnectHandler.Schedule(info.Value.AgentId);
         }
 
         await base.OnDisconnectedAsync(exception);
+    }
+
+    private async Task UpdateAgentPresenceAsync(Guid agentId, string connectionId, bool isConnected)
+    {
+        try
+        {
+            var store = LazyServiceProvider.LazyGetRequiredService<IAgentPresenceStore>();
+
+            if (isConnected)
+            {
+                await store.SetOnlineAsync(agentId, connectionId);
+            }
+            else
+            {
+                await store.SetOfflineAsync(agentId, connectionId);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to update presence of agent {AgentId}", agentId);
+        }
     }
 
     public async Task<bool> SendChatResponse(string agentId, string response, string sessionId)

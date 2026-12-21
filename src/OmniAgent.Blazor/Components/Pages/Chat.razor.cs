@@ -223,6 +223,8 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             ? null
             : ChatableAgents.FirstOrDefault(x => x.Id == ActiveSession.AgentId)?.Status;
 
+    private AgentPresenceStatus ActiveAgentPresence { get; set; } = AgentPresenceStatus.Unknown;
+
     private UiChatMessage? LastUserMessage => ChatMessages.LastOrDefault(x => x.IsFromUser);
 
     private List<IGrouping<string, ChatSessionListDto>> SessionGroups =>
@@ -298,6 +300,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         {
             _loadedSessionId = null;
             ActiveSession = null;
+            ActiveAgentPresence = AgentPresenceStatus.Unknown;
             ChatMessages = [];
             _pendingApprovals = [];
             _attachments.Clear();
@@ -313,6 +316,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             ActiveSession = session;
             _loadedSessionId = sessionId;
             _pendingApprovals = [];
+            ActiveAgentPresence = await ChatService.GetAgentPresenceAsync(session.AgentId);
 
             EnsureRegistered(session.Id, session.AgentId);
 
@@ -556,6 +560,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             if (ActiveSession?.Id == session.Id)
             {
                 ActiveSession = null;
+                ActiveAgentPresence = AgentPresenceStatus.Unknown;
                 _loadedSessionId = null;
                 ChatMessages = [];
                 _attachments.Clear();
@@ -1213,6 +1218,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             try
             {
                 await RefreshChatableAgentsAsync();
+                await RefreshActiveAgentPresenceAsync();
                 await FlushPendingMessagesAsync();
                 StateHasChanged();
             }
@@ -1252,6 +1258,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                     await RefreshPendingApprovalsAsync(ActiveSession.Id);
                 }
 
+                await RefreshActiveAgentPresenceAsync();
                 StateHasChanged();
             }
             catch
@@ -1264,6 +1271,13 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
     private async Task RefreshChatableAgentsAsync()
     {
         ChatableAgents = await ChatSessionAppService.GetChatableAgentsAsync();
+    }
+
+    private async Task RefreshActiveAgentPresenceAsync()
+    {
+        ActiveAgentPresence = ActiveSession == null
+            ? AgentPresenceStatus.Unknown
+            : await ChatService.GetAgentPresenceAsync(ActiveSession.AgentId);
     }
 
     private void StartStatusRefreshTimer()
@@ -1288,6 +1302,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                 await InvokeAsync(async () =>
                 {
                     await RefreshChatableAgentsAsync();
+                    await RefreshActiveAgentPresenceAsync();
                     await FlushPendingMessagesAsync();
                     await UpdateRateLimitInfo();
                 });

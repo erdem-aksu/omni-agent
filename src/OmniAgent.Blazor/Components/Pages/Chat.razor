@@ -332,10 +332,16 @@ else
                         @L["ChatAgentNotRunning"]
                     </div>
                 }
-                else if (!ChatService.IsAgentOnline(ActiveSession!.AgentId))
+                else if (ActiveAgentPresence == AgentPresenceStatus.Offline)
                 {
                     <div class="oa-alert oa-alert-warning m-3 mb-0" role="alert">
                         @L["ChatAgentOffline"]
+                    </div>
+                }
+                else if (ActiveAgentPresence == AgentPresenceStatus.Unknown)
+                {
+                    <div class="oa-alert oa-alert-info m-3 mb-0" role="alert">
+                        @L["ChatAgentPresenceUnknown"]
                     </div>
                 }
 

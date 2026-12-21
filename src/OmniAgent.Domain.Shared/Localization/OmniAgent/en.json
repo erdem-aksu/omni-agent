@@ -243,6 +243,7 @@
     "ChatAgentDisconnected": "The agent lost its connection. The reply was interrupted and pending approvals were cancelled.",
     "ChatAgentNotRunning": "This agent is not running. Messages cannot be delivered until it is started.",
     "ChatAgentOffline": "This agent is not connected right now. Messages are delivered once it reconnects.",
+    "ChatAgentPresenceUnknown": "The connection state of this agent is not known yet.",
     "ChatAgentWebChatNotEnabled": "This agent does not have the Web Chat plugin enabled.",
     "ChatApprovalTitle": "Approval needed",
     "ChatAttachFile": "Attach file",

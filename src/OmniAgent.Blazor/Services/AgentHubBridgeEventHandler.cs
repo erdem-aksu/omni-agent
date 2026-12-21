@@ -25,12 +25,7 @@ public class AgentHubBridgeEventHandler :
 
     public Task HandleEventAsync(AgentChatEventEto eventData) => _chatService.HandleAgentEventAsync(eventData);
 
-    public Task HandleEventAsync(AgentPresenceEto eventData)
-    {
-        _chatService.HandlePresence(eventData);
-
-        return Task.CompletedTask;
-    }
+    public Task HandleEventAsync(AgentPresenceEto eventData) => _chatService.HandlePresenceAsync(eventData);
 
     public Task HandleEventAsync(AgentActivityChangedEto eventData)
     {

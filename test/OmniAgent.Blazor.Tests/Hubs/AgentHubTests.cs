@@ -456,6 +456,8 @@ public class AgentHubTests
         _asyncExecuter.FirstOrDefaultAsync(Arg.Any<IQueryable<AgentClientIdentity>>())
             .Returns(new AgentClientIdentity(agentId, userId));
         var eventBus = Substitute.For<IDistributedEventBus>();
+        var presenceStore = Substitute.For<IAgentPresenceStore>();
+        _lazyServiceProvider.LazyGetRequiredService<IAgentPresenceStore>().Returns(presenceStore);
         var hub = new AgentHub(
             new AgentChatService(Substitute.For<IHubContext<AgentHub>>(), _connectionManager, eventBus, new AgentChatStreamBatcher(eventBus)),
             _connectionManager,
@@ -472,6 +474,7 @@ public class AgentHubTests
         await hub.OnConnectedAsync();
 
         _connectionManager.GetConnectionId(agentId).ShouldBe(ConnectionId);
+        await presenceStore.Received(1).SetOnlineAsync(agentId, ConnectionId);
         await eventBus.Received(1).PublishAsync(
             Arg.Is<AgentPresenceEto>(x => x.AgentId == agentId && x.UserId == userId && x.IsConnected),
             Arg.Any<bool>(),
