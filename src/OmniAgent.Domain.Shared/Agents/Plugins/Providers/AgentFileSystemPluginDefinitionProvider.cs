@@ -1,4 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
+using FluentValidation;
+using OmniAgent.Localization;
 using OmniAgent.Nodes;
 
 namespace OmniAgent.Agents.Plugins.Providers;
@@ -39,6 +42,26 @@ public class AgentFileSystemPluginDefinitionProvider : AgentPluginDefinitionProv
                     },
                     new AgentPluginFieldDefinition
                     {
+                        Name = "WatchPaths",
+                        DisplayName = LS("Plugin.FileSystem.WatchPaths"),
+                        ValueType = typeof(List<string>),
+                        DefaultValue = new List<string>(),
+                        Description = LS("Plugin.FileSystem.WatchPathsDescription")
+                    }.SetValidation<List<string>>(
+                        (_, rule, l) => rule
+                            .Must(paths => paths == null || paths.All(path => !string.IsNullOrWhiteSpace(path) && path.Length <= 1024))
+                            .WithMessage(LS("Validation:InvalidValue").Localize(l, LS("Plugin.FileSystem.WatchPaths").Localize(l)))
+                    ),
+                    new AgentPluginFieldDefinition
+                    {
+                        Name = "WatchIncludeSubdirectories",
+                        DisplayName = LS("Plugin.FileSystem.WatchIncludeSubdirectories"),
+                        ValueType = typeof(bool),
+                        DefaultValue = false,
+                        Description = LS("Plugin.FileSystem.WatchIncludeSubdirectoriesDescription")
+                    },
+                    new AgentPluginFieldDefinition
+                    {
                         Name = "ApprovalDirectory",
                         DisplayName = LS("Plugin.Approval.ApprovalDirectory"),
                         ValueType = typeof(string),
@@ -52,6 +75,21 @@ public class AgentFileSystemPluginDefinitionProvider : AgentPluginDefinitionProv
                         ValueType = typeof(int),
                         DefaultValue = 300,
                         Description = LS("Plugin.Approval.ApprovalTimeoutSecondsDescription")
+                    }
+                ],
+                EventDefinitions =
+                [
+                    new AgentPluginEventDefinition
+                    {
+                        Name = "FileChanged",
+                        DisplayName = LS("Plugin.FileSystem.FileChanged"),
+                        Description = LS("Plugin.FileSystem.FileChangedDescription"),
+                        EventDataFields =
+                        [
+                            "EventData.ChangedFilePath",
+                            "EventData.ChangeType",
+                            "EventData.WatchPath"
+                        ]
                     }
                 ]
             }

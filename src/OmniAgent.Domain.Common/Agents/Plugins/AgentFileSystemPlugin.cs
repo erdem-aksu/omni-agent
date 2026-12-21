@@ -3,19 +3,37 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.SemanticKernel;
 
 namespace OmniAgent.Agents.Plugins;
 
-public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
+public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin, IAgentEventSourcePlugin
 {
     private const int MaxReadChars = 100_000;
     private const long MaxReadBytes = 1_000_000;
 
+    private readonly List<FileSystemWatcher> _watchers = [];
+    private readonly Lock _pendingLock = new();
+    private readonly Dictionary<string, CancellationTokenSource> _pendingEvents = new();
+
+    private IAgentEventPublisher? _eventPublisher;
+    private CancellationToken _listeningToken;
+
     private List<string> AllowedRoots => LocalAccessGuard.GetAllowedRoots(Configuration);
 
     private bool AllowDelete => Configuration.GetValueOrDefaultAs<bool>("AllowDelete");
+
+    private List<string> WatchPaths => Configuration.GetValueOrDefaultAs<List<string>>("WatchPaths") ?? [];
+
+    private bool WatchIncludeSubdirectories => Configuration.GetValueOrDefaultAs<bool>("WatchIncludeSubdirectories");
+
+    protected virtual TimeSpan DebounceDelay => TimeSpan.FromSeconds(2);
+
+    private ILogger<AgentFileSystemPlugin>? Logger =>
+        LazyServiceProvider.LazyGetService<ILoggerFactory>()?.CreateLogger<AgentFileSystemPlugin>();
 
     [KernelFunction("ListDirectory")]
     [Description("Lists the contents of a directory inside the allowed roots")]
@@ -165,6 +183,170 @@ public class AgentFileSystemPlugin : BaseAgentPlugin, IAgentFileSystemPlugin
 
         return Task.FromResult($"Deleted {fullPath}");
     }
+
+    public Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)
+    {
+        _eventPublisher = eventPublisher;
+        _listeningToken = cancellationToken;
+
+        var watchPaths = WatchPaths
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => LocalAccessGuard.ResolvePath(AllowedRoots, x))
+            .Distinct(PathComparer)
+            .ToList();
+
+        try
+        {
+            foreach (var watchPath in watchPaths)
+            {
+                if (!Directory.Exists(watchPath))
+                {
+                    Logger?.LogWarning("File watch path {WatchPath} does not exist; skipping it", watchPath);
+                    continue;
+                }
+
+                var watcher = new FileSystemWatcher(watchPath)
+                {
+                    Filter = "*.*",
+                    IncludeSubdirectories = WatchIncludeSubdirectories,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime
+                };
+
+                watcher.Created += (_, e) => OnFileChanged(watchPath, e.ChangeType, e.FullPath);
+                watcher.Changed += (_, e) => OnFileChanged(watchPath, e.ChangeType, e.FullPath);
+                watcher.Deleted += (_, e) => OnFileChanged(watchPath, e.ChangeType, e.FullPath);
+                watcher.Renamed += (_, e) => OnFileChanged(watchPath, e.ChangeType, e.FullPath);
+                watcher.Error += (_, e) => Logger?.LogWarning(e.GetException(), "File watcher for {WatchPath} failed", watchPath);
+
+                watcher.EnableRaisingEvents = true;
+                _watchers.Add(watcher);
+            }
+        }
+        catch
+        {
+            DisposeWatchers();
+            throw;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task StopListeningAsync(CancellationToken cancellationToken)
+    {
+        DisposeWatchers();
+
+        using (_pendingLock.EnterScope())
+        {
+            _eventPublisher = null;
+
+            foreach (var pending in _pendingEvents.Values)
+            {
+                pending.Cancel();
+            }
+
+            _pendingEvents.Clear();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    protected virtual void OnFileChanged(string watchPath, WatcherChangeTypes changeType, string fullPath)
+    {
+        if (changeType == WatcherChangeTypes.All)
+        {
+            return;
+        }
+
+        var key = $"{watchPath}|{fullPath}";
+        CancellationTokenSource cts;
+
+        using (_pendingLock.EnterScope())
+        {
+            if (_eventPublisher == null || _listeningToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            cts = CancellationTokenSource.CreateLinkedTokenSource(_listeningToken);
+
+            if (_pendingEvents.Remove(key, out var existing))
+            {
+                existing.Cancel();
+            }
+
+            _pendingEvents[key] = cts;
+        }
+
+        _ = PublishDebouncedAsync(watchPath, changeType, fullPath, key, cts);
+    }
+
+    private async Task PublishDebouncedAsync(
+        string watchPath,
+        WatcherChangeTypes changeType,
+        string fullPath,
+        string key,
+        CancellationTokenSource cts)
+    {
+        try
+        {
+            await Task.Delay(DebounceDelay, cts.Token);
+
+            bool shouldPublish;
+            using (_pendingLock.EnterScope())
+            {
+                shouldPublish = !cts.IsCancellationRequested
+                                && _pendingEvents.TryGetValue(key, out var current)
+                                && ReferenceEquals(current, cts);
+
+                if (shouldPublish)
+                {
+                    _pendingEvents.Remove(key);
+                }
+            }
+
+            if (!shouldPublish || _eventPublisher is not { } eventPublisher)
+            {
+                return;
+            }
+
+            await eventPublisher.PublishEventAsync(
+                "FileChanged",
+                new Dictionary<string, string?>
+                {
+                    ["ChangedFilePath"] = fullPath,
+                    ["ChangeType"] = changeType.ToString(),
+                    ["WatchPath"] = watchPath
+                },
+                cts.Token
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            // ignore
+        }
+        catch (Exception ex)
+        {
+            Logger?.LogWarning(ex, "Failed to publish the FileChanged event for {ChangedFilePath}", fullPath);
+        }
+        finally
+        {
+            cts.Dispose();
+        }
+    }
+
+    private void DisposeWatchers()
+    {
+        foreach (var watcher in _watchers)
+        {
+            watcher.EnableRaisingEvents = false;
+            watcher.Dispose();
+        }
+
+        _watchers.Clear();
+    }
+
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     private string Resolve(string path)
     {

@@ -522,11 +522,7 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         IsActive = automation.IsActive,
         DryRun = automation.DryRun,
         TriggerEventName = automation.TriggerEventName,
-        ApiKey = automation.ApiKey,
-        WatchPath = automation.WatchPath,
-        WatchFilter = automation.WatchFilter,
-        WatchChangeTypes = automation.WatchChangeTypes,
-        IncludeSubdirectories = automation.IncludeSubdirectories
+        ApiKey = automation.ApiKey
     };
 
     private static AutomationStepUpsertDto MapStepToUpsert(AutomationStepDto step) => new()

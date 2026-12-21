@@ -41,7 +41,6 @@ public class AgentWorkerEnqueueTests
     [InlineData(AutomationType.Manual)]
     [InlineData(AutomationType.Api)]
     [InlineData(AutomationType.EventTriggered)]
-    [InlineData(AutomationType.FileWatcher)]
     public async Task Triggered_automation_should_be_queued_again_for_every_trigger(AutomationType type)
     {
         var automation = CreateAutomation(type);

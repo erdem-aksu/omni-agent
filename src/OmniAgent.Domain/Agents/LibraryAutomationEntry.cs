@@ -27,14 +27,6 @@ public class LibraryAutomationEntry
 
     public string? TriggerEventName { get; set; }
 
-    public string? WatchPath { get; set; }
-
-    public string? WatchFilter { get; set; }
-
-    public FileWatchChangeTypes WatchChangeTypes { get; set; } = FileWatchChangeTypes.All;
-
-    public bool IncludeSubdirectories { get; set; }
-
     [NotMapped]
     public List<LibraryAutomationEntryStep> Steps { get; set; } = [];
 }

@@ -123,7 +123,6 @@ public class AgentAutomationSchedulerTests
     [Theory]
     [InlineData(AutomationType.Manual)]
     [InlineData(AutomationType.Api)]
-    [InlineData(AutomationType.FileWatcher)]
     [InlineData(AutomationType.EventTriggered)]
     public void Only_scheduled_automations_should_have_a_next_execution(AutomationType type)
     {

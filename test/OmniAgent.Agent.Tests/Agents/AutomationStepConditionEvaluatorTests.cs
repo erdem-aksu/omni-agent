@@ -16,6 +16,8 @@ public class AutomationStepConditionEvaluatorTests
     [InlineData("!StepResults.Step1.Success", false)]
     [InlineData("UserContext.Mode == \"fast\"", true)]
     [InlineData("EventData.Kind == \"created\" && EventName == \"Changed\"", true)]
+    [InlineData("EventData.ChangedFilePath.EndsWith(\"report.pdf\")", true)]
+    [InlineData("EventData.ChangeType == \"Created\" && EventData.WatchPath == \"C:/Downloads\"", true)]
     [InlineData("Automation.Name == \"Nightly\" && Agent.Name == \"Bot\"", true)]
     public async Task Valid_expression_should_return_its_value(string condition, bool expected) =>
         (await _evaluator.CheckStepConditionAsync(CreateStep(condition), CreateContext())).ShouldBe(expected);
@@ -69,7 +71,17 @@ public class AutomationStepConditionEvaluatorTests
         {
             Automation = new AutomationDto { Name = "Nightly", Description = "Runs" },
             Agent = new AgentDto { Name = "Bot", Description = "Bot" },
-            GlobalContext = { ["EventName"] = "Changed", ["EventData"] = new Dictionary<string, string?> { ["Kind"] = "created" } }
+            GlobalContext =
+            {
+                ["EventName"] = "Changed",
+                ["EventData"] = new Dictionary<string, string?>
+                {
+                    ["Kind"] = "created",
+                    ["ChangedFilePath"] = "/home/user/Downloads/report.pdf",
+                    ["ChangeType"] = "Created",
+                    ["WatchPath"] = "C:/Downloads"
+                }
+            }
         };
 
         context.UserContext["Mode"] = "fast";

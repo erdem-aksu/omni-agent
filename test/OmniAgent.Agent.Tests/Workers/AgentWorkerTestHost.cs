@@ -30,7 +30,6 @@ public class AgentWorkerTestHost
             .Build();
 
         var lazyServiceProvider = Substitute.For<IAbpLazyServiceProvider>();
-        FileWatchManager = new AgentFileWatchManager(Clock, lazyServiceProvider);
         Scheduler = new AgentAutomationScheduler(
             Clock,
             Substitute.For<ITimezoneProvider>(),
@@ -49,7 +48,6 @@ public class AgentWorkerTestHost
                 Clock,
                 lazyServiceProvider
             ),
-            FileWatchManager,
             new AgentRunCancellationRegistry()
         );
 
@@ -59,8 +57,6 @@ public class AgentWorkerTestHost
     public IClock Clock { get; } = Substitute.For<IClock>();
 
     public IConfiguration Configuration { get; }
-
-    public AgentFileWatchManager FileWatchManager { get; }
 
     public AgentAutomationScheduler Scheduler { get; }
 
@@ -76,7 +72,6 @@ public class AgentWorkerTestHost
             AgentResourceGuard resourceGuard,
             AgentAutomationScheduler automationScheduler,
             AgentRealTimeListenerManager realTimeListeners,
-            AgentFileWatchManager fileWatchManager,
             AgentRunCancellationRegistry runCancellations)
             : base(
                 Substitute.For<IAgentAppService>(),
@@ -95,7 +90,6 @@ public class AgentWorkerTestHost
                 resourceGuard,
                 automationScheduler,
                 realTimeListeners,
-                fileWatchManager,
                 runCancellations
             )
         {

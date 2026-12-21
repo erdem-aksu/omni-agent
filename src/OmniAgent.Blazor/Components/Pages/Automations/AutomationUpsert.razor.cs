@@ -101,8 +101,7 @@ public partial class AutomationUpsert
         (AutomationType.Manual, "TriggerHintManual"),
         (AutomationType.Scheduled, "TriggerHintScheduled"),
         (AutomationType.EventTriggered, "TriggerHintEvent"),
-        (AutomationType.Api, "TriggerHintApi"),
-        (AutomationType.FileWatcher, "TriggerHintFileWatcher")
+        (AutomationType.Api, "TriggerHintApi")
     ];
 
     private readonly HashSet<AutomationStepUpsertDto> _expandedSteps = [];
@@ -701,7 +700,6 @@ public partial class AutomationUpsert
             AutomationType.Scheduled => L["AutomationSummaryScheduled", GetScheduleText(), steps, agent],
             AutomationType.EventTriggered => L["AutomationSummaryEvent", GetTriggerEventText(), steps, agent],
             AutomationType.Api => L["AutomationSummaryApi", steps, agent],
-            AutomationType.FileWatcher => L["AutomationSummaryFileWatcher", GetWatchPathText(), steps, agent],
             _ => L["AutomationSummaryManual", steps, agent]
         };
     }
@@ -737,31 +735,6 @@ public partial class AutomationUpsert
         string.IsNullOrWhiteSpace(EditingEntity.TriggerEventName)
             ? L["AnEvent"]
             : GetTriggerEventDisplayName(EditingEntity.TriggerEventName);
-
-    private string GetWatchPathText() =>
-        string.IsNullOrWhiteSpace(EditingEntity.WatchPath) ? L["TheWatchedFolder"] : EditingEntity.WatchPath;
-
-    private HashSet<FileWatchChangeTypes> GetWatchChangeTypes() =>
-    [
-        .. Enum.GetValues<FileWatchChangeTypes>()
-            .Where(x => x != FileWatchChangeTypes.None && x != FileWatchChangeTypes.All && EditingEntity.WatchChangeTypes.HasFlag(x))
-    ];
-
-    private void SetWatchChangeTypes(IReadOnlyCollection<FileWatchChangeTypes>? values) =>
-        EditingEntity.WatchChangeTypes = values?.Aggregate(
-            FileWatchChangeTypes.None,
-            (current, value) => current | value
-        ) ?? FileWatchChangeTypes.None;
-
-    private string GetWatchChangeTypesDisplayText(IEnumerable<string> values) =>
-        string.Join(
-            ", ",
-            values.Select(
-                value => Enum.TryParse<FileWatchChangeTypes>(value, out var changeType)
-                    ? changeType.GetLocalizedName(L)
-                    : value
-            )
-        );
 
     private Task<IEnumerable<string>> SearchTriggerEvents(string? value, System.Threading.CancellationToken token)
     {

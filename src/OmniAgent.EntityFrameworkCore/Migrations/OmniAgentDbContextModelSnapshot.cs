@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221100723_DataProtectionKeys";
+    public override string LastMigrationId => "20261221105244_RemoveFileWatchAutomationFields";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1369,9 +1369,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("ExtraProperties");
 
-                b.Property<bool>("IncludeSubdirectories")
-                    .HasColumnType("boolean");
-
                 b.Property<string>("Interval")
                     .HasColumnType("text");
 
@@ -1444,15 +1441,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Type")
                     .HasColumnType("integer");
-
-                b.Property<int>("WatchChangeTypes")
-                    .HasColumnType("integer");
-
-                b.Property<string>("WatchFilter")
-                    .HasColumnType("text");
-
-                b.Property<string>("WatchPath")
-                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -4365,8 +4353,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
                         b1.Property<string>("Description");
 
-                        b1.Property<bool>("IncludeSubdirectories");
-
                         b1.Property<string>("Interval");
 
                         b1.Property<int>("MaxRetries");
@@ -4384,12 +4370,6 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                         b1.Property<string>("TriggerEventName");
 
                         b1.Property<int>("Type");
-
-                        b1.Property<int>("WatchChangeTypes");
-
-                        b1.Property<string>("WatchFilter");
-
-                        b1.Property<string>("WatchPath");
 
                         b1.HasKey("LibraryAutomationId", "__synthesizedOrdinal");
 

@@ -14,8 +14,5 @@ public enum AutomationType
     EventTriggered = 2,
 
     [Display(Description = $"Enum:{nameof(AutomationType)}.{nameof(Api)}")]
-    Api = 3,
-
-    [Display(Description = $"Enum:{nameof(AutomationType)}.{nameof(FileWatcher)}")]
-    FileWatcher = 4
+    Api = 3
 }

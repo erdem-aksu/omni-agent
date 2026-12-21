@@ -482,11 +482,7 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
             IsActive = automation.IsActive,
             DryRun = automation.DryRun,
             TriggerEventName = automation.TriggerEventName,
-            ApiKey = null,
-            WatchPath = automation.WatchPath,
-            WatchFilter = automation.WatchFilter,
-            WatchChangeTypes = automation.WatchChangeTypes,
-            IncludeSubdirectories = automation.IncludeSubdirectories
+            ApiKey = null
         };
     }
 

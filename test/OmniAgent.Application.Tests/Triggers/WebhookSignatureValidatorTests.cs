@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text;
 using OmniAgent.Agents;
 using Shouldly;
@@ -6,7 +5,7 @@ using Xunit;
 
 namespace OmniAgent.Triggers;
 
-public class WebhookAndFileWatchTests
+public class WebhookSignatureValidatorTests
 {
     [Fact]
     public void Should_Compute_Known_Hmac_Sha256_Vector()
@@ -49,30 +48,5 @@ public class WebhookAndFileWatchTests
         WebhookSignatureValidator.IsValidToken("s3cr3t", "s3cr3t-longer").ShouldBeFalse();
         WebhookSignatureValidator.IsValidToken("s3cr3t", null).ShouldBeFalse();
         WebhookSignatureValidator.IsValidToken("", "anything").ShouldBeFalse();
-    }
-
-    [Theory]
-    [InlineData("report.txt", null, true)]
-    [InlineData("report.txt", "", true)]
-    [InlineData("report.txt", "*.txt", true)]
-    [InlineData("report.TXT", "*.txt", true)]
-    [InlineData("report.log", "*.txt", false)]
-    [InlineData("report.log", "*.txt;*.log", true)]
-    [InlineData("report.md", "*.txt;*.log", false)]
-    [InlineData("file1.txt", "file?.txt", true)]
-    [InlineData("file12.txt", "file?.txt", false)]
-    [InlineData("data.csv", "*", true)]
-    public void Should_Match_File_Watch_Filters(string fileName, string? filter, bool expected)
-    {
-        var path = Path.Combine(Path.GetTempPath(), fileName);
-
-        FileWatchTriggerMatcher.IsMatch(path, filter).ShouldBe(expected);
-    }
-
-    [Fact]
-    public void Should_Not_Match_Empty_Path()
-    {
-        FileWatchTriggerMatcher.IsMatch(null, "*.txt").ShouldBeFalse();
-        FileWatchTriggerMatcher.IsMatch("", "*.txt").ShouldBeFalse();
     }
 }

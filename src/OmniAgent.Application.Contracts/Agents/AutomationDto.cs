@@ -65,14 +65,6 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
     [DisableAuditing]
     public string? ApiKey { get; set; }
 
-    public string? WatchPath { get; set; }
-
-    public string? WatchFilter { get; set; }
-
-    public FileWatchChangeTypes WatchChangeTypes { get; set; } = FileWatchChangeTypes.All;
-
-    public bool IncludeSubdirectories { get; set; }
-
     public AutomationDto Clone()
     {
         var clone = new AutomationDto
@@ -103,11 +95,7 @@ public class AutomationDto : ExtensibleAuditedEntityDto<Guid>, IHasConcurrencySt
             IsActive = IsActive,
             DryRun = DryRun,
             TriggerEventName = TriggerEventName,
-            ApiKey = ApiKey,
-            WatchPath = WatchPath,
-            WatchFilter = WatchFilter,
-            WatchChangeTypes = WatchChangeTypes,
-            IncludeSubdirectories = IncludeSubdirectories
+            ApiKey = ApiKey
         };
 
         foreach (var pair in ExtraProperties)

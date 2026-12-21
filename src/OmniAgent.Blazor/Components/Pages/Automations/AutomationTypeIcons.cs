@@ -9,7 +9,6 @@ public static class AutomationTypeIcons
         AutomationType.Scheduled => "schedule",
         AutomationType.EventTriggered => "bolt",
         AutomationType.Api => "webhook",
-        AutomationType.FileWatcher => "folder_open",
         _ => "touch_app"
     };
 }

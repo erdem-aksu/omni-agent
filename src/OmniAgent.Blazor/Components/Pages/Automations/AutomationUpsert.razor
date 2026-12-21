@@ -186,7 +186,7 @@
                 </div>
             </div>
             <div class="flex flex-col gap-4 p-5">
-            <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
                 @foreach (var option in TriggerOptions)
                 {
                     <button type="button" class="flex w-full items-start justify-start gap-3 rounded-xl border p-3 text-left transition-all focus-visible:ring-2 focus-visible:ring-emerald-500 @GetTriggerTileClass(EditingEntity.Type == option.Type)" aria-pressed="@(EditingEntity.Type == option.Type)" @onclick="@(() => SelectTrigger(option.Type))">
@@ -227,42 +227,6 @@
                                 <p class="mt-1 block text-xs text-muted">@L["ApiKeyHelpText"]</p>
                                 <p class="mt-1 block text-xs text-muted">@L["WebhookHelpText"]</p>
                                 <ValidationMessage For="@(() => EditingEntity.ApiKey)" class="oa-field-error"/>
-                            </div>
-                        </div>
-                    </div>
-                }
-
-                @if (EditingEntity.Type is AutomationType.FileWatcher)
-                {
-                    <div class="rounded-xl border border-l-4 border-slate-200 border-l-emerald-500 bg-slate-50 p-4 dark:border-white/10 dark:border-l-emerald-400 dark:bg-white/5">
-                        <div class="grid gap-4 md:grid-cols-2">
-                            <div>
-                                <label class="mb-1.5 block text-sm font-medium">@L["WatchPath"]</label>
-                                <MudTextField T="string" @bind-Value="@EditingEntity.WatchPath" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                <p class="mt-1 block text-xs text-muted">@L["WatchHelpText"]</p>
-                                <ValidationMessage For="@(() => EditingEntity.WatchPath)" class="oa-field-error"/>
-                            </div>
-                            <div>
-                                <label class="mb-1.5 block text-sm font-medium">@L["WatchFilter"]</label>
-                                <MudTextField T="string" @bind-Value="@EditingEntity.WatchFilter" Variant="Variant.Outlined" Margin="Margin.Dense"/>
-                                <p class="mt-1 block text-xs text-muted">@L["WatchFilterHelpText"]</p>
-                                <ValidationMessage For="@(() => EditingEntity.WatchFilter)" class="oa-field-error"/>
-                            </div>
-                        </div>
-                        <div class="mt-4 grid gap-4 md:grid-cols-2">
-                            <div>
-                                <label class="mb-1.5 block text-sm font-medium">@L["WatchChangeTypes"]</label>
-                                <MudSelect T="FileWatchChangeTypes" MultiSelection="true" SelectedValues="@GetWatchChangeTypes()" SelectedValuesChanged="@SetWatchChangeTypes" MultiSelectionTextFunc="@GetWatchChangeTypesDisplayText" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                    @foreach (var changeType in GetEnumSelectListWithout<FileWatchChangeTypes>(FileWatchChangeTypes.None, FileWatchChangeTypes.All))
-                                    {
-                                        <MudSelectItem Value="@changeType.Value">@changeType.Name</MudSelectItem>
-                                    }
-                                </MudSelect>
-                                <p class="mt-1 block text-xs text-muted">@L["WatchChangeTypesHelpText"]</p>
-                                <ValidationMessage For="@(() => EditingEntity.WatchChangeTypes)" class="oa-field-error"/>
-                            </div>
-                            <div class="flex items-end">
-                                <MudCheckBox T="bool" @bind-Value="@EditingEntity.IncludeSubdirectories" Color="Color.Primary" Label="@L["WatchIncludeSubdirectories"]"/>
                             </div>
                         </div>
                     </div>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -136,7 +137,7 @@ public class StarterRecipesTests
     }
 
     [Fact]
-    public void Starter_Recipes_Should_Cover_Scheduled_And_FileWatcher_Triggers()
+    public void Starter_Recipes_Should_Cover_Scheduled_And_Event_Triggers()
     {
         var recipesDirectory = FindRecipesDirectory();
         var options = new JsonSerializerOptions
@@ -153,6 +154,31 @@ public class StarterRecipesTests
             .ToList();
 
         automationTypes.ShouldContain(AutomationType.Scheduled);
-        automationTypes.ShouldContain(AutomationType.FileWatcher);
+        automationTypes.ShouldContain(AutomationType.EventTriggered);
+    }
+
+    [Fact]
+    public void Folder_Organizer_Should_Watch_Files_Through_The_FileSystem_Plugin_Event()
+    {
+        var options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters = { new JsonStringEnumConverter() }
+        };
+        var recipe = JsonSerializer.Deserialize<AutomationRecipeDto>(
+            File.ReadAllText(Path.Combine(FindRecipesDirectory(), "folder-organizer.recipe.json")),
+            options
+        )!;
+
+        var automation = recipe.Agent.Automations.Single();
+        automation.Type.ShouldBe(AutomationType.EventTriggered);
+        automation.TriggerEventName.ShouldBe("FileChanged");
+
+        var fileSystem = recipe.Agent.Plugins.Single(x => x.PluginName == "FileSystem");
+        var allowedRoots = fileSystem.Configuration.GetValueOrDefaultAs<List<string>>("AllowedRoots")!;
+        var watchPaths = fileSystem.Configuration.GetValueOrDefaultAs<List<string>>("WatchPaths")!;
+
+        watchPaths.ShouldNotBeEmpty();
+        watchPaths.ShouldAllBe(watchPath => allowedRoots.Any(root => watchPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)));
     }
 }

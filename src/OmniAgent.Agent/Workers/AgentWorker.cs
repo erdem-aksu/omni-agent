@@ -49,7 +49,6 @@ public class AgentWorker : BackgroundWorkerBase
     private readonly AgentResourceGuard _resourceGuard;
     private readonly AgentAutomationScheduler _automationScheduler;
     private readonly AgentRealTimeListenerManager _realTimeListeners;
-    private readonly AgentFileWatchManager _fileWatchManager;
 
     private readonly PriorityQueue<QueuedAutomation, int> _automationQueue = new();
     private readonly HashSet<Guid> _queuedAutomationIds = [];
@@ -88,7 +87,6 @@ public class AgentWorker : BackgroundWorkerBase
         AgentResourceGuard resourceGuard,
         AgentAutomationScheduler automationScheduler,
         AgentRealTimeListenerManager realTimeListeners,
-        AgentFileWatchManager fileWatchManager,
         AgentRunCancellationRegistry runCancellations)
     {
         _agentAppService = agentAppService;
@@ -111,7 +109,6 @@ public class AgentWorker : BackgroundWorkerBase
         _resourceGuard = resourceGuard;
         _automationScheduler = automationScheduler;
         _realTimeListeners = realTimeListeners;
-        _fileWatchManager = fileWatchManager;
         _runCancellations = runCancellations;
         _realTimeListeners.StoppingToken = StoppingToken;
     }
@@ -187,11 +184,9 @@ public class AgentWorker : BackgroundWorkerBase
             throw;
         }
 
-        await CreateAgentLogAsync($"Agent started with {_agent.Automations.Count(x => x.IsActive)} automations ({_automationScheduler.ScheduledAutomations.Count} scheduled, {_realTimeListeners.ManualAutomations.Count} manual, {_realTimeListeners.ApiAutomations.Count} api, {_realTimeListeners.EventTriggeredAutomations.Count} event-triggered, {_fileWatchManager.FileWatchAutomations.Count} file-watcher)");
+        await CreateAgentLogAsync($"Agent started with {_agent.Automations.Count(x => x.IsActive)} automations ({_automationScheduler.ScheduledAutomations.Count} scheduled, {_realTimeListeners.ManualAutomations.Count} manual, {_realTimeListeners.ApiAutomations.Count} api, {_realTimeListeners.EventTriggeredAutomations.Count} event-triggered)");
 
         _configFingerprint = BuildFingerprint(_agent);
-
-        await _fileWatchManager.StartAsync();
 
         await _realTimeListeners.InitializeRealTimeListenersAsync(cancellationToken);
         await _realTimeListeners.StartPluginEventListenersAsync(cancellationToken);
@@ -298,8 +293,6 @@ public class AgentWorker : BackgroundWorkerBase
 
         await DisposeCurrentAndRetiredKernelsAsync();
 
-        _fileWatchManager.Stop();
-
         await _realTimeListeners.StopAsync(cancellationToken);
 
         _automationScheduler.StopTimer(cancellationToken);
@@ -378,9 +371,6 @@ public class AgentWorker : BackgroundWorkerBase
                 case AutomationType.Api:
                     _realTimeListeners.ApiAutomations.Add(automation);
                     break;
-                case AutomationType.FileWatcher:
-                    _fileWatchManager.FileWatchAutomations.Add(automation);
-                    break;
                 case AutomationType.EventTriggered:
                     if (string.IsNullOrEmpty(automation.TriggerEventName))
                     {
@@ -404,8 +394,6 @@ public class AgentWorker : BackgroundWorkerBase
         _realTimeListeners.ManualAutomations.Clear();
         _realTimeListeners.ApiAutomations.Clear();
         _realTimeListeners.EventTriggeredAutomations.Clear();
-        _fileWatchManager.Stop();
-        _fileWatchManager.FileWatchAutomations.Clear();
     }
 
     private async Task RefreshAgentAsync(CancellationToken cancellationToken)
@@ -459,7 +447,6 @@ public class AgentWorker : BackgroundWorkerBase
             await _realTimeListeners.StopPluginEventListenersAsync(cancellationToken);
             await _realTimeListeners.StartPluginEventListenersAsync(cancellationToken);
 
-            await _fileWatchManager.StartAsync();
             await CreateAgentLogAsync($"Agent configuration reloaded with {_agent.Automations.Count(x => x.IsActive)} automations");
         }
         catch (Exception ex)
@@ -489,8 +476,7 @@ public class AgentWorker : BackgroundWorkerBase
         {
             sb.Append('|').Append(automation.Id).Append(':').Append(automation.IsActive).Append(':').Append(automation.Type)
                 .Append(':').Append(automation.Name).Append(':').Append(automation.Cron)
-                .Append(':').Append(automation.TriggerEventName).Append(':').Append(automation.WatchPath).Append(':').Append(automation.WatchFilter)
-                .Append(':').Append(automation.WatchChangeTypes).Append(':').Append(automation.IncludeSubdirectories);
+                .Append(':').Append(automation.TriggerEventName);
 
             foreach (var step in automation.Steps.OrderBy(s => s.Order))
             {

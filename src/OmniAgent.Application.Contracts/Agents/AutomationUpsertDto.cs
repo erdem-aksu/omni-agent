@@ -55,12 +55,4 @@ public class AutomationUpsertDto : EntityDto<Guid?>, IHasConcurrencyStamp
 
     [DisableAuditing]
     public string? ApiKey { get; set; }
-
-    public string? WatchPath { get; set; }
-
-    public string? WatchFilter { get; set; }
-
-    public FileWatchChangeTypes WatchChangeTypes { get; set; } = FileWatchChangeTypes.All;
-
-    public bool IncludeSubdirectories { get; set; }
 }

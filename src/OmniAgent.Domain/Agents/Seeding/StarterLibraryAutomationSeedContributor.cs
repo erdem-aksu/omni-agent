@@ -194,10 +194,6 @@ public class StarterLibraryAutomationSeedContributor : IDataSeedContributor, ITr
             ContinueOnStepFailure = dto.ContinueOnStepFailure,
             MaxRetries = dto.MaxRetries,
             TriggerEventName = dto.TriggerEventName,
-            WatchPath = dto.WatchPath,
-            WatchFilter = dto.WatchFilter,
-            WatchChangeTypes = dto.WatchChangeTypes,
-            IncludeSubdirectories = dto.IncludeSubdirectories,
             Steps = dto.Steps.Select(
                     s => new LibraryAutomationEntryStep
                     {
@@ -350,14 +346,6 @@ public class StarterLibraryAutomationSeedContributor : IDataSeedContributor, ITr
         public int MaxRetries { get; set; } = 3;
 
         public string? TriggerEventName { get; set; }
-
-        public string? WatchPath { get; set; }
-
-        public string? WatchFilter { get; set; }
-
-        public FileWatchChangeTypes WatchChangeTypes { get; set; } = FileWatchChangeTypes.All;
-
-        public bool IncludeSubdirectories { get; set; }
 
         public List<RecipeAutomationStep> Steps { get; set; } = [];
     }

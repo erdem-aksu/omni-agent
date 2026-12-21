@@ -4,7 +4,7 @@
   "ExportedAt": "2026-12-10T08:00:00Z",
   "Agent": {
     "Name": "Folder Organizer",
-    "Description": "Watches a folder (default: Downloads) and sorts new files into subfolders by type. After importing, change WatchPath and the FileSystem AllowedRoots to your real folder. Deleting is disabled by default; moves inside the watched folder run without approval because this recipe is meant to sort files unattended (enable the Move tool approval if you want to confirm each move).",
+    "Description": "Watches a folder (default: Downloads) and sorts new files into subfolders by type. After importing, change the FileSystem WatchPaths and AllowedRoots to your real folder. Deleting is disabled by default; moves inside the watched folder run without approval because this recipe is meant to sort files unattended (enable the Move tool approval if you want to confirm each move).",
     "Version": "latest",
     "ModelConfig": {
       "Type": "Ollama",
@@ -24,6 +24,9 @@
           "AllowedRoots": [
             "C:\\Users\\you\\Downloads"
           ],
+          "WatchPaths": [
+            "C:\\Users\\you\\Downloads"
+          ],
           "AllowDelete": false,
           "ToolApprovals": {
             "Move": false
@@ -34,13 +37,10 @@
     "Automations": [
       {
         "Name": "Sort new downloads",
-        "Description": "When a new file appears in the watched folder, classify it and move it into a matching subfolder (Documents, Images, Archives, Installers, Other).",
-        "Type": "FileWatcher",
+        "Description": "When a file in the watched folder changes, classify it and move it into a matching subfolder (Documents, Images, Archives, Installers, Other).",
+        "Type": "EventTriggered",
+        "TriggerEventName": "FileChanged",
         "Priority": "Normal",
-        "WatchPath": "C:\\Users\\you\\Downloads",
-        "WatchFilter": "*.pdf;*.docx;*.txt;*.png;*.jpg;*.zip;*.exe;*.msi",
-        "WatchChangeTypes": "Created, Changed, Renamed",
-        "IncludeSubdirectories": false,
         "StepMode": "Sequential",
         "ContinueOnStepFailure": false,
         "MaxRetries": 1,
@@ -50,7 +50,8 @@
             "Order": 1,
             "ExecutionType": "AIAssisted",
             "Name": "Classify changed file",
-            "Description": "Look at the changed file path from the trigger context and decide its category subfolder.",
+            "Description": "Look at EventData.ChangedFilePath and EventData.ChangeType and decide the category subfolder. Skip deleted files and file types you cannot move. Available event data: EventData.ChangedFilePath, EventData.ChangeType, EventData.WatchPath.",
+            "Condition": "EventData.ChangeType != \"Deleted\"",
             "Parameters": [],
             "Dependencies": []
           },
