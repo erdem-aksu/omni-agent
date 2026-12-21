@@ -27,6 +27,12 @@ public class AgentChatEventEto
     public string SessionId { get; set; } = string.Empty;
 
     public string? Content { get; set; }
+
+    /// <summary>
+    /// The position of a chat stream event in its stream, so a reordered or redelivered event can be dropped.
+    /// Zero when the event does not belong to a stream.
+    /// </summary>
+    public long Sequence { get; set; }
 }
 
 public enum AgentChatCommandType

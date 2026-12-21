@@ -95,6 +95,43 @@ public class ChatServiceBridgeTests
     }
 
     [Fact]
+    public async Task A_redelivered_or_reordered_stream_chunk_should_be_applied_once()
+    {
+        var chunks = new List<string>();
+
+        _chatService.RegisterSessionConnection(
+            _sessionId,
+            _agentId,
+            (_, _) => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            _ => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            onChatStreamChunk: (_, chunk) =>
+            {
+                chunks.Add(chunk);
+
+                return Task.CompletedTask;
+            }
+        );
+
+        AgentChatEventEto Chunk(long sequence, string content) =>
+            new()
+            {
+                Type = AgentChatEventType.ChatStreamChunk,
+                AgentId = _agentId,
+                SessionId = _sessionId.ToString(),
+                Content = content,
+                Sequence = sequence
+            };
+
+        await _chatService.HandleAgentEventAsync(Chunk(2, "Hello"));
+        await _chatService.HandleAgentEventAsync(Chunk(2, "Hello"));
+        await _chatService.HandleAgentEventAsync(Chunk(1, " older"));
+
+        chunks.ShouldBe(["Hello"]);
+    }
+
+    [Fact]
     public async Task A_direct_chat_message_should_be_published_as_an_agent_command()
     {
         (await _chatService.SendChatMessageDirectToAgentAsync(_agentId, _sessionId, "hello")).ShouldBeTrue();

@@ -18,15 +18,18 @@ public class AgentChatService : ISingletonDependency
     private readonly IHubContext<AgentHub> _hubContext;
     private readonly AgentConnectionManager _connectionManager;
     private readonly IDistributedEventBus _eventBus;
+    private readonly AgentChatStreamBatcher _streamBatcher;
 
     public AgentChatService(
         IHubContext<AgentHub> hubContext,
         AgentConnectionManager connectionManager,
-        IDistributedEventBus eventBus)
+        IDistributedEventBus eventBus,
+        AgentChatStreamBatcher streamBatcher)
     {
         _hubContext = hubContext;
         _connectionManager = connectionManager;
         _eventBus = eventBus;
+        _streamBatcher = streamBatcher;
     }
 
     public bool IsAgentOnline(Guid agentId) => _connectionManager.GetConnectionId(agentId) != null;
@@ -118,10 +121,10 @@ public class AgentChatService : ISingletonDependency
         PublishEventAsync(AgentChatEventType.ChatResponse, agentId, sessionId, response);
 
     public Task SendChatStreamChunkToUserAsync(Guid agentId, string chunk, string sessionId) =>
-        PublishEventAsync(AgentChatEventType.ChatStreamChunk, agentId, sessionId, chunk);
+        _streamBatcher.AppendAsync(agentId, sessionId, chunk);
 
     public Task SendChatStreamEndToUserAsync(Guid agentId, string sessionId) =>
-        PublishEventAsync(AgentChatEventType.ChatStreamEnd, agentId, sessionId, null);
+        _streamBatcher.CompleteAsync(agentId, sessionId);
 
     public Task SendImageResponseToUserAsync(Guid agentId, string imageData, string sessionId) =>
         PublishEventAsync(AgentChatEventType.ImageResponse, agentId, sessionId, imageData);

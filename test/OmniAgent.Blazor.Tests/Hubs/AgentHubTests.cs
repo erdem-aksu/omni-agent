@@ -436,7 +436,7 @@ public class AgentHubTests
             .Returns(new AgentClientIdentity(agentId, userId));
         var eventBus = Substitute.For<IDistributedEventBus>();
         var hub = new AgentHub(
-            new AgentChatService(Substitute.For<IHubContext<AgentHub>>(), _connectionManager, eventBus),
+            new AgentChatService(Substitute.For<IHubContext<AgentHub>>(), _connectionManager, eventBus, new AgentChatStreamBatcher(eventBus)),
             _connectionManager,
             new AgentActivityRegistry(),
             null!

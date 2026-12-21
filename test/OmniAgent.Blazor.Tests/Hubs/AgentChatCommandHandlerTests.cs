@@ -27,7 +27,7 @@ public class AgentChatCommandHandlerTests
         hubContext.Clients.Returns(new SingleAgentHubClients(_agentProxy));
 
         _handler = new AgentChatCommandHandler(
-            new AgentChatService(hubContext, _connectionManager, Substitute.For<IDistributedEventBus>())
+            new AgentChatService(hubContext, _connectionManager, Substitute.For<IDistributedEventBus>(), new AgentChatStreamBatcher(Substitute.For<IDistributedEventBus>()))
         );
         _connectionManager.AddConnection(ConnectionId, _agentId, Guid.NewGuid());
     }

@@ -27,6 +27,8 @@ public class ChatService : ISingletonDependency, IDisposable
     private readonly Dictionary<string, ChatConnection> _sessions = new();
     private readonly ConcurrentDictionary<Guid, bool> _agentPresence = new();
     private readonly ConcurrentDictionary<string, StringBuilder> _unseenStreams = new();
+    private readonly Dictionary<string, long> _lastStreamSequences = new();
+    private readonly object _streamSequenceLock = new();
     private readonly object _lockObject = new();
     private readonly AbpAsyncTimer _sessionCleanupTimer;
     private readonly TimeSpan _sessionTimeout = TimeSpan.FromHours(2);
@@ -354,8 +356,15 @@ public class ChatService : ISingletonDependency, IDisposable
         }
     }
 
-    public Task HandleAgentEventAsync(AgentChatEventEto agentEvent) =>
-        agentEvent.Type switch
+    public Task HandleAgentEventAsync(AgentChatEventEto agentEvent)
+    {
+        if (agentEvent is { Sequence: > 0, Type: AgentChatEventType.ChatStreamChunk or AgentChatEventType.ChatStreamEnd }
+            && !AcceptStreamSequence(agentEvent))
+        {
+            return Task.CompletedTask;
+        }
+
+        return agentEvent.Type switch
         {
             AgentChatEventType.ChatResponse => SendChatResponseToUser(agentEvent.AgentId.ToString(), agentEvent.Content ?? string.Empty, agentEvent.SessionId),
             AgentChatEventType.ChatStreamChunk => SendChatStreamChunkToUser(agentEvent.AgentId.ToString(), agentEvent.Content ?? string.Empty, agentEvent.SessionId),
@@ -367,6 +376,25 @@ public class ChatService : ISingletonDependency, IDisposable
             AgentChatEventType.PendingAction => Guid.TryParse(agentEvent.SessionId, out var sessionId) ? NotifyPendingActionAsync(sessionId) : Task.CompletedTask,
             _ => Task.CompletedTask
         };
+    }
+
+    // A redelivered or reordered stream event must not append its text twice or after the stream ended.
+    private bool AcceptStreamSequence(AgentChatEventEto agentEvent)
+    {
+        var key = $"{agentEvent.SessionId}:{agentEvent.AgentId}";
+
+        lock (_streamSequenceLock)
+        {
+            if (_lastStreamSequences.TryGetValue(key, out var last) && agentEvent.Sequence <= last)
+            {
+                return false;
+            }
+
+            _lastStreamSequences[key] = agentEvent.Sequence;
+
+            return true;
+        }
+    }
 
     private Task PublishCommandAsync(
         AgentChatCommandType type,
