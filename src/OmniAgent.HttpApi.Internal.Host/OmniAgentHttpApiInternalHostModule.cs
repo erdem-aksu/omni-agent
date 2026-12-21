@@ -416,12 +416,14 @@ public class OmniAgentHttpApiInternalHostModule : AbpModule
             options => { options.KeyPrefix = "OmniAgent:"; }
         );
 
+        context.Services.AddSingleton<IConnectionMultiplexer>(
+            _ => ConnectionMultiplexer.Connect(configuration["Redis:Configuration"]!)
+        );
+
         context.Services.AddSingleton<IDistributedLockProvider>(
-            _ =>
-            {
-                var connection = ConnectionMultiplexer.Connect(configuration["Redis:Configuration"]!);
-                return new RedisDistributedSynchronizationProvider(connection.GetDatabase());
-            }
+            serviceProvider => new RedisDistributedSynchronizationProvider(
+                serviceProvider.GetRequiredService<IConnectionMultiplexer>().GetDatabase()
+            )
         );
     }
 
