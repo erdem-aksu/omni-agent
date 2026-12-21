@@ -242,6 +242,12 @@ public class AutomationDispatchLoop : ITransientDependency
                 continue;
             }
 
+            if (GetBudgetExceededReason(run) is { } budgetError)
+            {
+                FailRun(run, budgetError, now);
+                continue;
+            }
+
             if (step.TargetAgentId is not { } targetAgentId)
             {
                 FailStepForAccess(run, step, _localizer["AutomationStepHasNoTargetAgent"].Value, now);
@@ -353,7 +359,11 @@ public class AutomationDispatchLoop : ITransientDependency
                 FinishStep(step, result.StepResult?.Skipped == true ? AutomationStepStatus.Skipped : AutomationStepStatus.Completed, result.StepResult?.Result, now);
                 await AccumulateBudgetAsync(run, step);
 
-                if (step.IsCompensation)
+                if (GetBudgetExceededReason(run) is { } budgetError)
+                {
+                    FailRun(run, budgetError, now);
+                }
+                else if (step.IsCompensation)
                 {
                     FailRun(run, run.ErrorMessage, now);
                 }
@@ -509,6 +519,13 @@ public class AutomationDispatchLoop : ITransientDependency
             step.ErrorMessage = message.Truncate(AutomationRunLimits.MaxErrorLength);
         }
     }
+
+    private static string? GetBudgetExceededReason(AutomationRun run) =>
+        run.MaxTokens is { } maxTokens && (run.TokensUsed ?? 0) > maxTokens
+            ? $"The token limit of {maxTokens} was exceeded."
+            : run.MaxToolCalls is { } maxToolCalls && run.ToolCallCount > maxToolCalls
+                ? $"The tool call limit of {maxToolCalls} was exceeded."
+                : null;
 
     private async Task AccumulateBudgetAsync(AutomationRun run, AutomationStepRun step)
     {

@@ -346,4 +346,59 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         stored.ErrorMessage.ShouldNotBeNullOrWhiteSpace();
         stored.Steps.Single().Status.ShouldBe(AutomationStepStatus.Failed);
     }
+
+    [Fact]
+    public async Task Dispatch_should_fail_a_run_that_already_exceeded_its_budget()
+    {
+        var run = await QueueRunAsync(Step(1), Step(2));
+
+        await SetRunAsync(
+            run.Id,
+            x =>
+            {
+                x.MaxTokens = 10;
+                x.TokensUsed = 11;
+            }
+        );
+
+        var dispatched = await DispatchOnceAsync();
+
+        dispatched.ShouldBe(0);
+        Dispatcher.Dispatched.ShouldBeEmpty();
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Failed);
+        stored.ErrorMessage.ShouldNotBeNull().ShouldContain("token limit");
+        stored.Steps.ShouldAllBe(x => x.Status == AutomationStepStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_fail_a_run_when_a_completed_step_pushes_it_over_budget()
+    {
+        var run = await QueueRunAsync(Step(1), Step(2));
+        var first = run.Steps.Single(x => x.Order == 1);
+        var agentRunRepository = ServiceProvider.GetRequiredService<IRepository<AgentRun, Guid>>();
+
+        await SetRunAsync(run.Id, x => x.MaxTokens = 10);
+        await WithUnitOfWorkAsync(
+            () => agentRunRepository.InsertAsync(
+                new AgentRun(first.AgentRunId)
+                {
+                    AgentId = first.TargetAgentId!.Value,
+                    AutomationId = run.AutomationId,
+                    AutomationName = run.AutomationName,
+                    TokensUsed = 11,
+                    Status = AgentRunStatus.Completed
+                },
+                autoSave: true
+            )
+        );
+
+        await DispatchOnceAsync();
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Failed);
+        stored.ErrorMessage.ShouldNotBeNull().ShouldContain("token limit");
+        stored.Steps.Single(x => x.Order == 2).Status.ShouldBe(AutomationStepStatus.Cancelled);
+    }
 }
