@@ -22,7 +22,7 @@ public partial class AutomationList
 
     private AutomationPagedListDto Items { get; set; } = new();
 
-    private AutomationListRequestDto Filter { get; } = new() { PageSize = 12 };
+    private AutomationListRequestDto Filter { get; } = new() { PageSize = 6 };
 
     private NameValueDto<Guid>? _selectedAgent;
 

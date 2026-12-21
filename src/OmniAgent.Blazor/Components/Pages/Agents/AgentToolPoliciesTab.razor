@@ -80,7 +80,7 @@
                 </ItemCard>
             }
         </div>
-        <ListPager Page="@pageIndex" PageChanged="@(value => _page = value)" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@rules.Count"/>
+        <ListPager Page="@pageIndex" PageChanged="@(value => _page = value)" PageSize="@_pageSize" PageSizeChanged="@OnPageSizeChanged" TotalItems="@rules.Count" PageSizeOptions="@([6, 12, 24, 48])"/>
     }
 }
 else

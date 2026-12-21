@@ -22,7 +22,7 @@ public partial class Nodes
 
     private NodePagedListDto? Items { get; set; }
 
-    private NodeListRequestDto Filter { get; } = new() { PageSize = 12 };
+    private NodeListRequestDto Filter { get; } = new() { PageSize = 6 };
 
     private NameValueDto? _selectedTag;
 

@@ -24,7 +24,7 @@ public partial class AgentSkillsTab
 
     private int _page;
 
-    private int _pageSize = 12;
+    private int _pageSize = 6;
 
     protected override async Task OnInitializedAsync()
     {

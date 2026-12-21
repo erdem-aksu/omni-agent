@@ -25,7 +25,7 @@ public partial class AgentMcpServersTab
 
     private int _page;
 
-    private int _pageSize = 10;
+    private int _pageSize = 6;
 
     private Dictionary<Guid, McpServerStatusDto> _statuses = new();
 

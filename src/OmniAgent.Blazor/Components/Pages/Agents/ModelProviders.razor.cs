@@ -16,7 +16,7 @@ public partial class ModelProviders
     [Inject]
     private IAgentModelProviderAppService AgentModelProviderAppService { get; set; } = null!;
 
-    private static readonly int[] PageSizeOptions = [12, 24, 48, 96];
+    private static readonly int[] PageSizeOptions = [6, 12, 24, 48];
 
     private PagedListDto<AgentModelProviderDefinitionDto>? _providers;
 

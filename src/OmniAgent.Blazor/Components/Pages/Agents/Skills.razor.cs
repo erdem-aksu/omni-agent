@@ -14,7 +14,7 @@ public partial class Skills
     [Inject]
     private IAgentSkillAppService AgentSkillAppService { get; set; } = null!;
 
-    private static readonly int[] PageSizeOptions = [12, 24, 48, 96];
+    private static readonly int[] PageSizeOptions = [6, 12, 24, 48];
 
     private PagedListRequestDto Filter { get; } = new() { PageSize = PageSizeOptions[0], OrderBy = $"{nameof(AgentSkillDto.Name)} asc" };
 

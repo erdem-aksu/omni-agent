@@ -33,7 +33,7 @@ public partial class AutomationsTab
 
     private int _page;
 
-    private int _pageSize = 10;
+    private int _pageSize = 6;
 
     private List<ManagedAutomationSummaryDto> _automations = [];
 

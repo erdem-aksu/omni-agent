@@ -23,7 +23,7 @@ public partial class AgentKnowledgesTab
 
     private int _page;
 
-    private int _pageSize = 10;
+    private int _pageSize = 6;
 
     private string _searchText = "";
 

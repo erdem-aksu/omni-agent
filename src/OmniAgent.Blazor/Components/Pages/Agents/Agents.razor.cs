@@ -32,7 +32,7 @@ public partial class Agents
 
     private AgentGridPagedResultRequestDto Filter { get; } = new()
     {
-        Top = 12,
+        Top = 6,
         Sorts =
         [
             new GridPagedResultRequestDto.GridSortDescriptor
