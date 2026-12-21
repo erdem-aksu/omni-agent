@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Humanizer;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using ModelContextProtocol.Client;
@@ -477,6 +478,18 @@ public class AgentKernelBuilder : ITransientDependency
 
             foreach (var plugin in enabledPlugins)
             {
+                var pluginDefinition = _agentPluginManager.GetPluginDefinition(plugin.PluginName);
+                if (pluginDefinition != null && !pluginDefinition.SupportsNodeKind(agent.NodeKind))
+                {
+                    LazyServiceProvider.LazyGetRequiredService<ILogger<AgentKernelBuilder>>()
+                        .LogWarning(
+                            "Skipping plugin {PluginName}: it does not support node kind {NodeKind}",
+                            plugin.PluginName,
+                            agent.NodeKind
+                        );
+                    continue;
+                }
+
                 IAgentKernelPlugin? pluginInstance;
                 try
                 {

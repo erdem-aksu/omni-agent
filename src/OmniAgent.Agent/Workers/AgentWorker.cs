@@ -228,17 +228,18 @@ public class AgentWorker : BackgroundWorkerBase
             $"arch:{System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}"
         };
 
-        var pluginNames = _pluginManager.GetAllPluginDefinitions()
-            .Select(x => x.Name.ToLowerInvariant())
-            .ToList();
-
-        if (pluginNames.Count == 0)
+        var definitions = _pluginManager.GetAllPluginDefinitions();
+        if (definitions.Count == 0)
         {
             capabilities.Add("plugins:unknown");
         }
         else
         {
-            capabilities.AddRange(pluginNames);
+            capabilities.AddRange(
+                definitions
+                    .Where(x => x.SupportsNodeKind(_agent.NodeKind))
+                    .Select(x => x.Name.ToLowerInvariant())
+            );
         }
 
         return capabilities;

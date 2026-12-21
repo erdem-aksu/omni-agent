@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -24,6 +25,7 @@ using Volo.Abp.Caching;
 using Volo.Abp.Data;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Localization;
 using Volo.Abp.Security.Encryption;
 using Volo.Abp.SettingManagement;
 using Volo.Abp.Settings;
@@ -282,6 +284,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         var oldCpuShares = entity.ResourceLimits.CpuShares;
         var oldBlkioWeight = entity.ResourceLimits.BlkioWeight;
         var oldToolPolicies = entity.ToolPolicies.ToList();
+        var previouslyEnabledPlugins = entity.Plugins.Where(x => x.IsEnabled).Select(x => x.PluginName).ToHashSet();
+        var disabledPlugins = new List<string>();
 
         var canUseHostAccess = await AuthorizationService.IsGrantedAsync(OmniAgentPermissions.AgentHostAccess);
 
@@ -460,6 +464,17 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 var candidates = await GetNodeCandidatesAsync();
                 var chosen = candidates.FirstOrDefault(x => x.Node.Id == entity.NodeId)
                              ?? throw new UserFriendlyException(L["NoAvailableNode"]);
+                var oldNode = await _nodeRepository.GetAsync(oldNodeId);
+
+                if (oldNode.Kind != chosen.Node.Kind)
+                {
+                    disabledPlugins = DisableUnsupportedPlugins(
+                        input,
+                        entity.Plugins,
+                        previouslyEnabledPlugins,
+                        chosen.Node.Kind
+                    );
+                }
 
                 CheckPlacement(chosen, GetRequiredPlugins(input), entity.RequiredTags);
 
@@ -468,7 +483,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                     throw new UserFriendlyException(L["AgentCannotBeMovedWhileCreating"]);
                 }
 
-                await DetachFromNodeAsync(entity, oldNodeId, chosen.Node);
+                await DetachFromNodeAsync(entity, oldNode, chosen.Node);
             }
             else if (!entity.RequiredTags.ToHashSet().SetEquals(oldRequiredTags))
             {
@@ -515,6 +530,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                                             && NodePlacement.HasCapacity(x.Node, x.AgentCount)
                                             && NodePlacement.GetMissingTags(x.Node, entity.RequiredTags).Count == 0
                                             && NodePlacement.GetMissingPlugins(x.Node, requiredPlugins).Count == 0
+                                            && requiredPlugins.All(pluginName => SupportsPluginOnNodeKind(pluginName, x.Node.Kind))
                                    )
                                    .OrderBy(x => x.Node.IsEnrolled)
                                    .ThenByDescending(x => x.Node.Kind == preferredKind)
@@ -540,6 +556,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
 
         entity.Node = await _nodeRepository.GetAsync(entity.NodeId);
 
+        EnsurePluginsSupportedByNode(input.Plugins, entity.Node.Kind);
+
         if (entity.Status == AgentStatus.Creating && entity.Node.Kind == NodeKind.LocalWorker)
         {
             entity.Status = AgentStatus.Running;
@@ -562,7 +580,10 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 break;
         }
 
-        return await MapToMaskedDtoAsync(entity);
+        var dto = await MapToMaskedDtoAsync(entity);
+        dto.DisabledPlugins = disabledPlugins;
+
+        return dto;
     }
 
     private async Task<AgentDto> MapToMaskedDtoAsync(Agent entity)
@@ -626,10 +647,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
 
     private sealed record NodeCandidate(Node Node, int AgentCount);
 
-    private async Task DetachFromNodeAsync(Agent entity, Guid oldNodeId, Node target)
+    private async Task DetachFromNodeAsync(Agent entity, Node oldNode, Node target)
     {
-        var oldNode = await _nodeRepository.GetAsync(oldNodeId);
-
         if (oldNode.Kind == NodeKind.Docker)
         {
             if (entity.ContainerId != null && !await _containerRemover.TryRemoveAsync(oldNode, entity.Id))
@@ -742,6 +761,65 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             .Select(x => x.PluginName.ToLowerInvariant())
             .Distinct()
             .ToList();
+
+    private bool SupportsPluginOnNodeKind(string pluginName, NodeKind nodeKind) =>
+        _agentPluginManager.GetPluginDefinition(pluginName)?.SupportsNodeKind(nodeKind) != false;
+
+    private void EnsurePluginsSupportedByNode(IEnumerable<AgentPluginUpsertDto> plugins, NodeKind nodeKind)
+    {
+        foreach (var plugin in plugins.Where(x => x.IsEnabled))
+        {
+            if (!SupportsPluginOnNodeKind(plugin.PluginName, nodeKind))
+            {
+                throw CreatePluginNodeKindException(plugin.PluginName, nodeKind);
+            }
+        }
+    }
+
+    private List<string> DisableUnsupportedPlugins(
+        AgentUpsertDto input,
+        ICollection<AgentPlugin> existingPlugins,
+        HashSet<string> previouslyEnabledPlugins,
+        NodeKind targetNodeKind)
+    {
+        var disabledPlugins = new List<string>();
+
+        foreach (var plugin in input.Plugins.Where(x => x.IsEnabled))
+        {
+            if (SupportsPluginOnNodeKind(plugin.PluginName, targetNodeKind))
+            {
+                continue;
+            }
+
+            if (!previouslyEnabledPlugins.Contains(plugin.PluginName))
+            {
+                throw CreatePluginNodeKindException(plugin.PluginName, targetNodeKind);
+            }
+
+            plugin.IsEnabled = false;
+            disabledPlugins.Add(plugin.PluginName);
+
+            var existing = existingPlugins.FirstOrDefault(x => x.PluginName == plugin.PluginName);
+            if (existing != null)
+            {
+                existing.IsEnabled = false;
+            }
+        }
+
+        return disabledPlugins;
+    }
+
+    private UserFriendlyException CreatePluginNodeKindException(string pluginName, NodeKind nodeKind)
+    {
+        var definition = _agentPluginManager.GetPluginDefinition(pluginName);
+        var displayName = definition == null
+            ? pluginName
+            : definition.DisplayName.Localize(LazyServiceProvider.LazyGetRequiredService<IStringLocalizerFactory>()).Value;
+
+        return new UserFriendlyException(
+            L["AgentPluginNotSupportedOnNodeKind", displayName, nodeKind.GetLocalizedName(L)]
+        );
+    }
 
     private async Task<List<NodeCandidate>> GetNodeCandidatesAsync()
     {

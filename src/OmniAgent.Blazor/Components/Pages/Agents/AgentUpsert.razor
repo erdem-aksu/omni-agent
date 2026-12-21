@@ -342,7 +342,7 @@
             }
 
             <MudTabPanel Text="@L["Plugins"]" Icon="@Icons.Material.Filled.Extension" PanelClass="pt-5">
-                <AgentPluginsTab Agent="@(EditingEntity!)"/>
+                <AgentPluginsTab Agent="@(EditingEntity!)" AgentNodeKind="@(EditingEntity!.NodeId == Guid.Empty ? null : AgentNodeKind)"/>
             </MudTabPanel>
 
             <MudTabPanel Text="@L["ToolPolicies"]" Icon="@Icons.Material.Filled.Policy" PanelClass="pt-5">

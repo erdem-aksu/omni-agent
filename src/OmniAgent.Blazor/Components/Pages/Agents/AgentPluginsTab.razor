@@ -16,7 +16,7 @@
         <div class="flex min-w-0 flex-1 flex-col gap-3">
             @foreach (var plugin in FilteredPlugins.Take(PluginHalfCount))
             {
-                <AgentPluginCard PluginDefinition="@plugin" PluginData="@GetPluginData(plugin.Name)" IsLocked="@IsLocked(plugin)" IsExpanded="@(_expandedPluginName == plugin.Name)" ExpandedChanged="@(expanded => OnPluginExpandChanged(plugin.Name, expanded))"/>
+                <AgentPluginCard PluginDefinition="@plugin" PluginData="@GetPluginData(plugin.Name)" IsLocked="@IsLocked(plugin)" LockReason="@GetLockReason(plugin)" IsExpanded="@(_expandedPluginName == plugin.Name)" ExpandedChanged="@(expanded => OnPluginExpandChanged(plugin.Name, expanded))"/>
             }
         </div>
         @if (FilteredPlugins.Count > PluginHalfCount)
@@ -24,7 +24,7 @@
             <div class="flex min-w-0 flex-1 flex-col gap-3">
                 @foreach (var plugin in FilteredPlugins.Skip(PluginHalfCount))
                 {
-                    <AgentPluginCard PluginDefinition="@plugin" PluginData="@GetPluginData(plugin.Name)" IsLocked="@IsLocked(plugin)" IsExpanded="@(_expandedPluginName == plugin.Name)" ExpandedChanged="@(expanded => OnPluginExpandChanged(plugin.Name, expanded))"/>
+                    <AgentPluginCard PluginDefinition="@plugin" PluginData="@GetPluginData(plugin.Name)" IsLocked="@IsLocked(plugin)" LockReason="@GetLockReason(plugin)" IsExpanded="@(_expandedPluginName == plugin.Name)" ExpandedChanged="@(expanded => OnPluginExpandChanged(plugin.Name, expanded))"/>
                 }
             </div>
         }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using OmniAgent.Nodes;
 
 namespace OmniAgent.Agents.Plugins.Providers;
 
@@ -15,6 +16,7 @@ public class AgentFileSystemPluginDefinitionProvider : AgentPluginDefinitionProv
                 Icon = "folder",
                 DisplayOrder = 38,
                 RequiresHostAccess = true,
+                SupportedNodeKinds = [NodeKind.LocalWorker],
                 PluginType = typeof(IAgentFileSystemPlugin),
                 FieldDefinitions =
                 [

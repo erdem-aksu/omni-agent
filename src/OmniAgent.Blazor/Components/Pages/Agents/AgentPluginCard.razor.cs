@@ -34,6 +34,9 @@ public partial class AgentPluginCard
     public bool IsLocked { get; set; }
 
     [Parameter]
+    public string? LockReason { get; set; }
+
+    [Parameter]
     public bool IsExpanded { get; set; }
 
     [Parameter]

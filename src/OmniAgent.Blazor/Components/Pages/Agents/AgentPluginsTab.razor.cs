@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Components;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Blazor.Components.Shared;
+using OmniAgent.Extensions;
+using OmniAgent.Nodes;
 using OmniAgent.Permissions;
 
 namespace OmniAgent.Blazor.Components.Pages.Agents;
@@ -17,6 +19,9 @@ public partial class AgentPluginsTab
 
     [Parameter, EditorRequired]
     public AgentUpsertDto Agent { get; set; }
+
+    [Parameter]
+    public NodeKind? AgentNodeKind { get; set; }
 
     private List<AgentPluginDefinition> AvailablePlugins = [];
     private List<AgentPluginDefinition> FilteredPlugins = [];
@@ -43,7 +48,19 @@ public partial class AgentPluginsTab
         _canUseHostAccess = await IsGrantedAsync(OmniAgentPermissions.AgentHostAccess);
     }
 
-    private bool IsLocked(AgentPluginDefinition plugin) => plugin.RequiresHostAccess && !_canUseHostAccess;
+    private bool IsLocked(AgentPluginDefinition plugin) => GetLockReason(plugin) != null;
+
+    private string? GetLockReason(AgentPluginDefinition plugin)
+    {
+        if (plugin.RequiresHostAccess && !_canUseHostAccess)
+        {
+            return L["HostAccessPluginLocked"].Value;
+        }
+
+        return AgentNodeKind.HasValue && !plugin.SupportsNodeKind(AgentNodeKind.Value)
+            ? L["PluginNotSupportedOnNodeKind", AgentNodeKind.Value.GetLocalizedName(L)].Value
+            : null;
+    }
 
     protected override Task OnParametersSetAsync()
     {

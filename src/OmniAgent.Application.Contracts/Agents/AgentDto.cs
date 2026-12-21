@@ -35,6 +35,12 @@ public class AgentDto : AuditedEntityDto<Guid>, IHasConcurrencyStamp
 
     public List<AgentPluginDto> Plugins { get; set; } = [];
 
+    /// <summary>
+    /// Plugins the server disabled during the last save, for example because the agent moved to a
+    /// node kind they do not support. Only set on the result of a save; never persisted.
+    /// </summary>
+    public List<string> DisabledPlugins { get; set; } = [];
+
     public List<AgentToolPolicyRule> ToolPolicies { get; set; } = [];
 
     public List<AutomationDto> Automations { get; set; } = [];

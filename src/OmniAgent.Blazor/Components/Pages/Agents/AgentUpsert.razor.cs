@@ -338,6 +338,11 @@ public partial class AgentUpsert
             _editContext = new EditContext(EditingEntity);
             await LoadAttachedSkillsAsync();
 
+            if (result.DisabledPlugins.Count > 0)
+            {
+                await Notify.Warn(L["AgentPluginsDisabledOnNodeChange", string.Join(", ", result.DisabledPlugins)]);
+            }
+
             await Message.Success(L["EntitySaved"]);
         }
         catch (Exception ex)
@@ -516,10 +521,24 @@ public partial class AgentUpsert
         return new VirtualizedAutocompleteResult<NameValueDto<Guid>>([], 0);
     }
 
-    private void OnServerChanged(NameValueDto<Guid>? item)
+    private async Task OnServerChanged(NameValueDto<Guid>? item)
     {
         EditingEntity!.NodeId = item?.Value ?? Guid.Empty;
         _editContext.NotifyFieldChanged(new FieldIdentifier(EditingEntity, nameof(AgentUpsertDto.NodeId)));
+
+        if (item == null)
+        {
+            return;
+        }
+
+        try
+        {
+            AgentNodeKind = (await NodeAppService.GetAsync(item.Value)).Kind;
+        }
+        catch
+        {
+            // ignore
+        }
     }
 
     private void OnUserChanged(NameValueDto<Guid>? item)

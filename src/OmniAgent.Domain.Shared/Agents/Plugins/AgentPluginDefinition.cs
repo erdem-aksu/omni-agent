@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using OmniAgent.Nodes;
 using Volo.Abp;
 using Volo.Abp.Localization;
 
@@ -24,6 +25,11 @@ public class AgentPluginDefinition
     /// </summary>
     public bool ReachesOtherAgents { get; init; }
 
+    /// <summary>
+    /// Node kinds the plugin can run on. Empty means every node kind.
+    /// </summary>
+    public List<NodeKind> SupportedNodeKinds { get; init; } = [];
+
     public List<AgentPluginFieldDefinition> FieldDefinitions { get; init; } = [];
 
     public List<AgentPluginUiActionDefinition> UiActionDefinitions { get; init; } = [];
@@ -35,4 +41,6 @@ public class AgentPluginDefinition
         get;
         init => field = Check.AssignableTo<IAgentPlugin>(value, nameof(PluginType));
     } = null!;
+
+    public bool SupportsNodeKind(NodeKind nodeKind) => SupportedNodeKinds.Count == 0 || SupportedNodeKinds.Contains(nodeKind);
 }

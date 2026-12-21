@@ -38,12 +38,14 @@ public partial class AgentToAgentDtoMapper : MapperBase<Agent, AgentDto>
 
     [MapperIgnoreTarget(nameof(AgentDto.ModelConfig))]
     [MapperIgnoreTarget(nameof(AgentDto.Plugins))]
+    [MapperIgnoreTarget(nameof(AgentDto.DisabledPlugins))]
     [MapperIgnoreTarget(nameof(AgentDto.Skills))]
     [MapProperty(nameof(Agent.Node) + "." + nameof(Node.Kind), nameof(AgentDto.NodeKind))]
     public override partial AgentDto Map(Agent source);
 
     [MapperIgnoreTarget(nameof(AgentDto.ModelConfig))]
     [MapperIgnoreTarget(nameof(AgentDto.Plugins))]
+    [MapperIgnoreTarget(nameof(AgentDto.DisabledPlugins))]
     [MapperIgnoreTarget(nameof(AgentDto.Skills))]
     [MapProperty(nameof(Agent.Node) + "." + nameof(Node.Kind), nameof(AgentDto.NodeKind))]
     public override partial void Map(Agent source, AgentDto destination);
@@ -535,16 +537,20 @@ public partial class AgentRunToAgentRunDtoMapper : TwoWayMapperBase<AgentRun, Ag
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
 public partial class AgentAvailableFunctionsRequestDtoToAgentDtoMapper : MapperBase<AgentAvailableFunctionsRequestDto, AgentDto>
 {
+    [MapperIgnoreTarget(nameof(AgentDto.DisabledPlugins))]
     public override partial AgentDto Map(AgentAvailableFunctionsRequestDto source);
 
+    [MapperIgnoreTarget(nameof(AgentDto.DisabledPlugins))]
     public override partial void Map(AgentAvailableFunctionsRequestDto source, AgentDto destination);
 }
 
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
 public partial class AutomationGenerateStepsDtoToAgentDtoMapper : MapperBase<AutomationGenerateStepsDto, AgentDto>
 {
+    [MapperIgnoreTarget(nameof(AgentDto.DisabledPlugins))]
     public override partial AgentDto Map(AutomationGenerateStepsDto source);
 
+    [MapperIgnoreTarget(nameof(AgentDto.DisabledPlugins))]
     public override partial void Map(AutomationGenerateStepsDto source, AgentDto destination);
 }
 
