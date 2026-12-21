@@ -68,6 +68,19 @@ public class Automation : FullAuditedAggregateRoot<Guid>
     public List<Guid> GetTargetAgentIds() =>
         Steps.Where(x => x.TargetAgentId.HasValue).Select(x => x.TargetAgentId!.Value).Distinct().ToList();
 
+    public void ApplyRunStatus(AutomationRunStatus status)
+    {
+        Status = status switch
+        {
+            AutomationRunStatus.Completed or AutomationRunStatus.Cancelled
+                when Type == AutomationType.Scheduled && IsActive && NextExecution != null => AutomationStatus.Pending,
+            AutomationRunStatus.Completed => AutomationStatus.Completed,
+            AutomationRunStatus.Failed => AutomationStatus.Failed,
+            AutomationRunStatus.Cancelled => AutomationStatus.Cancelled,
+            _ => Status
+        };
+    }
+
     public Automation()
     {
     }

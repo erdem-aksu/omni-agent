@@ -212,6 +212,29 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
     }
 
     [Fact]
+    public async Task Cancelling_a_run_should_mark_its_manual_automation_cancelled()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var automation = await CreateAutomationAsync(agents[0].Id, null, null, Step(1), Step(2));
+
+        var run = await WithUnitOfWorkAsync(
+            () => ServiceProvider.GetRequiredService<IAutomationRunStarter>().StartAsync(
+                new AutomationRunStartInput
+                {
+                    Automation = automation,
+                    TriggerType = AutomationType.Manual,
+                    CommitImmediately = false
+                }
+            )
+        );
+
+        await CancelRunAsync(run!.Id);
+
+        var stored = await WithUnitOfWorkAsync(() => Automations.GetAsync(automation.Id));
+        stored.Status.ShouldBe(AutomationStatus.Cancelled);
+    }
+
+    [Fact]
     public async Task Stop_policy_should_fail_the_run_and_cancel_remaining_steps()
     {
         var run = await QueueRunAsync(Step(1), Step(2));

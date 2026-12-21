@@ -17,5 +17,8 @@ public enum AutomationStatus
     Failed = 3,
 
     [Display(Description = $"Enum:{nameof(AutomationStatus)}.{nameof(AwaitingPlanApproval)}")]
-    AwaitingPlanApproval = 4
+    AwaitingPlanApproval = 4,
+
+    [Display(Description = $"Enum:{nameof(AutomationStatus)}.{nameof(Cancelled)}")]
+    Cancelled = 5
 }

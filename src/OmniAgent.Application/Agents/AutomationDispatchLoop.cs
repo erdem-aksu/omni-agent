@@ -465,15 +465,7 @@ public class AutomationDispatchLoop : ITransientDependency
 
         if (automation != null && run.IsTerminal())
         {
-            automation.Status = run.Status switch
-            {
-                AutomationRunStatus.Completed when automation.Type == AutomationType.Scheduled
-                                                    && automation.IsActive
-                                                    && automation.NextExecution != null => AutomationStatus.Pending,
-                AutomationRunStatus.Completed => AutomationStatus.Completed,
-                AutomationRunStatus.Failed => AutomationStatus.Failed,
-                _ => automation.Status
-            };
+            automation.ApplyRunStatus(run.Status);
 
             await _automationRepository.UpdateAsync(automation, autoSave: false);
         }

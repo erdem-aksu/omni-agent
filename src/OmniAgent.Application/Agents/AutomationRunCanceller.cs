@@ -15,6 +15,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
 {
     private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
     private readonly IRepository<AutomationStepRun, Guid> _automationStepRunRepository;
+    private readonly IRepository<Automation, Guid> _automationRepository;
     private readonly IAutomationStepDispatcher _dispatcher;
     private readonly IAsyncQueryableExecuter _asyncExecuter;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
@@ -23,6 +24,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
     public AutomationRunCanceller(
         IRepository<AutomationRun, Guid> automationRunRepository,
         IRepository<AutomationStepRun, Guid> automationStepRunRepository,
+        IRepository<Automation, Guid> automationRepository,
         IAutomationStepDispatcher dispatcher,
         IAsyncQueryableExecuter asyncExecuter,
         IUnitOfWorkManager unitOfWorkManager,
@@ -30,6 +32,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
     {
         _automationRunRepository = automationRunRepository;
         _automationStepRunRepository = automationStepRunRepository;
+        _automationRepository = automationRepository;
         _dispatcher = dispatcher;
         _asyncExecuter = asyncExecuter;
         _unitOfWorkManager = unitOfWorkManager;
@@ -58,6 +61,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
         var now = _clock.Now;
         var queue = new Queue<Guid>();
         var agentRunIds = new Dictionary<Guid, List<Guid>>();
+        var automationIds = new HashSet<Guid>();
         queue.Enqueue(automationRunId);
 
         while (queue.Count > 0)
@@ -104,6 +108,8 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
 
             await _automationRunRepository.UpdateAsync(run, autoSave: false);
 
+            automationIds.Add(run.AutomationId);
+
             var childRunIds = await _asyncExecuter.ToListAsync(
                 (await _automationRunRepository.GetQueryableAsync())
                 .Where(
@@ -117,6 +123,16 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
             foreach (var childRunId in childRunIds)
             {
                 queue.Enqueue(childRunId);
+            }
+        }
+
+        if (automationIds.Count > 0)
+        {
+            foreach (var automation in await _automationRepository.GetListAsync(x => automationIds.Contains(x.Id)))
+            {
+                automation.ApplyRunStatus(AutomationRunStatus.Cancelled);
+
+                await _automationRepository.UpdateAsync(automation, autoSave: false);
             }
         }
 
