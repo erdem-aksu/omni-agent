@@ -16,7 +16,7 @@ public static class ToolPolicyEvaluator
         string functionName,
         IReadOnlyDictionary<string, object?>? arguments,
         DateTimeOffset utcNow,
-        AutomationRunTracker? tracker = null)
+        AgentRunTracker? tracker = null)
     {
         for (var i = 0; i < rules.Count; i++)
         {
@@ -104,7 +104,7 @@ public static class ToolPolicyEvaluator
         };
     }
 
-    public static bool IsRunUsageReached(ToolPolicyRunUsageCondition usage, AutomationRunTracker? tracker) =>
+    public static bool IsRunUsageReached(ToolPolicyRunUsageCondition usage, AgentRunTracker? tracker) =>
         tracker != null
         && (usage.MinToolCalls == null || tracker.ToolCallCount >= usage.MinToolCalls)
         && (usage.MinTokens == null || tracker.Tokens >= usage.MinTokens);

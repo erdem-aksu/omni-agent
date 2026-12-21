@@ -18,7 +18,7 @@ public class SideEffectTrackingFilter : IFunctionInvocationFilter
 
         if (context.Function.HasSideEffects())
         {
-            AutomationRunContext.MarkSideEffect();
+            AgentRunContext.MarkSideEffect();
         }
     }
 }

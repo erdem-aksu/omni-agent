@@ -20,8 +20,8 @@ public class ToolIdempotencyFilterTests
     public async Task Successful_side_effecting_call_should_be_replayed_instead_of_executed_twice()
     {
         var executions = 0;
-        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid(), tracker);
+        var tracker = new AgentRunTracker(AgentRunBudget.Unlimited);
+        using var scope = AgentRunContext.Begin(Guid.NewGuid(), tracker);
         var kernel = CreateKernel(
             (string message) =>
             {
@@ -44,8 +44,8 @@ public class ToolIdempotencyFilterTests
     public async Task Read_only_call_should_execute_every_time()
     {
         var executions = 0;
-        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid(), tracker);
+        var tracker = new AgentRunTracker(AgentRunBudget.Unlimited);
+        using var scope = AgentRunContext.Begin(Guid.NewGuid(), tracker);
         var kernel = CreateKernel(
             (string message) =>
             {
@@ -67,8 +67,8 @@ public class ToolIdempotencyFilterTests
     public async Task Approved_call_should_be_replayed_without_asking_for_approval_again()
     {
         var executions = 0;
-        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid(), tracker);
+        var tracker = new AgentRunTracker(AgentRunBudget.Unlimited);
+        using var scope = AgentRunContext.Begin(Guid.NewGuid(), tracker);
         var gate = Substitute.For<IAgentApprovalGate>();
         gate.EnsureApprovedAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>()).Returns(Task.CompletedTask);
         var kernel = CreateKernel(
@@ -96,8 +96,8 @@ public class ToolIdempotencyFilterTests
     public async Task Denied_call_should_stay_denied_and_never_be_replayed()
     {
         var executions = 0;
-        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid(), tracker);
+        var tracker = new AgentRunTracker(AgentRunBudget.Unlimited);
+        using var scope = AgentRunContext.Begin(Guid.NewGuid(), tracker);
         var gate = Substitute.For<IAgentApprovalGate>();
         var kernel = CreateKernel(
             (string message) =>
@@ -133,8 +133,8 @@ public class ToolIdempotencyFilterTests
     public async Task Failed_call_should_not_be_remembered()
     {
         var executions = 0;
-        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid(), tracker);
+        var tracker = new AgentRunTracker(AgentRunBudget.Unlimited);
+        using var scope = AgentRunContext.Begin(Guid.NewGuid(), tracker);
         var kernel = CreateKernel(
             string (string message) =>
             {
@@ -154,8 +154,8 @@ public class ToolIdempotencyFilterTests
     public async Task Unkeyable_arguments_should_execute_normally_and_block_retries()
     {
         var executions = 0;
-        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid(), tracker);
+        var tracker = new AgentRunTracker(AgentRunBudget.Unlimited);
+        using var scope = AgentRunContext.Begin(Guid.NewGuid(), tracker);
         var kernel = CreateKernel(
             (Unserializable argument) =>
             {
@@ -179,8 +179,8 @@ public class ToolIdempotencyFilterTests
         var executions = 0;
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid(), tracker);
+        var tracker = new AgentRunTracker(AgentRunBudget.Unlimited);
+        using var scope = AgentRunContext.Begin(Guid.NewGuid(), tracker);
         var kernel = CreateKernel(
             async Task<string> (string message) =>
             {
@@ -211,8 +211,8 @@ public class ToolIdempotencyFilterTests
         var executions = 0;
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid(), tracker);
+        var tracker = new AgentRunTracker(AgentRunBudget.Unlimited);
+        using var scope = AgentRunContext.Begin(Guid.NewGuid(), tracker);
         var kernel = CreateKernel(
             async Task<string> (string message) =>
             {
@@ -242,8 +242,8 @@ public class ToolIdempotencyFilterTests
     public async Task Parallel_calls_with_different_arguments_should_all_be_remembered()
     {
         var executions = 0;
-        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid(), tracker);
+        var tracker = new AgentRunTracker(AgentRunBudget.Unlimited);
+        using var scope = AgentRunContext.Begin(Guid.NewGuid(), tracker);
         var kernel = CreateKernel(
             (string message) =>
             {
@@ -280,7 +280,7 @@ public class ToolIdempotencyFilterTests
     {
         var kernel = new Kernel();
         kernel.ImportPluginFromFunctions("Local", [Tool(body, hasSideEffects)]);
-        kernel.FunctionInvocationFilters.Add(new AutomationRunRecorderFilter());
+        kernel.FunctionInvocationFilters.Add(new AgentRunRecorderFilter());
         kernel.FunctionInvocationFilters.Add(new ToolIdempotencyFilter());
 
         if (approval != null)

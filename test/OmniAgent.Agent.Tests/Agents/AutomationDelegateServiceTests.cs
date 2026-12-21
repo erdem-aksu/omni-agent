@@ -127,7 +127,7 @@ public class AutomationDelegateServiceTests
             .DelegateAutomationStepAsync(targetAgentId, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new AutomationDelegationResult { Success = true, Result = "done" });
 
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid());
+        using var scope = AgentRunContext.Begin(Guid.NewGuid());
 
         await _service.ExecuteStepAsync(CreateStep(targetAgentId), CreateContext(), CancellationToken.None);
 

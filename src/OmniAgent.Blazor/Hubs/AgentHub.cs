@@ -74,6 +74,8 @@ public class AgentHub : AbpHub
             await FlushPendingAgentTasksAsync(agent.Id);
 
             await Groups.AddToGroupAsync(Context.ConnectionId, $"user-{agent.UserId}");
+
+            LazyServiceProvider.LazyGetService<AutomationDispatchSignal>()?.Notify();
         }
         catch
         {
@@ -578,8 +580,8 @@ public class AgentHub : AbpHub
                 await CancelRunsAsync(connectionId, [input.RunId]);
 
                 return cancellationToken.IsCancellationRequested
-                    ? AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["ExecuteStepCancelled", target.Name], AutomationRunStatus.Cancelled)
-                    : AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["ExecuteStepTimedOut", target.Name, timeout.TotalSeconds], AutomationRunStatus.TimedOut);
+                    ? AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["ExecuteStepCancelled", target.Name], AgentRunStatus.Cancelled)
+                    : AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["ExecuteStepTimedOut", target.Name, timeout.TotalSeconds], AgentRunStatus.TimedOut);
             }
         }
         catch (Exception ex)
@@ -588,7 +590,7 @@ public class AgentHub : AbpHub
         }
     }
 
-    public async Task<string> CancelAutomationRuns(Guid targetAgentId, string runsJson)
+    public async Task<string> CancelAgentRuns(Guid targetAgentId, string runsJson)
     {
         try
         {
@@ -708,7 +710,7 @@ public class AgentHub : AbpHub
         {
             try
             {
-                await Clients.Client(connectionId).SendAsync("CancelAutomationRuns", runId, CancellationToken.None);
+                await Clients.Client(connectionId).SendAsync("CancelAgentRuns", runId, CancellationToken.None);
             }
             catch
             {

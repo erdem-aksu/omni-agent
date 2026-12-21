@@ -13,23 +13,54 @@ namespace OmniAgent.Agents;
 public class DispatchedStepExecutor : ITransientDependency
 {
     private readonly IAutomationExecutionEngine _executionEngine;
-    private readonly IAutomationRunAppService _automationRunAppService;
+    private readonly IAgentRunAppService _automationRunAppService;
     private readonly AgentRunCancellationRegistry _runCancellations;
+    private readonly AgentStepRunRegistry _runRegistry;
+    private readonly AgentStepCapacityGuard _capacity;
     private readonly IClock _clock;
 
     public DispatchedStepExecutor(
         IAutomationExecutionEngine executionEngine,
-        IAutomationRunAppService automationRunAppService,
+        IAgentRunAppService automationRunAppService,
         AgentRunCancellationRegistry runCancellations,
+        AgentStepRunRegistry runRegistry,
+        AgentStepCapacityGuard capacity,
         IClock clock)
     {
         _executionEngine = executionEngine;
         _automationRunAppService = automationRunAppService;
         _runCancellations = runCancellations;
+        _runRegistry = runRegistry;
+        _capacity = capacity;
         _clock = clock;
     }
 
-    public async Task<AgentStepDispatchResultDto> ExecuteAsync(
+    public Task<AgentStepDispatchResultDto> ExecuteAsync(
+        AgentStepDispatchDto dispatch,
+        Kernel kernel,
+        AgentDto agent,
+        CancellationToken cancellationToken) =>
+        _runRegistry.ExecuteOnceAsync(
+            dispatch.RunId,
+            async () =>
+            {
+                if (!_capacity.TryAcquire())
+                {
+                    return AgentStepDispatchResultDto.CreateBusy(dispatch.RunId, "The agent is busy; the step will be retried.");
+                }
+
+                try
+                {
+                    return await ExecuteCoreAsync(dispatch, kernel, agent, cancellationToken);
+                }
+                finally
+                {
+                    _capacity.Release();
+                }
+            }
+        );
+
+    private async Task<AgentStepDispatchResultDto> ExecuteCoreAsync(
         AgentStepDispatchDto dispatch,
         Kernel kernel,
         AgentDto agent,
@@ -40,7 +71,7 @@ public class DispatchedStepExecutor : ITransientDependency
 
         try
         {
-            await ReportRunAsync(AutomationRunReport.CreateStarted(context));
+            await ReportRunAsync(AgentRunReport.CreateStarted(context));
 
             StepExecutionResult stepResult;
 
@@ -55,7 +86,7 @@ public class DispatchedStepExecutor : ITransientDependency
             }
 
             var executionResult = CreateExecutionResult(stepResult, runCancellation);
-            await ReportRunAsync(AutomationRunReport.CreateFinished(context, executionResult));
+            await ReportRunAsync(AgentRunReport.CreateFinished(context, executionResult));
 
             return CreateResult(dispatch.RunId, stepResult, executionResult.Status);
         }
@@ -93,7 +124,7 @@ public class DispatchedStepExecutor : ITransientDependency
 
         if (dispatch.ParentRunId is { } parentRunId)
         {
-            eventData[AutomationRunTriggerKeys.ParentRunId] = parentRunId.ToString();
+            eventData[AgentRunTriggerKeys.ParentRunId] = parentRunId.ToString();
         }
 
         context.GlobalContext["EventData"] = eventData;
@@ -124,14 +155,14 @@ public class DispatchedStepExecutor : ITransientDependency
 
         if (!stepResult.Success && cancellationToken.IsCancellationRequested)
         {
-            result.Status = AutomationRunStatus.Cancelled;
+            result.Status = AgentRunStatus.Cancelled;
             result.ErrorMessage = "The run was cancelled.";
         }
 
         return result;
     }
 
-    private static AgentStepDispatchResultDto CreateResult(Guid runId, StepExecutionResult stepResult, AutomationRunStatus status) =>
+    private static AgentStepDispatchResultDto CreateResult(Guid runId, StepExecutionResult stepResult, AgentRunStatus status) =>
         new()
         {
             RunId = runId,
@@ -146,7 +177,7 @@ public class DispatchedStepExecutor : ITransientDependency
             ToolsUsed = stepResult.ToolsUsed
         };
 
-    private async Task ReportRunAsync(AutomationRunDto run)
+    private async Task ReportRunAsync(AgentRunDto run)
     {
         try
         {

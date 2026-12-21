@@ -15,8 +15,8 @@ public class SideEffectTrackingFilterTests
     [Fact]
     public async Task Completed_tool_with_side_effects_should_mark_the_running_automation_and_its_parents()
     {
-        using var outer = AutomationRunContext.Begin(Guid.NewGuid());
-        using var inner = AutomationRunContext.Begin(Guid.NewGuid());
+        using var outer = AgentRunContext.Begin(Guid.NewGuid());
+        using var inner = AgentRunContext.Begin(Guid.NewGuid());
 
         await InvokeAsync(hasSideEffects: true);
 
@@ -27,7 +27,7 @@ public class SideEffectTrackingFilterTests
     [Fact]
     public async Task Read_only_tool_should_not_mark_anything()
     {
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid());
+        using var scope = AgentRunContext.Begin(Guid.NewGuid());
 
         await InvokeAsync(hasSideEffects: false);
 
@@ -37,7 +37,7 @@ public class SideEffectTrackingFilterTests
     [Fact]
     public async Task Failed_tool_should_not_mark_anything()
     {
-        using var scope = AutomationRunContext.Begin(Guid.NewGuid());
+        using var scope = AgentRunContext.Begin(Guid.NewGuid());
 
         await Should.ThrowAsync<InvalidOperationException>(() => InvokeAsync(hasSideEffects: true, fail: true));
 
@@ -49,16 +49,16 @@ public class SideEffectTrackingFilterTests
     {
         await Should.NotThrowAsync(() => InvokeAsync(hasSideEffects: true));
 
-        AutomationRunContext.CurrentAutomationId.ShouldBeNull();
+        AgentRunContext.CurrentAutomationId.ShouldBeNull();
     }
 
     [Fact]
     public async Task Side_effect_should_not_leak_into_a_sibling_scope_that_ended()
     {
-        var first = AutomationRunContext.Begin(Guid.NewGuid());
+        var first = AgentRunContext.Begin(Guid.NewGuid());
         first.Dispose();
 
-        using var second = AutomationRunContext.Begin(Guid.NewGuid());
+        using var second = AgentRunContext.Begin(Guid.NewGuid());
 
         await InvokeAsync(hasSideEffects: true);
 

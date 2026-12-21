@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
@@ -21,22 +22,22 @@ namespace OmniAgent.Agents;
 public class DispatchedStepExecutorTests
 {
     private readonly List<string> _calls = [];
-    private readonly List<AutomationRunDto> _reports = [];
+    private readonly List<AgentRunDto> _reports = [];
     private readonly AgentRunCancellationRegistry _runCancellations = new();
     private readonly DispatchedStepExecutor _executor;
 
     public DispatchedStepExecutorTests()
     {
         var promptBuilder = new AutomationStepPromptBuilder();
-        var runAppService = Substitute.For<IAutomationRunAppService>();
+        var runAppService = Substitute.For<IAgentRunAppService>();
         runAppService
-            .ReportRunForClientAsync(Arg.Any<AutomationRunDto>())
+            .ReportRunForClientAsync(Arg.Any<AgentRunDto>())
             .Returns(
                 callInfo =>
                 {
-                    _reports.Add(callInfo.Arg<AutomationRunDto>());
+                    _reports.Add(callInfo.Arg<AgentRunDto>());
 
-                    return Task.FromResult(new AutomationRunReportResultDto());
+                    return Task.FromResult(new AgentRunReportResultDto());
                 }
             );
 
@@ -59,6 +60,8 @@ public class DispatchedStepExecutorTests
             ),
             runAppService,
             _runCancellations,
+            new AgentStepRunRegistry(),
+            new AgentStepCapacityGuard(new ConfigurationBuilder().Build()),
             Substitute.For<IClock>()
         );
     }
@@ -77,10 +80,10 @@ public class DispatchedStepExecutorTests
         _calls.ShouldBe(["hello"]);
 
         _reports.Count.ShouldBe(2);
-        _reports[0].Status.ShouldBe(AutomationRunStatus.Running);
+        _reports[0].Status.ShouldBe(AgentRunStatus.Running);
         _reports[0].AutomationId.ShouldBe(dispatch.AutomationId);
-        _reports[1].Status.ShouldBe(AutomationRunStatus.Completed);
-        _reports[1].Steps.ShouldHaveSingleItem().Status.ShouldBe(AutomationStepStatus.Completed);
+        _reports[1].Status.ShouldBe(AgentRunStatus.Completed);
+        _reports[1].Steps.ShouldHaveSingleItem().Status.ShouldBe(AgentStepStatus.Completed);
     }
 
     [Fact]
@@ -106,7 +109,7 @@ public class DispatchedStepExecutorTests
 
         await _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);
 
-        _reports[1].TriggerEventData[AutomationRunTriggerKeys.ParentRunId].ShouldBe(dispatch.ParentRunId.ToString());
+        _reports[1].TriggerEventData[AgentRunTriggerKeys.ParentRunId].ShouldBe(dispatch.ParentRunId.ToString());
     }
 
     [Fact]
@@ -118,10 +121,10 @@ public class DispatchedStepExecutorTests
         var result = await _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);
 
         result.Success.ShouldBeFalse();
-        result.Status.ShouldBe(AutomationRunStatus.Failed);
+        result.Status.ShouldBe(AgentRunStatus.Failed);
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("boom");
-        _reports[1].Status.ShouldBe(AutomationRunStatus.Failed);
-        _reports[1].Steps.ShouldHaveSingleItem().Status.ShouldBe(AutomationStepStatus.Failed);
+        _reports[1].Status.ShouldBe(AgentRunStatus.Failed);
+        _reports[1].Steps.ShouldHaveSingleItem().Status.ShouldBe(AgentStepStatus.Failed);
     }
 
     [Fact]
@@ -137,7 +140,39 @@ public class DispatchedStepExecutorTests
         var result = await execution;
 
         result.Success.ShouldBeFalse();
-        result.Status.ShouldBe(AutomationRunStatus.Cancelled);
+        result.Status.ShouldBe(AgentRunStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_run_a_step_only_once_when_it_is_delivered_twice()
+    {
+        var calls = 0;
+        var started = new TaskCompletionSource<bool>();
+        var release = new TaskCompletionSource<bool>();
+        var kernel = CreateKernel(
+            Tool(
+                "Slow",
+                async () =>
+                {
+                    Interlocked.Increment(ref calls);
+                    started.TrySetResult(true);
+                    await release.Task;
+
+                    return "done";
+                }
+            )
+        );
+        var dispatch = CreateDispatch(Step(1, "Slow"));
+
+        var first = _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);
+        await started.Task;
+        var second = _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);
+        release.TrySetResult(true);
+
+        var results = await Task.WhenAll(first, second);
+
+        results[0].ShouldBeSameAs(results[1]);
+        calls.ShouldBe(1);
     }
 
     private AgentDto CreateAgent() =>
@@ -178,7 +213,7 @@ public class DispatchedStepExecutorTests
     {
         var kernel = new Kernel();
         kernel.ImportPluginFromFunctions("Local", functions);
-        kernel.FunctionInvocationFilters.Add(new AutomationRunRecorderFilter());
+        kernel.FunctionInvocationFilters.Add(new AgentRunRecorderFilter());
 
         return kernel;
     }

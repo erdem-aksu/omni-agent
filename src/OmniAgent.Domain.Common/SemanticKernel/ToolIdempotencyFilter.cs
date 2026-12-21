@@ -19,7 +19,7 @@ public class ToolIdempotencyFilter : IFunctionInvocationFilter
         FunctionInvocationContext context,
         Func<FunctionInvocationContext, Task> next)
     {
-        if (!context.Function.HasSideEffects() || AutomationRunContext.Tracker is not { } tracker)
+        if (!context.Function.HasSideEffects() || AgentRunContext.Tracker is not { } tracker)
         {
             await next(context);
 
@@ -48,11 +48,11 @@ public class ToolIdempotencyFilter : IFunctionInvocationFilter
 
         if (reused)
         {
-            AutomationRunContext.SetToolDecision(AutomationToolCallDecision.Reused);
+            AgentRunContext.SetToolDecision(AutomationToolCallDecision.Reused);
         }
         else if (remembered)
         {
-            AutomationRunContext.MarkSideEffectReplayable();
+            AgentRunContext.MarkSideEffectReplayable();
         }
     }
 

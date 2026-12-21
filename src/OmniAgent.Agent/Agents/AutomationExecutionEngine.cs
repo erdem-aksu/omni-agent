@@ -49,13 +49,13 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         using var runSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
         using var timeoutRegistration = timeoutSource.Token.Register(() => context.TimedOut = true);
 
-        var tracker = new AutomationRunTracker(
-            new AutomationRunBudget(context.Automation.MaxTokens, context.Automation.MaxToolCalls),
+        var tracker = new AgentRunTracker(
+            new AgentRunBudget(context.Automation.MaxTokens, context.Automation.MaxToolCalls),
             _ => runSource.Cancel()
         );
         context.RunTracker = tracker;
 
-        using var runScope = AutomationRunContext.Begin(context.Automation.Id, tracker);
+        using var runScope = AgentRunContext.Begin(context.Automation.Id, tracker);
         using var activity = AutomationTelemetry.Source.StartActivity("automation.run");
         activity?.SetTag("automation.id", context.Automation.Id);
         activity?.SetTag("automation.name", context.Automation.Name);
@@ -76,7 +76,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             activity?.SetStatus(ActivityStatusCode.Error, result.ErrorMessage);
         }
 
-        if (result.Status == AutomationRunStatus.BudgetExceeded)
+        if (result.Status == AgentRunStatus.BudgetExceeded)
         {
             _escalationService.Notify(context.Automation, $"The run was stopped. {result.ErrorMessage}");
         }
@@ -219,7 +219,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
                     {
                         LoopStepOrder = step.Order,
                         EndOrder = loopEndOrder,
-                        MaxIterations = Math.Clamp(step.MaxIterations ?? 1, 1, AutomationRunLimits.MaxLoopIterations),
+                        MaxIterations = Math.Clamp(step.MaxIterations ?? 1, 1, AgentRunLimits.MaxLoopIterations),
                         UntilCondition = step.UntilCondition
                     }
                 );
@@ -352,7 +352,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
         if (step != null)
         {
-            step.Status = result.Success ? AutomationStepStatus.Completed : AutomationStepStatus.Failed;
+            step.Status = result.Success ? AgentStepStatus.Completed : AgentStepStatus.Failed;
             step.EndTime = DateTime.UtcNow;
             step.Result = result.Result;
             step.ErrorMessage = result.ErrorMessage;
@@ -372,7 +372,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         );
 
         return $"The loop ran {frame.Iterations.Count} iteration(s). Last iteration results:\n{lastResults}"
-            .Truncate(AutomationRunLimits.MaxOutputSummaryLength);
+            .Truncate(AgentRunLimits.MaxOutputSummaryLength);
     }
 
     private async Task ExecuteParallelStepsAsync(
@@ -459,11 +459,11 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
         if (blockedResult.Skipped)
         {
-            step.Status = AutomationStepStatus.Skipped;
+            step.Status = AgentStepStatus.Skipped;
         }
         else
         {
-            step.Status = AutomationStepStatus.Failed;
+            step.Status = AgentStepStatus.Failed;
             step.ErrorMessage = blockedResult.ErrorMessage;
         }
 
@@ -484,7 +484,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     {
         var stopwatch = Stopwatch.StartNew();
 
-        using var runScope = AutomationRunContext.Begin(context.Automation.Id, stepOrder: step.Order);
+        using var runScope = AgentRunContext.Begin(context.Automation.Id, stepOrder: step.Order);
         using var activity = AutomationTelemetry.Source.StartActivity("automation.step");
         activity?.SetTag("automation.step.order", step.Order);
         activity?.SetTag("automation.step.name", step.Name);
@@ -499,7 +499,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
         try
         {
-            step.Status = AutomationStepStatus.InProgress;
+            step.Status = AgentStepStatus.InProgress;
             step.StartTime = DateTime.UtcNow;
 
             var result = await ExecuteStepIterationsAsync(context, step, previousError, stepToken);
@@ -516,7 +516,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             result.SideEffectCompleted = runScope.SideEffectOccurred;
             result.SideEffectsReplayable = runScope.SideEffectsReplayable;
 
-            step.Status = result.Success ? AutomationStepStatus.Completed : AutomationStepStatus.Failed;
+            step.Status = result.Success ? AgentStepStatus.Completed : AgentStepStatus.Failed;
             step.EndTime = DateTime.UtcNow;
             step.Result = result.Result;
             step.ErrorMessage = result.ErrorMessage;
@@ -542,7 +542,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
             activity?.SetStatus(ActivityStatusCode.Error, message);
 
-            step.Status = AutomationStepStatus.Failed;
+            step.Status = AgentStepStatus.Failed;
             step.EndTime = DateTime.UtcNow;
             step.ErrorMessage = message;
 
@@ -568,10 +568,10 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             return await ExecuteStepBodyAsync(context, step, null, previousError, cancellationToken);
         }
 
-        if (items.Count > AutomationRunLimits.MaxStepIterations)
+        if (items.Count > AgentRunLimits.MaxStepIterations)
         {
             return StepExecutionResult.CreateFailure(
-                $"The for-each step resolved to {items.Count} items, more than the limit of {AutomationRunLimits.MaxStepIterations}."
+                $"The for-each step resolved to {items.Count} items, more than the limit of {AgentRunLimits.MaxStepIterations}."
             );
         }
 
@@ -582,7 +582,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
                 step,
                 items,
                 previousError,
-                Math.Clamp(concurrency, 1, AutomationRunLimits.MaxStepConcurrency),
+                Math.Clamp(concurrency, 1, AgentRunLimits.MaxStepConcurrency),
                 cancellationToken
             );
         }
@@ -706,7 +706,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         if (step.WaitSeconds is { } seconds)
         {
             await Task.Delay(
-                TimeSpan.FromSeconds(Math.Clamp(seconds, 1, AutomationRunLimits.MaxStepTimeoutSeconds)),
+                TimeSpan.FromSeconds(Math.Clamp(seconds, 1, AgentRunLimits.MaxStepTimeoutSeconds)),
                 cancellationToken
             );
         }
@@ -718,9 +718,9 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
         var timeout = TimeSpan.FromSeconds(
             Math.Clamp(
-                step.WaitTimeoutSeconds ?? AutomationRunLimits.MaxStepTimeoutSeconds,
+                step.WaitTimeoutSeconds ?? AgentRunLimits.MaxStepTimeoutSeconds,
                 1,
-                AutomationRunLimits.MaxStepTimeoutSeconds
+                AgentRunLimits.MaxStepTimeoutSeconds
             )
         );
         var pollInterval = TimeSpan.FromSeconds(2);
@@ -748,7 +748,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
 
     private static string DescribeIteration(StepExecutionResult result, int index) =>
         $"Item {index + 1}: " + (result.Success
-            ? result.Result.Truncate(AutomationRunLimits.MaxOutputSummaryLength)
+            ? result.Result.Truncate(AgentRunLimits.MaxOutputSummaryLength)
             : result.Skipped
                 ? $"Skipped ({result.ErrorMessage})"
                 : $"Failed: {result.ErrorMessage}");
@@ -779,40 +779,40 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     private static string CreateTimeoutMessage(AutomationExecutionContext context) =>
         $"The automation timed out after {context.Automation.Timeout?.TotalSeconds:0} seconds";
 
-    private static AutomationRunStatus ResolveStatus(
+    private static AgentRunStatus ResolveStatus(
         AutomationExecutionResult result,
         AutomationExecutionContext context,
-        AutomationRunTracker tracker,
+        AgentRunTracker tracker,
         CancellationToken cancellationToken)
     {
         if (result.Success)
         {
-            return AutomationRunStatus.Completed;
+            return AgentRunStatus.Completed;
         }
 
         if (tracker.ExceededReason != null)
         {
-            return AutomationRunStatus.BudgetExceeded;
+            return AgentRunStatus.BudgetExceeded;
         }
 
         if (context.TimedOut)
         {
-            return AutomationRunStatus.TimedOut;
+            return AgentRunStatus.TimedOut;
         }
 
-        return cancellationToken.IsCancellationRequested ? AutomationRunStatus.Cancelled : AutomationRunStatus.Failed;
+        return cancellationToken.IsCancellationRequested ? AgentRunStatus.Cancelled : AgentRunStatus.Failed;
     }
 
     private static string? ResolveError(
         AutomationExecutionResult result,
         AutomationExecutionContext context,
-        AutomationRunTracker tracker) =>
+        AgentRunTracker tracker) =>
         result.Status switch
         {
-            AutomationRunStatus.Completed => null,
-            AutomationRunStatus.BudgetExceeded => tracker.ExceededReason,
-            AutomationRunStatus.TimedOut => CreateTimeoutMessage(context),
-            AutomationRunStatus.Cancelled => "The run was cancelled.",
+            AgentRunStatus.Completed => null,
+            AgentRunStatus.BudgetExceeded => tracker.ExceededReason,
+            AgentRunStatus.TimedOut => CreateTimeoutMessage(context),
+            AgentRunStatus.Cancelled => "The run was cancelled.",
             _ => result.StepResults.FirstOrDefault(x => x is { Success: false, Skipped: false })?.ErrorMessage ?? result.Message
         };
 
@@ -922,7 +922,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
     {
         var result = context.StepResults[step.Order];
 
-        step.Status = result.Success ? AutomationStepStatus.Completed : AutomationStepStatus.Failed;
+        step.Status = result.Success ? AgentStepStatus.Completed : AgentStepStatus.Failed;
         step.ErrorMessage = result.ErrorMessage;
 
         if (!result.Success && result.SideEffectCompleted)
@@ -955,7 +955,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
             return null;
         }
 
-        var timeout = TimeSpan.FromSeconds(Math.Min(seconds, AutomationRunLimits.MaxStepTimeoutSeconds));
+        var timeout = TimeSpan.FromSeconds(Math.Min(seconds, AgentRunLimits.MaxStepTimeoutSeconds));
         var automationTimeout = context.Automation.Timeout;
 
         return automationTimeout is { } limit && limit > TimeSpan.Zero && limit < timeout ? limit : timeout;

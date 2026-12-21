@@ -515,21 +515,21 @@ public partial class AutomationStepToAutomationStepUpdateForClientDtoMapper : Tw
 }
 
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
-public partial class AutomationRunToAutomationRunDtoMapper : TwoWayMapperBase<AutomationRun, AutomationRunDto>
+public partial class AgentRunToAgentRunDtoMapper : TwoWayMapperBase<AgentRun, AgentRunDto>
 {
-    [MapperIgnoreTarget(nameof(AutomationRunDto.CanResume))]
-    public override partial AutomationRunDto Map(AutomationRun source);
+    [MapperIgnoreTarget(nameof(AgentRunDto.CanResume))]
+    public override partial AgentRunDto Map(AgentRun source);
 
-    [MapperIgnoreTarget(nameof(AutomationRunDto.CanResume))]
-    public override partial void Map(AutomationRun source, AutomationRunDto destination);
+    [MapperIgnoreTarget(nameof(AgentRunDto.CanResume))]
+    public override partial void Map(AgentRun source, AgentRunDto destination);
 
-    [MapperIgnoreTarget(nameof(AutomationRun.AgentId))]
-    [MapperIgnoreTarget(nameof(AutomationRun.LastHeartbeatAtUtc))]
-    public override partial AutomationRun ReverseMap(AutomationRunDto destination);
+    [MapperIgnoreTarget(nameof(AgentRun.AgentId))]
+    [MapperIgnoreTarget(nameof(AgentRun.LastHeartbeatAtUtc))]
+    public override partial AgentRun ReverseMap(AgentRunDto destination);
 
-    [MapperIgnoreTarget(nameof(AutomationRun.AgentId))]
-    [MapperIgnoreTarget(nameof(AutomationRun.LastHeartbeatAtUtc))]
-    public override partial void ReverseMap(AutomationRunDto destination, AutomationRun source);
+    [MapperIgnoreTarget(nameof(AgentRun.AgentId))]
+    [MapperIgnoreTarget(nameof(AgentRun.LastHeartbeatAtUtc))]
+    public override partial void ReverseMap(AgentRunDto destination, AgentRun source);
 }
 
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]

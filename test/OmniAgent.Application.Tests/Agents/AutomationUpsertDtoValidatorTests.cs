@@ -100,13 +100,13 @@ public class AutomationUpsertDtoValidatorTests : OmniAgentApplicationTestBase<Om
                 Name = "A",
                 ExecutionType = AutomationStepExecutionType.Direct,
                 Action = "Local-A",
-                TimeoutSeconds = AutomationRunLimits.MaxStepTimeoutSeconds + 1
+                TimeoutSeconds = AgentRunLimits.MaxStepTimeoutSeconds + 1
             }
         );
 
         validator.Validate(automation).IsValid.ShouldBeFalse();
 
-        automation.Steps[0].TimeoutSeconds = AutomationRunLimits.MaxStepTimeoutSeconds;
+        automation.Steps[0].TimeoutSeconds = AgentRunLimits.MaxStepTimeoutSeconds;
         validator.Validate(automation).IsValid.ShouldBeTrue();
     }
 

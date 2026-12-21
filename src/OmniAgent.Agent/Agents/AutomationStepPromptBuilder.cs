@@ -134,7 +134,7 @@ public class AutomationStepPromptBuilder : ITransientDependency
 
     public string? CreateRetryPrompt(string? previousError)
     {
-        var error = SensitiveDataMasker.MaskDefault(previousError).Truncate(AutomationRunLimits.MaxErrorLength);
+        var error = SensitiveDataMasker.MaskDefault(previousError).Truncate(AgentRunLimits.MaxErrorLength);
 
         if (string.IsNullOrWhiteSpace(error))
         {

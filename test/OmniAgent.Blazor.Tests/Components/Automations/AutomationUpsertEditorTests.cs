@@ -38,8 +38,8 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
         mapper.Map<AgentDto, AgentUpsertDto>(Arg.Any<AgentDto>()).Returns(new AgentUpsertDto { Id = _agentId, Name = "Parent" });
         ((IServiceCollection) Services).AddSingleton(mapper);
 
-        var runService = Substitute.For<IAutomationRunAppService>();
-        runService.GetPagedListAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(new PagedListDto<AutomationRunDto>());
+        var runService = Substitute.For<IAgentRunAppService>();
+        runService.GetPagedListAsync(Arg.Any<AgentRunListRequestDto>()).Returns(new PagedListDto<AgentRunDto>());
         ((IServiceCollection) Services).AddSingleton(runService);
 
         var automationService = Substitute.For<IAutomationAppService>();

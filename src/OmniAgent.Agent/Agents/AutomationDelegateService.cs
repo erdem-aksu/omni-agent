@@ -40,7 +40,7 @@ public class AutomationDelegateService : ITransientDependency
             return StepExecutionResult.CreateSuccess($"DRY RUN: delegation of '{step.Name}' executed successfully");
         }
 
-        AutomationRunContext.MarkSideEffect();
+        AgentRunContext.MarkSideEffect();
 
         var plugins = context.Kernel.Data.GetValueOrDefaultAs("Plugins", new List<IAgentKernelPlugin>());
 

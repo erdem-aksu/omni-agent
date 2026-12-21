@@ -145,7 +145,7 @@ public class ToolPolicyEvaluatorTests
     public void Run_usage_should_match_only_once_the_run_reached_the_threshold()
     {
         var usage = new ToolPolicyRunUsageCondition { MinToolCalls = 2, MinTokens = 100 };
-        var tracker = new AutomationRunTracker(AutomationRunBudget.Unlimited);
+        var tracker = new AgentRunTracker(AgentRunBudget.Unlimited);
 
         ToolPolicyEvaluator.IsRunUsageReached(usage, tracker).ShouldBeFalse();
 
@@ -166,7 +166,7 @@ public class ToolPolicyEvaluatorTests
         };
 
         ToolPolicyEvaluator.Evaluate(rules, "P", "A", null, DateTimeOffset.UtcNow).ShouldBeNull();
-        ToolPolicyEvaluator.Evaluate(rules, "P", "A", null, DateTimeOffset.UtcNow, new AutomationRunTracker(AutomationRunBudget.Unlimited))
+        ToolPolicyEvaluator.Evaluate(rules, "P", "A", null, DateTimeOffset.UtcNow, new AgentRunTracker(AgentRunBudget.Unlimited))
             .ShouldBeNull();
     }
 

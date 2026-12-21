@@ -48,7 +48,7 @@ public class ToolAuditFilter : IFunctionInvocationFilter
 
     private static string DescribeOrigin()
     {
-        var automation = AutomationRunContext.CurrentAutomationId is { } automationId ? $", automation {automationId}" : string.Empty;
+        var automation = AgentRunContext.CurrentAutomationId is { } automationId ? $", automation {automationId}" : string.Empty;
         var run = ChatExecutionContext.Current is { } chat ? $", run {chat.CorrelationId}" : string.Empty;
 
         return automation + run;

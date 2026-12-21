@@ -30,7 +30,7 @@ public class AgentWorker : BackgroundWorkerBase
     private readonly AgentPluginManager _pluginManager;
     private readonly IAgentLogAppService _agentLogAppService;
     private readonly IAutomationAppService _agentAutomationAppService;
-    private readonly IAutomationRunAppService _automationRunAppService;
+    private readonly IAgentRunAppService _automationRunAppService;
     private readonly AutomationEscalationService _escalationService;
     private readonly IAutomationExecutionEngine _automationExecutionEngine;
     private readonly IAutomationPlanningService _planningService;
@@ -78,7 +78,7 @@ public class AgentWorker : BackgroundWorkerBase
         AgentPluginManager pluginManager,
         IAgentLogAppService agentLogAppService,
         IAutomationAppService agentAutomationAppService,
-        IAutomationRunAppService automationRunAppService,
+        IAgentRunAppService automationRunAppService,
         AutomationEscalationService escalationService,
         IAutomationExecutionEngine automationExecutionEngine,
         IAutomationPlanningService planningService,
@@ -699,7 +699,7 @@ public class AgentWorker : BackgroundWorkerBase
         _currentAutomationId = context.Automation.Id;
         await ReportCurrentActivityAsync();
 
-        await ReportRunAsync(AutomationRunReport.CreateStarted(context));
+        await ReportRunAsync(AgentRunReport.CreateStarted(context));
 
         using var heartbeatCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var heartbeatTask = HeartbeatRunAsync(context.RunId, heartbeatCancellation.Token);
@@ -712,8 +712,8 @@ public class AgentWorker : BackgroundWorkerBase
         }
         catch (Exception ex)
         {
-            var failedRun = AutomationRunReport.CreateStarted(context);
-            failedRun.Status = AutomationRunStatus.Failed;
+            var failedRun = AgentRunReport.CreateStarted(context);
+            failedRun.Status = AgentRunStatus.Failed;
             failedRun.EndTime = _clock.Now;
             failedRun.ErrorMessage = ex.Message;
             await ReportRunAsync(failedRun);
@@ -732,7 +732,7 @@ public class AgentWorker : BackgroundWorkerBase
 
         await HandleRunReportAsync(
             context,
-            await ReportRunAsync(AutomationRunReport.CreateFinished(context, executionResult))
+            await ReportRunAsync(AgentRunReport.CreateFinished(context, executionResult))
         );
 
         var finalStatus = executionResult.Success
@@ -859,7 +859,7 @@ public class AgentWorker : BackgroundWorkerBase
         )
     ];
 
-    private async Task<AutomationRunReportResultDto?> ReportRunAsync(AutomationRunDto run)
+    private async Task<AgentRunReportResultDto?> ReportRunAsync(AgentRunDto run)
     {
         try
         {
@@ -896,7 +896,7 @@ public class AgentWorker : BackgroundWorkerBase
         }
     }
 
-    private async Task HandleRunReportAsync(AutomationExecutionContext context, AutomationRunReportResultDto? report)
+    private async Task HandleRunReportAsync(AutomationExecutionContext context, AgentRunReportResultDto? report)
     {
         if (report is not { AutomationPaused: true })
         {

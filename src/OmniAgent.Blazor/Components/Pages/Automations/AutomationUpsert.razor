@@ -163,13 +163,13 @@
                     </div>
                     <div>
                         <label class="mb-1.5 block text-sm font-medium">@L["MaxModelRequestsPerStep"]</label>
-                        <MudNumericField T="int?" @bind-Value="@EditingEntity.MaxModelRequestsPerStep" Min="1" Max="@AutomationRunLimits.MaxModelRequestsPerStepLimit" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <MudNumericField T="int?" @bind-Value="@EditingEntity.MaxModelRequestsPerStep" Min="1" Max="@AgentRunLimits.MaxModelRequestsPerStepLimit" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                         <ValidationMessage For="@(() => EditingEntity.MaxModelRequestsPerStep)" class="oa-field-error"/>
                         <p class="mt-1 block text-xs text-muted">@L["DefaultFromSettingsHelp"]</p>
                     </div>
                     <div>
                         <label class="mb-1.5 block text-sm font-medium">@L["MaxConsecutiveFailures"]</label>
-                        <MudNumericField T="int?" @bind-Value="@EditingEntity.MaxConsecutiveFailures" Min="0" Max="@AutomationRunLimits.MaxConsecutiveFailuresLimit" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                        <MudNumericField T="int?" @bind-Value="@EditingEntity.MaxConsecutiveFailures" Min="0" Max="@AgentRunLimits.MaxConsecutiveFailuresLimit" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                         <ValidationMessage For="@(() => EditingEntity.MaxConsecutiveFailures)" class="oa-field-error"/>
                         <p class="mt-1 block text-xs text-muted">@L["MaxConsecutiveFailuresHelp"]</p>
                     </div>
@@ -490,7 +490,7 @@
                                         {
                                             <div class="col-span-12 sm:col-span-4">
                                                 <label class="mb-1 block text-sm font-medium">@L["StepMaxConcurrency"]</label>
-                                                <MudNumericField T="int?" @bind-Value="step.MaxConcurrency" Min="1" Max="@AutomationRunLimits.MaxStepConcurrency" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                <MudNumericField T="int?" @bind-Value="step.MaxConcurrency" Min="1" Max="@AgentRunLimits.MaxStepConcurrency" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                                                 <p class="mt-1 block text-xs text-muted">@L["StepMaxConcurrencyHelp"]</p>
                                                 <ValidationMessage For="@(() => step.MaxConcurrency)" class="oa-field-error"/>
                                             </div>
@@ -568,7 +568,7 @@
                                             </div>
                                             <div class="col-span-12 sm:col-span-4">
                                                 <label class="mb-1 block text-sm font-medium">@L["StepMaxIterations"]</label>
-                                                <MudNumericField T="int?" @bind-Value="step.MaxIterations" Min="1" Max="@AutomationRunLimits.MaxLoopIterations" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                                <MudNumericField T="int?" @bind-Value="step.MaxIterations" Min="1" Max="@AgentRunLimits.MaxLoopIterations" Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                                                 <p class="mt-1 block text-xs text-muted">@L["StepMaxIterationsHelp"]</p>
                                                 <ValidationMessage For="@(() => step.MaxIterations)" class="oa-field-error"/>
                                             </div>
@@ -798,7 +798,7 @@
 
         @if (!IsNew)
         {
-            <AutomationRunHistory AutomationId="@Id!.Value" AgentId="@ExistingAgentId" CanTrigger="@(EditingEntity.IsActive)"/>
+            <AgentRunHistory AutomationId="@Id!.Value" AgentId="@ExistingAgentId" CanTrigger="@(EditingEntity.IsActive)"/>
         }
     </div>
 

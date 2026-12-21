@@ -11,7 +11,7 @@ public class AgentStepDispatchResultDto
 
     public bool Skipped { get; set; }
 
-    public AutomationRunStatus Status { get; set; }
+    public AgentRunStatus Status { get; set; }
 
     public string? Result { get; set; }
 
@@ -23,12 +23,23 @@ public class AgentStepDispatchResultDto
 
     public bool SideEffectCompleted { get; set; }
 
+    public bool Busy { get; set; }
+
     public List<string> ToolsUsed { get; set; } = [];
+
+    public static AgentStepDispatchResultDto CreateBusy(Guid runId, string errorMessage) =>
+        new()
+        {
+            RunId = runId,
+            Status = AgentRunStatus.Running,
+            Busy = true,
+            ErrorMessage = errorMessage
+        };
 
     public static AgentStepDispatchResultDto CreateError(
         Guid runId,
         string errorMessage,
-        AutomationRunStatus status = AutomationRunStatus.Failed) =>
+        AgentRunStatus status = AgentRunStatus.Failed) =>
         new()
         {
             RunId = runId,

@@ -862,8 +862,8 @@ public partial class AutomationUpsert
 
     private int GetMaxStepTimeoutSeconds() =>
         EditingEntity.Timeout is { TotalSeconds: >= 1 } timeout
-            ? Math.Min(AutomationRunLimits.MaxStepTimeoutSeconds, (int) timeout.TotalSeconds)
-            : AutomationRunLimits.MaxStepTimeoutSeconds;
+            ? Math.Min(AgentRunLimits.MaxStepTimeoutSeconds, (int) timeout.TotalSeconds)
+            : AgentRunLimits.MaxStepTimeoutSeconds;
 
     private EventCallback<bool> BoolParamSwitchChanged(AutomationStepParameterDto param) =>
         EventCallback.Factory.Create<bool>(this, o => param.Value = TypeConversionHelper.ChangeType<string>(o));

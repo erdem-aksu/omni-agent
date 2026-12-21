@@ -1,0 +1,267 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
+using OmniAgent.Clock;
+using OmniAgent.Localization;
+using Shouldly;
+using Xunit;
+
+namespace OmniAgent.Agents;
+
+public class AutomationRunDispatchTests : AutomationRunTestBase
+{
+    [Fact]
+    public async Task Dispatch_should_complete_a_step_and_release_the_next_one()
+    {
+        var run = await QueueRunAsync(Step(1), Step(2));
+
+        var dispatched = await DispatchOnceAsync();
+
+        dispatched.ShouldBe(1);
+
+        var stored = await GetRunAsync(run.Id);
+        var first = stored.Steps.Single(x => x.Order == 1);
+        var second = stored.Steps.Single(x => x.Order == 2);
+
+        first.Status.ShouldBe(AutomationStepStatus.Completed);
+        first.Result.ShouldBe("done");
+        second.Status.ShouldBe(AutomationStepStatus.Pending);
+        second.NextAttemptTime.ShouldNotBeNull();
+        second.NextAttemptTime.Value.ShouldBeLessThanOrEqualTo(DateTime.UtcNow);
+        stored.Status.ShouldBe(AutomationRunStatus.Running);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_complete_the_run_after_the_last_step()
+    {
+        var run = await QueueRunAsync(Step(1));
+
+        await DispatchOnceAsync();
+
+        var stored = await GetRunAsync(run.Id);
+
+        stored.Status.ShouldBe(AutomationRunStatus.Completed);
+        stored.EndTime.ShouldNotBeNull();
+        stored.Duration.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task Dispatch_should_claim_a_step_only_once()
+    {
+        var run = await QueueRunAsync(Step(1));
+
+        var first = await DispatchOnceAsync();
+        var second = await DispatchOnceAsync();
+
+        first.ShouldBe(1);
+        second.ShouldBe(0);
+        Dispatcher.Dispatched.Count.ShouldBe(1);
+        (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_not_claim_a_step_that_is_already_dispatched()
+    {
+        var run = await QueueRunAsync(Step(1));
+        var step = run.Steps.Single();
+
+        await SetStepAsync(
+            step.Id,
+            x =>
+            {
+                x.Status = AutomationStepStatus.Dispatched;
+                x.StartTime = DateTime.UtcNow;
+                x.NextAttemptTime = DateTime.UtcNow.AddMinutes(5);
+            }
+        );
+
+        var dispatched = await DispatchOnceAsync();
+
+        dispatched.ShouldBe(0);
+        Dispatcher.Dispatched.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Dispatch_should_resume_a_step_whose_lease_expired()
+    {
+        var run = await QueueRunAsync(Step(1));
+        var step = run.Steps.Single();
+
+        await SetStepAsync(
+            step.Id,
+            x =>
+            {
+                x.Status = AutomationStepStatus.Dispatched;
+                x.AttemptCount = 1;
+                x.StartTime = DateTime.UtcNow.AddMinutes(-30);
+                x.NextAttemptTime = DateTime.UtcNow.AddMinutes(-1);
+            }
+        );
+
+        var dispatched = await DispatchOnceAsync();
+
+        dispatched.ShouldBe(1);
+        Dispatcher.Dispatched.Count.ShouldBe(1);
+        (await GetRunAsync(run.Id)).Steps.Single().Status.ShouldBe(AutomationStepStatus.Completed);
+    }
+
+    [Fact]
+    public async Task Offline_target_should_retry_with_increasing_backoff()
+    {
+        var run = await QueueRunAsync(Step(1));
+        Dispatcher.Handler = _ => Task.FromResult(AutomationStepDispatchResult.TargetOffline());
+        var expectedDelays = new[] { 5, 10, 30, 60, 60 };
+
+        foreach (var expectedDelay in expectedDelays)
+        {
+            var before = DateTime.UtcNow;
+
+            await DispatchOnceAsync();
+
+            var stored = await GetRunAsync(run.Id);
+            var step = stored.Steps.Single();
+
+            step.Status.ShouldBe(AutomationStepStatus.Pending);
+            step.NextAttemptTime.ShouldNotBeNull();
+            (step.NextAttemptTime.Value - before).TotalSeconds.ShouldBe(expectedDelay, 1);
+            stored.Status.ShouldBe(AutomationRunStatus.Waiting);
+
+            await SetStepAsync(step.Id, x => x.NextAttemptTime = DateTime.UtcNow.AddSeconds(-1));
+        }
+    }
+
+    [Fact]
+    public async Task Offline_target_should_fail_the_run_after_the_automation_timeout()
+    {
+        var run = await QueueRunAsync(Step(1));
+        var localizer = ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
+
+        Dispatcher.Handler = async input =>
+        {
+            await SetRunAsync(run.Id, x => x.DeadlineUtc = DateTime.UtcNow.AddSeconds(-1));
+
+            return AutomationStepDispatchResult.TargetOffline();
+        };
+
+        await DispatchOnceAsync();
+
+        var stored = await GetRunAsync(run.Id);
+        var step = stored.Steps.Single();
+
+        stored.Status.ShouldBe(AutomationRunStatus.Failed);
+        stored.ErrorMessage.ShouldBe(localizer["AutomationTargetAgentOffline", step.TargetAgentName].Value);
+        step.Status.ShouldBe(AutomationStepStatus.Failed);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_fail_a_run_that_is_past_its_deadline()
+    {
+        var run = await QueueRunAsync(Step(1));
+
+        await SetRunAsync(run.Id, x => x.DeadlineUtc = DateTime.UtcNow.AddMinutes(-1));
+
+        var dispatched = await DispatchOnceAsync();
+
+        dispatched.ShouldBe(0);
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Failed);
+        stored.ErrorMessage.ShouldNotBeNull();
+        stored.Steps.Single().Status.ShouldBe(AutomationStepStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task Cancel_should_propagate_to_child_runs_and_agent_runs()
+    {
+        var run = await QueueRunAsync(Step(1), Step(2));
+        var step = run.Steps.Single(x => x.Order == 1);
+        var agents = await CreateAgentsAsync(1);
+        var childAutomation = await CreateAutomationAsync(agents[0].Id, DateTime.UtcNow.AddMinutes(-1), new DateTimeExpression(TimeSpan.FromMinutes(5)), Step(1));
+        await RunSchedulerAsync();
+        var child = await GetRunForAutomationAsync(childAutomation.Id);
+        await SetRunAsync(child.Id, x => x.ParentRunId = run.Id);
+        await SetStepAsync(
+            step.Id,
+            x =>
+            {
+                x.Status = AutomationStepStatus.Running;
+                x.StartTime = DateTime.UtcNow;
+            }
+        );
+
+        await CancelRunAsync(run.Id);
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Cancelled);
+        stored.Steps.ShouldAllBe(x => x.Status == AutomationStepStatus.Cancelled);
+        (await GetRunAsync(child.Id)).Status.ShouldBe(AutomationRunStatus.Cancelled);
+        Dispatcher.Cancelled.ShouldContain((step.TargetAgentId, step.AgentRunId));
+    }
+
+    [Fact]
+    public async Task Stop_policy_should_fail_the_run_and_cancel_remaining_steps()
+    {
+        var run = await QueueRunAsync(Step(1), Step(2));
+        Dispatcher.Handler = _ => Task.FromResult(Failed());
+
+        await DispatchOnceAsync();
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Failed);
+        stored.ErrorMessage.ShouldBe("boom");
+        stored.Steps.Single(x => x.Order == 1).Status.ShouldBe(AutomationStepStatus.Failed);
+        stored.Steps.Single(x => x.Order == 2).Status.ShouldBe(AutomationStepStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task Continue_policy_should_release_the_next_step()
+    {
+        var run = await QueueRunAsync(Step(1, AutomationStepErrorPolicy.Continue), Step(2));
+        Dispatcher.Handler = input => Task.FromResult(
+            input.Step.Order == 1 ? Failed() : Completed("second")
+        );
+
+        await DispatchOnceAsync();
+
+        var afterFailure = await GetRunAsync(run.Id);
+        afterFailure.Steps.Single(x => x.Order == 2).Status.ShouldBe(AutomationStepStatus.Pending);
+
+        await DispatchOnceAsync();
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Steps.Single(x => x.Order == 2).Status.ShouldBe(AutomationStepStatus.Completed);
+        stored.Status.ShouldBe(AutomationRunStatus.Failed);
+    }
+
+    [Fact]
+    public async Task Compensate_policy_should_run_the_compensation_step_before_failing()
+    {
+        var run = await QueueRunAsync(
+            Step(1, AutomationStepErrorPolicy.Compensate, compensateOrder: 3),
+            Step(2),
+            Step(3)
+        );
+        Dispatcher.Handler = input => Task.FromResult(
+            input.Step.Order == 1 ? Failed() : Completed("compensated")
+        );
+
+        await DispatchOnceAsync();
+
+        var afterFailure = await GetRunAsync(run.Id);
+        var compensation = afterFailure.Steps.Single(x => x.Order == 3);
+
+        afterFailure.Status.ShouldBe(AutomationRunStatus.Running);
+        compensation.IsCompensation.ShouldBeTrue();
+        compensation.Status.ShouldBe(AutomationStepStatus.Pending);
+        compensation.NextAttemptTime.ShouldNotBeNull();
+
+        await DispatchOnceAsync();
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Failed);
+        stored.ErrorMessage.ShouldBe("boom");
+        stored.Steps.Single(x => x.Order == 3).Status.ShouldBe(AutomationStepStatus.Completed);
+    }
+}

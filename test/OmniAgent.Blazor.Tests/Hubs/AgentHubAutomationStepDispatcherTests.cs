@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
+using OmniAgent.Agents;
+using OmniAgent.Localization;
+using Shouldly;
+using Volo.Abp;
+using Xunit;
+
+namespace OmniAgent.Blazor.Hubs;
+
+public class AgentHubAutomationStepDispatcherTests
+{
+    private const string ConnectionId = "connection-1";
+
+    private readonly AgentConnectionManager _connectionManager = new();
+    private readonly IAgentDelegationTargetResolver _targetResolver = Substitute.For<IAgentDelegationTargetResolver>();
+    private readonly ISingleClientProxy _proxy = Substitute.For<ISingleClientProxy>();
+    private readonly AgentHubAutomationStepDispatcher _dispatcher;
+    private readonly Agent _target = new(Guid.NewGuid()) { Name = "Target", UserId = Guid.NewGuid() };
+
+    public AgentHubAutomationStepDispatcherTests()
+    {
+        var hubContext = Substitute.For<IHubContext<AgentHub>>();
+        hubContext.Clients.Returns(new SingleAgentHubClients(_proxy));
+
+        _targetResolver.ResolveTargetAsync(Arg.Any<Guid>(), _target.Id).Returns(_target);
+
+        _dispatcher = new AgentHubAutomationStepDispatcher(
+            hubContext,
+            _connectionManager,
+            _targetResolver,
+            new TestStringLocalizer<OmniAgentResource>(),
+            Substitute.For<ILogger<AgentHubAutomationStepDispatcher>>()
+        );
+    }
+
+    [Fact]
+    public async Task Dispatch_should_report_an_offline_target_without_invoking_the_agent()
+    {
+        var result = await _dispatcher.DispatchAsync(Guid.NewGuid(), CreateDispatch());
+
+        result.Status.ShouldBe(AutomationStepDispatchStatus.TargetOffline);
+        await _proxy.DidNotReceive().InvokeCoreAsync<AgentStepDispatchResultDto>(
+            Arg.Any<string>(),
+            Arg.Any<object?[]>(),
+            Arg.Any<CancellationToken>()
+        );
+    }
+
+    [Fact]
+    public async Task Dispatch_should_invoke_the_step_on_the_target_connection_and_map_the_result()
+    {
+        _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
+        var dispatch = CreateDispatch();
+        var expected = new AgentStepDispatchResultDto
+        {
+            RunId = dispatch.RunId,
+            Success = true,
+            Status = AgentRunStatus.Completed,
+            Result = "done"
+        };
+        _proxy.InvokeCoreAsync<AgentStepDispatchResultDto>(
+                "ExecuteStep",
+                Arg.Any<object?[]>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(expected);
+
+        var result = await _dispatcher.DispatchAsync(Guid.NewGuid(), dispatch);
+
+        result.Status.ShouldBe(AutomationStepDispatchStatus.Completed);
+        result.StepResult.ShouldBeSameAs(expected);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_map_a_busy_agent_to_busy()
+    {
+        _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
+        _proxy.InvokeCoreAsync<AgentStepDispatchResultDto>(
+                "ExecuteStep",
+                Arg.Any<object?[]>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(AgentStepDispatchResultDto.CreateBusy(Guid.NewGuid(), "busy"));
+
+        var result = await _dispatcher.DispatchAsync(Guid.NewGuid(), CreateDispatch());
+
+        result.Status.ShouldBe(AutomationStepDispatchStatus.Busy);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_fail_when_the_target_is_not_shared()
+    {
+        _targetResolver.ResolveTargetAsync(Arg.Any<Guid>(), _target.Id)
+            .Returns(Task.FromException<Agent>(new UserFriendlyException("DelegateTargetNotShared")));
+
+        var result = await _dispatcher.DispatchAsync(Guid.NewGuid(), CreateDispatch());
+
+        result.Status.ShouldBe(AutomationStepDispatchStatus.Failed);
+        result.ErrorMessage.ShouldBe("DelegateTargetNotShared");
+    }
+
+    [Fact]
+    public async Task Cancel_should_send_every_agent_run_id_to_the_target_connection()
+    {
+        _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
+        var runIds = new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
+
+        await _dispatcher.CancelAsync(_target.Id, runIds);
+
+        await _proxy.Received(3).SendCoreAsync(
+            "CancelAgentRuns",
+            Arg.Any<object?[]>(),
+            Arg.Any<CancellationToken>()
+        );
+        await _proxy.Received(1).SendCoreAsync(
+            "CancelAgentRuns",
+            Arg.Is<object?[]>(arguments => arguments.Length == 1 && (Guid?) arguments[0] == runIds[0]),
+            Arg.Any<CancellationToken>()
+        );
+    }
+
+    private AgentStepDispatchDto CreateDispatch() =>
+        new()
+        {
+            TargetAgentId = _target.Id,
+            AutomationId = Guid.NewGuid(),
+            AutomationName = "Nightly",
+            RunId = Guid.NewGuid(),
+            Step = new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Work",
+                Action = "Local-Echo",
+                ExecutionType = AutomationStepExecutionType.Direct
+            }
+        };
+
+    private sealed class SingleAgentHubClients(ISingleClientProxy agent) : IHubClients
+    {
+        public IClientProxy All => throw new NotSupportedException();
+
+        public ISingleClientProxy Client(string connectionId) =>
+            connectionId == ConnectionId ? agent : throw new InvalidOperationException($"Unexpected connection '{connectionId}'.");
+
+        IClientProxy IHubClients<IClientProxy>.Client(string connectionId) => Client(connectionId);
+
+        public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => throw new NotSupportedException();
+
+        public IClientProxy Clients(IReadOnlyList<string> connectionIds) => throw new NotSupportedException();
+
+        public IClientProxy Group(string groupName) => throw new NotSupportedException();
+
+        public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) =>
+            throw new NotSupportedException();
+
+        public IClientProxy Groups(IReadOnlyList<string> groupNames) => throw new NotSupportedException();
+
+        public IClientProxy User(string userId) => throw new NotSupportedException();
+
+        public IClientProxy Users(IReadOnlyList<string> userIds) => throw new NotSupportedException();
+    }
+}

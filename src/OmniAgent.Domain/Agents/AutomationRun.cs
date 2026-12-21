@@ -8,9 +8,13 @@ namespace OmniAgent.Agents;
 [DisableAuditing]
 public class AutomationRun : BasicAggregateRoot<Guid>
 {
+    public Guid AutomationId { get; set; }
+
     public Guid AgentId { get; set; }
 
-    public Guid AutomationId { get; set; }
+    public Guid OwnerUserId { get; set; }
+
+    public Guid? ParentRunId { get; set; }
 
     public string AutomationName { get; set; } = null!;
 
@@ -22,15 +26,15 @@ public class AutomationRun : BasicAggregateRoot<Guid>
 
     public Dictionary<string, string?> TriggerParameters { get; set; } = [];
 
-    public DateTime StartTime { get; set; }
+    public AutomationRunStatus Status { get; set; }
 
-    public DateTime? LastHeartbeatAtUtc { get; set; }
+    public DateTime StartTime { get; set; }
 
     public DateTime? EndTime { get; set; }
 
     public TimeSpan? Duration { get; set; }
 
-    public AutomationRunStatus Status { get; set; }
+    public DateTime DeadlineUtc { get; set; }
 
     public string? ErrorMessage { get; set; }
 
@@ -39,6 +43,12 @@ public class AutomationRun : BasicAggregateRoot<Guid>
     public int ModelRequestCount { get; set; }
 
     public int ToolCallCount { get; set; }
+
+    public long? MaxTokens { get; set; }
+
+    public int? MaxToolCalls { get; set; }
+
+    public int? MaxModelRequestsPerStep { get; set; }
 
     public bool IsDryRun { get; set; }
 
@@ -51,4 +61,6 @@ public class AutomationRun : BasicAggregateRoot<Guid>
     public AutomationRun(Guid id) : base(id)
     {
     }
+
+    public bool IsTerminal() => Status is AutomationRunStatus.Failed or AutomationRunStatus.Completed or AutomationRunStatus.Cancelled;
 }

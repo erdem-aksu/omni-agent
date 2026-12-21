@@ -199,7 +199,7 @@ Compare a few numbers with production and check the schema version:
 ```bash
 $COMPOSE exec -T postgresql psql -U postgres -d OmniAgent_verify -c 'SELECT COUNT(*) AS users FROM "AbpUsers";'
 $COMPOSE exec -T postgresql psql -U postgres -d OmniAgent_verify -c 'SELECT COUNT(*) AS agents FROM "Agents";'
-$COMPOSE exec -T postgresql psql -U postgres -d OmniAgent_verify -c 'SELECT COUNT(*) AS runs FROM "AutomationRuns";'
+$COMPOSE exec -T postgresql psql -U postgres -d OmniAgent_verify -c 'SELECT COUNT(*) AS runs FROM "AgentRuns";'
 $COMPOSE exec -T postgresql psql -U postgres -d OmniAgent_verify -c 'SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY "MigrationId" DESC LIMIT 1;'
 ```
 

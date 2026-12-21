@@ -8,7 +8,7 @@ public class AutomationExecutionResult
 {
     public bool Success { get; set; }
 
-    public AutomationRunStatus Status { get; set; }
+    public AgentRunStatus Status { get; set; }
 
     public int CompletedSteps { get; set; }
 
@@ -31,7 +31,7 @@ public class AutomationExecutionResult
         return new AutomationExecutionResult
         {
             Success = true,
-            Status = AutomationRunStatus.Completed,
+            Status = AgentRunStatus.Completed,
             CompletedSteps = stepResults.Count(r => r.Success),
             TotalSteps = stepResults.Count,
             Message = message,
@@ -46,7 +46,7 @@ public class AutomationExecutionResult
         return new AutomationExecutionResult
         {
             Success = false,
-            Status = AutomationRunStatus.Failed,
+            Status = AgentRunStatus.Failed,
             CompletedSteps = stepResults.Count(r => r.Success),
             TotalSteps = stepResults.Count,
             Message = message,

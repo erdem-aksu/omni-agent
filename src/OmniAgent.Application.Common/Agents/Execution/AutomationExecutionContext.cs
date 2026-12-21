@@ -10,7 +10,7 @@ public class AutomationExecutionContext
 {
     public Guid RunId { get; set; } = Guid.NewGuid();
 
-    public AutomationRunTracker? RunTracker { get; set; }
+    public AgentRunTracker? RunTracker { get; set; }
 
     public Kernel Kernel { get; set; } = null!;
 

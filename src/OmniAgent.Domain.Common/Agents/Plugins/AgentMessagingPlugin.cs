@@ -129,7 +129,7 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
         }
         catch (OperationCanceledException)
         {
-            await CancelAutomationRunsAsync(targetAgentId, prepared.Runs);
+            await CancelAgentRunsAsync(targetAgentId, prepared.Runs);
 
             return new AutomationDelegationResult
             {
@@ -152,7 +152,7 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
         }
     }
 
-    private async Task CancelAutomationRunsAsync(Guid targetAgentId, List<AutomationDelegationRun> runs)
+    private async Task CancelAgentRunsAsync(Guid targetAgentId, List<AutomationDelegationRun> runs)
     {
         if (_hubBridge == null || runs.Count == 0)
         {
@@ -161,7 +161,7 @@ public class AgentMessagingPlugin : BaseAgentPlugin, IAgentMessagingPlugin, IAge
 
         try
         {
-            await _hubBridge.InvokeAsync("CancelAutomationRuns", targetAgentId, JsonSerializer.Serialize(runs));
+            await _hubBridge.InvokeAsync("CancelAgentRuns", targetAgentId, JsonSerializer.Serialize(runs));
         }
         catch
         {

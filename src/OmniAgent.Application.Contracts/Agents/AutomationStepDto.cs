@@ -18,7 +18,7 @@ public class AutomationStepDto
 
     public List<int> Dependencies { get; set; } = [];
 
-    public AutomationStepStatus Status { get; set; }
+    public AgentStepStatus Status { get; set; }
 
     public AutomationStepExecutionType ExecutionType { get; set; }
 

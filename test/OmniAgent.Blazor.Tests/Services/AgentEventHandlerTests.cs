@@ -25,7 +25,7 @@ public class AgentEventHandlerTests
         var hubContext = Substitute.For<IHubContext<AgentHub>>();
         hubContext.Clients.Returns(new SingleAgentHubClients(_agentProxy));
 
-        _handler = new AgentEventHandler(hubContext, _connectionManager);
+        _handler = new AgentEventHandler(hubContext, _connectionManager, Substitute.For<IAutomationRunCanceller>());
         _connectionManager.AddConnection(ConnectionId, _agentId, Guid.NewGuid());
     }
 
@@ -65,10 +65,10 @@ public class AgentEventHandlerTests
     {
         var runId = Guid.NewGuid();
 
-        await _handler.HandleEventAsync(new AutomationRunCancelEventData { AgentId = _agentId, RunId = runId });
+        await _handler.HandleEventAsync(new AgentRunCancelEventData { AgentId = _agentId, RunId = runId });
 
         await _agentProxy.Received(1).SendCoreAsync(
-            "CancelAutomationRuns",
+            "CancelAgentRuns",
             Arg.Is<object?[]>(arguments => arguments.Length == 1 && (Guid?) arguments[0] == runId),
             Arg.Any<CancellationToken>()
         );
@@ -77,10 +77,10 @@ public class AgentEventHandlerTests
     [Fact]
     public async Task Cancel_All_Should_Send_A_Null_Run_Id()
     {
-        await _handler.HandleEventAsync(new AutomationRunCancelEventData { AgentId = _agentId });
+        await _handler.HandleEventAsync(new AgentRunCancelEventData { AgentId = _agentId });
 
         await _agentProxy.Received(1).SendCoreAsync(
-            "CancelAutomationRuns",
+            "CancelAgentRuns",
             Arg.Is<object?[]>(arguments => arguments.Length == 1 && arguments[0] == null),
             Arg.Any<CancellationToken>()
         );
@@ -89,7 +89,7 @@ public class AgentEventHandlerTests
     [Fact]
     public async Task Events_Should_Be_Dropped_When_The_Agent_Is_Offline()
     {
-        await _handler.HandleEventAsync(new AutomationRunCancelEventData { AgentId = Guid.NewGuid(), RunId = Guid.NewGuid() });
+        await _handler.HandleEventAsync(new AgentRunCancelEventData { AgentId = Guid.NewGuid(), RunId = Guid.NewGuid() });
         await _handler.HandleEventAsync(new AutomationRerunEventData { AgentId = Guid.NewGuid(), AutomationId = Guid.NewGuid() });
 
         await _agentProxy.DidNotReceive().SendCoreAsync(

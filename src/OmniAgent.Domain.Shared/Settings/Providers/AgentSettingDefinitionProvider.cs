@@ -113,12 +113,12 @@ public class AgentSettingDefinitionProvider : SettingDefinitionProviderBase
                 .SetGroup(group),
             new SettingDefinition(
                     OmniAgentSettings.Agent.Automation.MaxModelRequestsPerStep,
-                    AutomationRunLimits.DefaultMaxModelRequestsPerStep.ToString(),
+                    AgentRunLimits.DefaultMaxModelRequestsPerStep.ToString(),
                     L("Setting:Agent.Automation.MaxModelRequestsPerStep")
                 ).SetValueType<int>()
                 .SetPermission(OmniAgentPermissions.Settings.Default)
                 .SetValidation<int>(
-                    r => r.InclusiveBetween(1, AutomationRunLimits.MaxModelRequestsPerStepLimit),
+                    r => r.InclusiveBetween(1, AgentRunLimits.MaxModelRequestsPerStepLimit),
                     StringLocalizerFactory
                 )
                 .WithProviders(
@@ -133,7 +133,7 @@ public class AgentSettingDefinitionProvider : SettingDefinitionProviderBase
                 ).SetValueType<int>()
                 .SetPermission(OmniAgentPermissions.Settings.Default)
                 .SetValidation<int>(
-                    r => r.InclusiveBetween(0, AutomationRunLimits.MaxConsecutiveFailuresLimit),
+                    r => r.InclusiveBetween(0, AgentRunLimits.MaxConsecutiveFailuresLimit),
                     StringLocalizerFactory
                 )
                 .WithProviders(

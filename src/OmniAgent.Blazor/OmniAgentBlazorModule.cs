@@ -43,6 +43,7 @@ using OmniAgent.Blazor.Bundling;
 using OmniAgent.Blazor.Components;
 using OmniAgent.Blazor.Controllers;
 using OmniAgent.Blazor.Filters;
+using OmniAgent.Blazor.Hubs;
 using OmniAgent.Blazor.Menus;
 using OmniAgent.Blazor.Routing;
 using OmniAgent.Blazor.Services;
@@ -81,6 +82,7 @@ using Volo.Abp.AspNetCore.VirtualFileSystem;
 using Volo.Abp.Auditing;
 using Volo.Abp.Autofac;
 using Volo.Abp.BackgroundJobs;
+using Volo.Abp.BackgroundWorkers;
 using Volo.Abp.BlobStoring;
 using Volo.Abp.BlobStoring.FileSystem;
 using Volo.Abp.BlobStoring.Minio;
@@ -110,6 +112,7 @@ namespace OmniAgent.Blazor;
     typeof(OmniAgentApplicationModule),
     typeof(OmniAgentEntityFrameworkCoreModule),
     typeof(AbpIdentityAspNetCoreModule),
+    typeof(AbpBackgroundWorkersModule),
     typeof(AbpAutofacModule),
     typeof(AbpSwashbuckleModule),
     typeof(AbpAspNetCoreSerilogModule),
@@ -220,7 +223,6 @@ public class OmniAgentBlazorModule : AbpModule
         ConfigureVirtualFileSystem(hostingEnvironment);
         ConfigureDataProtection(context, configuration, hostingEnvironment);
         ConfigureDistributedLocking(context, configuration);
-        context.Services.AddHostedService<ApprovalChannelWorker>();
         ConfigureBackgroundJobs(context, configuration);
         ConfigureCors(context, configuration);
         ConfigureRouter();
@@ -856,6 +858,20 @@ public class OmniAgentBlazorModule : AbpModule
             .MigrateAsync();
 
         context.ServiceProvider.GetRequiredService<JobStorage>();
+    }
+
+    public override async Task OnApplicationInitializationAsync(ApplicationInitializationContext context)
+    {
+        await base.OnApplicationInitializationAsync(context);
+
+        var backgroundWorkerManager = context.ServiceProvider.GetRequiredService<IBackgroundWorkerManager>();
+
+        await backgroundWorkerManager.AddAsync(
+            context.ServiceProvider.GetRequiredService<ApprovalChannelWorker>()
+        );
+        await backgroundWorkerManager.AddAsync(
+            context.ServiceProvider.GetRequiredService<AutomationDispatchWorker>()
+        );
     }
 
     public override void OnApplicationInitialization(ApplicationInitializationContext context)

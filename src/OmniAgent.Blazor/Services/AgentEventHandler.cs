@@ -10,25 +10,37 @@ namespace OmniAgent.Blazor.Services;
 
 public class AgentEventHandler :
     ILocalEventHandler<AutomationManualTriggerEventData>,
-    ILocalEventHandler<AutomationRunCancelEventData>,
+    ILocalEventHandler<AgentRunCancelEventData>,
     ILocalEventHandler<AutomationRerunEventData>,
     ILocalEventHandler<AutomationResumeEventData>,
     ITransientDependency
 {
     private IHubContext<AgentHub> HubContext { get; }
     private AgentConnectionManager ConnectionManager { get; }
+    private IAutomationRunCanceller AutomationRunCanceller { get; }
 
-    public AgentEventHandler(IHubContext<AgentHub> hubContext, AgentConnectionManager connectionManager)
+    public AgentEventHandler(
+        IHubContext<AgentHub> hubContext,
+        AgentConnectionManager connectionManager,
+        IAutomationRunCanceller automationRunCanceller)
     {
         HubContext = hubContext;
         ConnectionManager = connectionManager;
+        AutomationRunCanceller = automationRunCanceller;
     }
 
     public Task HandleEventAsync(AutomationManualTriggerEventData eventData) =>
         SendAsync(eventData.AgentId, "ProcessManualAutomation", eventData.AutomationId, eventData.Parameters);
 
-    public Task HandleEventAsync(AutomationRunCancelEventData eventData) =>
-        SendAsync(eventData.AgentId, "CancelAutomationRuns", eventData.RunId);
+    public async Task HandleEventAsync(AgentRunCancelEventData eventData)
+    {
+        if (eventData.RunId is { } runId)
+        {
+            await AutomationRunCanceller.CancelByAgentRunAsync(runId);
+        }
+
+        await SendAsync(eventData.AgentId, "CancelAgentRuns", eventData.RunId);
+    }
 
     public Task HandleEventAsync(AutomationRerunEventData eventData) =>
         SendAsync(

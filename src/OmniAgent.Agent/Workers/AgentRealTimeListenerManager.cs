@@ -477,7 +477,7 @@ public class AgentRealTimeListenerManager : ITransientDependency
 
                                 // The parent run is linked through the stored trigger data, which is an existing JSON field.
                                 // It is added first so a run with the maximum number of trigger entries cannot truncate it.
-                                var triggerData = new Dictionary<string, string?> { [AutomationRunTriggerKeys.ParentRunId] = parentRunId.ToString() };
+                                var triggerData = new Dictionary<string, string?> { [AgentRunTriggerKeys.ParentRunId] = parentRunId.ToString() };
                                 foreach (var entry in eventData)
                                 {
                                     triggerData[entry.Key] = entry.Value;
@@ -527,7 +527,7 @@ public class AgentRealTimeListenerManager : ITransientDependency
                 }
             );
 
-            _hubConnection.On<Guid?>("CancelAutomationRuns", runId => Worker.CancelRuns(runId));
+            _hubConnection.On<Guid?>("CancelAgentRuns", runId => Worker.CancelRuns(runId));
 
             _hubConnection.On<AgentStepDispatchDto, AgentStepDispatchResultDto>(
                 "ExecuteStep",

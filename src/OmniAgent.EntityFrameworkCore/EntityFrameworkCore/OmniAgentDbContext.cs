@@ -59,7 +59,9 @@ public class OmniAgentDbContext :
     public DbSet<AgentMcpServer> AgentMcpServers { get; set; } = null!;
     public DbSet<AgentPlugin> AgentPlugins { get; set; } = null!;
     public DbSet<Automation> Automations { get; set; } = null!;
+    public DbSet<AgentRun> AgentRuns { get; set; } = null!;
     public DbSet<AutomationRun> AutomationRuns { get; set; } = null!;
+    public DbSet<AutomationStepRun> AutomationStepRuns { get; set; } = null!;
     public DbSet<LibraryAutomation> LibraryAutomations { get; set; } = null!;
     public DbSet<LibraryAutomationCategory> LibraryAutomationCategories { get; set; } = null!;
 
@@ -270,24 +272,26 @@ public class OmniAgentDbContext :
                 b.Property(e => e.Interval).HasJsonConversion();
                 b.Property(e => e.Steps).HasJsonConversion();
                 b.Property(e => e.ApiKey).HasEncryptedConversion(secretProtector);
+
+                b.HasIndex(e => new { e.IsActive, e.NextExecution });
             }
         );
 
-        modelBuilder.Entity<AutomationRun>(
+        modelBuilder.Entity<AgentRun>(
             b =>
             {
-                b.ToTable(OmniAgentConsts.DbTablePrefix + "AutomationRuns", OmniAgentConsts.DbSchema);
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentRuns", OmniAgentConsts.DbSchema);
                 b.ConfigureByConvention();
 
-                b.Property(e => e.AutomationName).HasMaxLength(AutomationRunLimits.MaxNameLength);
-                b.Property(e => e.TriggerEventName).HasMaxLength(AutomationRunLimits.MaxNameLength);
-                b.Property(e => e.ErrorMessage).HasMaxLength(AutomationRunLimits.MaxErrorLength);
+                b.Property(e => e.AutomationName).HasMaxLength(AgentRunLimits.MaxNameLength);
+                b.Property(e => e.TriggerEventName).HasMaxLength(AgentRunLimits.MaxNameLength);
+                b.Property(e => e.ErrorMessage).HasMaxLength(AgentRunLimits.MaxErrorLength);
                 b.Property(e => e.TriggerEventData).HasJsonConversion();
                 b.Property(e => e.TriggerParameters).HasJsonConversion();
 
                 b.HasOne<Agent>().WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
                 b.HasOne<Automation>().WithMany().HasForeignKey(e => e.AutomationId).OnDelete(DeleteBehavior.Cascade);
-                b.HasMany(e => e.Steps).WithOne().HasForeignKey(e => e.AutomationRunId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.Steps).WithOne().HasForeignKey(e => e.AgentRunId).OnDelete(DeleteBehavior.Cascade);
 
                 b.HasIndex(e => new { e.AutomationId, e.StartTime });
                 b.HasIndex(e => new { e.AgentId, e.Status });
@@ -295,19 +299,19 @@ public class OmniAgentDbContext :
             }
         );
 
-        modelBuilder.Entity<AutomationStepRun>(
+        modelBuilder.Entity<AgentStepRun>(
             b =>
             {
-                b.ToTable(OmniAgentConsts.DbTablePrefix + "AutomationStepRuns", OmniAgentConsts.DbSchema);
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AgentStepRuns", OmniAgentConsts.DbSchema);
                 b.ConfigureByConvention();
 
-                b.Property(e => e.Name).HasMaxLength(AutomationRunLimits.MaxNameLength);
-                b.Property(e => e.ErrorMessage).HasMaxLength(AutomationRunLimits.MaxErrorLength);
-                b.Property(e => e.OutputSummary).HasMaxLength(AutomationRunLimits.MaxOutputSummaryLength);
+                b.Property(e => e.Name).HasMaxLength(AgentRunLimits.MaxNameLength);
+                b.Property(e => e.ErrorMessage).HasMaxLength(AgentRunLimits.MaxErrorLength);
+                b.Property(e => e.OutputSummary).HasMaxLength(AgentRunLimits.MaxOutputSummaryLength);
 
-                b.HasMany(e => e.ToolCalls).WithOne().HasForeignKey(e => e.AutomationStepRunId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.ToolCalls).WithOne().HasForeignKey(e => e.AgentStepRunId).OnDelete(DeleteBehavior.Cascade);
 
-                b.HasIndex(e => new { e.AutomationRunId, e.Order });
+                b.HasIndex(e => new { e.AgentRunId, e.Order });
             }
         );
 
@@ -317,13 +321,52 @@ public class OmniAgentDbContext :
                 b.ToTable(OmniAgentConsts.DbTablePrefix + "AutomationToolCalls", OmniAgentConsts.DbSchema);
                 b.ConfigureByConvention();
 
-                b.Property(e => e.PluginName).HasMaxLength(AutomationRunLimits.MaxNameLength);
-                b.Property(e => e.FunctionName).HasMaxLength(AutomationRunLimits.MaxNameLength);
-                b.Property(e => e.ErrorMessage).HasMaxLength(AutomationRunLimits.MaxErrorLength);
-                b.Property(e => e.ArgumentsSummary).HasMaxLength(AutomationRunLimits.MaxArgumentsSummaryLength);
-                b.Property(e => e.ResultSummary).HasMaxLength(AutomationRunLimits.MaxResultSummaryLength);
+                b.Property(e => e.PluginName).HasMaxLength(AgentRunLimits.MaxNameLength);
+                b.Property(e => e.FunctionName).HasMaxLength(AgentRunLimits.MaxNameLength);
+                b.Property(e => e.ErrorMessage).HasMaxLength(AgentRunLimits.MaxErrorLength);
+                b.Property(e => e.ArgumentsSummary).HasMaxLength(AgentRunLimits.MaxArgumentsSummaryLength);
+                b.Property(e => e.ResultSummary).HasMaxLength(AgentRunLimits.MaxResultSummaryLength);
 
-                b.HasIndex(e => e.AutomationStepRunId);
+                b.HasIndex(e => e.AgentStepRunId);
+            }
+        );
+
+        modelBuilder.Entity<AutomationRun>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AutomationRuns", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.AutomationName).HasMaxLength(AgentRunLimits.MaxNameLength);
+                b.Property(e => e.TriggerEventName).HasMaxLength(AgentRunLimits.MaxNameLength);
+                b.Property(e => e.ErrorMessage).HasMaxLength(AutomationRunLimits.MaxErrorLength);
+                b.Property(e => e.TriggerEventData).HasJsonConversion();
+                b.Property(e => e.TriggerParameters).HasJsonConversion();
+
+                b.HasOne<Automation>().WithMany().HasForeignKey(e => e.AutomationId).OnDelete(DeleteBehavior.Cascade);
+                b.HasOne<Agent>().WithMany().HasForeignKey(e => e.AgentId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(e => e.Steps).WithOne().HasForeignKey(e => e.AutomationRunId).OnDelete(DeleteBehavior.Cascade);
+
+                b.HasIndex(e => new { e.Status, e.DeadlineUtc });
+                b.HasIndex(e => new { e.AutomationId, e.StartTime });
+                b.HasIndex(e => e.ParentRunId);
+            }
+        );
+
+        modelBuilder.Entity<AutomationStepRun>(
+            b =>
+            {
+                b.ToTable(OmniAgentConsts.DbTablePrefix + "AutomationStepRuns", OmniAgentConsts.DbSchema);
+                b.ConfigureByConvention();
+
+                b.Property(e => e.Name).HasMaxLength(AgentRunLimits.MaxNameLength);
+                b.Property(e => e.TargetAgentName).HasMaxLength(AgentRunLimits.MaxNameLength);
+                b.Property(e => e.ErrorMessage).HasMaxLength(AutomationRunLimits.MaxErrorLength);
+                b.Property(e => e.Step).HasJsonConversion();
+
+                b.HasIndex(e => new { e.Status, e.NextAttemptTime, e.AutomationRunId });
+                b.HasIndex(e => new { e.TargetAgentId, e.Status });
+                b.HasIndex(e => e.AgentRunId);
             }
         );
 

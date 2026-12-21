@@ -77,14 +77,14 @@ public class ToolApprovalFilter : IFunctionInvocationFilter
         switch (match?.Rule.Effect)
         {
             case ToolPolicyEffect.Deny:
-                AutomationRunContext.SetToolDecision(AutomationToolCallDecision.DeniedByPolicy);
+                AgentRunContext.SetToolDecision(AutomationToolCallDecision.DeniedByPolicy);
                 await AuditAsync(context.Kernel, $"Tool {key} denied by tool policy rule {match.Label}");
 
                 throw new ArgumentException(
                     $"Tool '{key}' is blocked by tool policy rule {match.Label}. Do not retry this call; use a different approach or tell the user it is not permitted."
                 );
             case ToolPolicyEffect.Allow:
-                AutomationRunContext.SetToolDecision(AutomationToolCallDecision.AllowedByPolicy);
+                AgentRunContext.SetToolDecision(AutomationToolCallDecision.AllowedByPolicy);
 
                 if (required)
                 {
@@ -119,12 +119,12 @@ public class ToolApprovalFilter : IFunctionInvocationFilter
             }
             catch
             {
-                AutomationRunContext.SetToolDecision(AutomationToolCallDecision.Rejected);
+                AgentRunContext.SetToolDecision(AutomationToolCallDecision.Rejected);
 
                 throw;
             }
 
-            AutomationRunContext.SetToolDecision(AutomationToolCallDecision.Approved);
+            AgentRunContext.SetToolDecision(AutomationToolCallDecision.Approved);
         }
 
         await next(context);
@@ -138,7 +138,7 @@ public class ToolApprovalFilter : IFunctionInvocationFilter
                 context.Function.Name,
                 context.Arguments,
                 _timeProvider.GetUtcNow(),
-                AutomationRunContext.Tracker
+                AgentRunContext.Tracker
             )
             : null;
 

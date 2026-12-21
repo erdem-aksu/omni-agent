@@ -51,7 +51,7 @@ public class AutomationStepExecutor : ITransientDependency
         AutomationStepIteration? iteration = null)
     {
         using var executionScope = BeginChatExecutionScope(context);
-        using var automationScope = AutomationRunContext.Begin(context.Automation.Id);
+        using var automationScope = AgentRunContext.Begin(context.Automation.Id);
         if (string.IsNullOrWhiteSpace(step.Action))
         {
             return StepExecutionResult.CreateFailure("Action is required for direct tool execution");
@@ -132,7 +132,7 @@ public class AutomationStepExecutor : ITransientDependency
         string? previousError = null)
     {
         using var executionScope = BeginChatExecutionScope(context);
-        using var automationScope = AutomationRunContext.Begin(context.Automation.Id);
+        using var automationScope = AgentRunContext.Begin(context.Automation.Id);
         if (context.IsDryRun)
         {
             return StepExecutionResult.CreateSuccess($"DRY RUN: AI-assisted {(!string.IsNullOrEmpty(step.Action) ? step.Action : "execution")} executed successfully");
@@ -186,9 +186,9 @@ public class AutomationStepExecutor : ITransientDependency
         var streamed = false;
         var inputBudget = ModelContextBudget.GetEffectiveInputBudget(context.Agent.ModelConfig);
         var maxModelRequests = Math.Clamp(
-            context.Automation.MaxModelRequestsPerStep ?? AutomationRunLimits.DefaultMaxModelRequestsPerStep,
+            context.Automation.MaxModelRequestsPerStep ?? AgentRunLimits.DefaultMaxModelRequestsPerStep,
             1,
-            AutomationRunLimits.MaxModelRequestsPerStepLimit
+            AgentRunLimits.MaxModelRequestsPerStepLimit
         );
         var isStreamingTarget = TryGetWebChatStreamingTarget(step, context, out var streamSessionId, out var streamPlugin);
 

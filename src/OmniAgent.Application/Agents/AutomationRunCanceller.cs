@@ -1,0 +1,134 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Volo.Abp.DependencyInjection;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Linq;
+using Volo.Abp.Timing;
+using Volo.Abp.Uow;
+
+namespace OmniAgent.Agents;
+
+public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDependency
+{
+    private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
+    private readonly IRepository<AutomationStepRun, Guid> _automationStepRunRepository;
+    private readonly IAutomationStepDispatcher _dispatcher;
+    private readonly IAsyncQueryableExecuter _asyncExecuter;
+    private readonly IUnitOfWorkManager _unitOfWorkManager;
+    private readonly IClock _clock;
+
+    public AutomationRunCanceller(
+        IRepository<AutomationRun, Guid> automationRunRepository,
+        IRepository<AutomationStepRun, Guid> automationStepRunRepository,
+        IAutomationStepDispatcher dispatcher,
+        IAsyncQueryableExecuter asyncExecuter,
+        IUnitOfWorkManager unitOfWorkManager,
+        IClock clock)
+    {
+        _automationRunRepository = automationRunRepository;
+        _automationStepRunRepository = automationStepRunRepository;
+        _dispatcher = dispatcher;
+        _asyncExecuter = asyncExecuter;
+        _unitOfWorkManager = unitOfWorkManager;
+        _clock = clock;
+    }
+
+    public async Task CancelByAgentRunAsync(Guid agentRunId, CancellationToken cancellationToken = default)
+    {
+        var automationRunId = await _asyncExecuter.FirstOrDefaultAsync(
+            (await _automationStepRunRepository.GetQueryableAsync())
+            .Where(x => x.AgentRunId == agentRunId)
+            .Select(x => x.AutomationRunId),
+            cancellationToken
+        );
+
+        if (automationRunId != Guid.Empty)
+        {
+            await CancelRunAsync(automationRunId, cancellationToken);
+        }
+    }
+
+    public async Task CancelRunAsync(Guid automationRunId, CancellationToken cancellationToken = default)
+    {
+        using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
+
+        var now = _clock.Now;
+        var queue = new Queue<Guid>();
+        var agentRunIds = new Dictionary<Guid, List<Guid>>();
+        queue.Enqueue(automationRunId);
+
+        while (queue.Count > 0)
+        {
+            var runId = queue.Dequeue();
+            var run = await _asyncExecuter.FirstOrDefaultAsync(
+                (await _automationRunRepository.WithDetailsAsync(x => x.Steps)).Where(x => x.Id == runId),
+                cancellationToken
+            );
+
+            if (run == null || run.IsTerminal())
+            {
+                continue;
+            }
+
+            foreach (var step in run.Steps.Where(
+                         x => x.Status is AutomationStepStatus.Dispatched or AutomationStepStatus.Running
+                     ))
+            {
+                if (!agentRunIds.TryGetValue(step.TargetAgentId, out var ids))
+                {
+                    ids = [];
+                    agentRunIds[step.TargetAgentId] = ids;
+                }
+
+                ids.Add(step.AgentRunId);
+            }
+
+            run.Status = AutomationRunStatus.Cancelled;
+            run.EndTime = now;
+            run.Duration = now - run.StartTime;
+
+            foreach (var step in run.Steps.Where(
+                         x => x.Status is AutomationStepStatus.Pending or AutomationStepStatus.Dispatched or AutomationStepStatus.Running
+                     ))
+            {
+                step.Status = AutomationStepStatus.Cancelled;
+                step.NextAttemptTime = null;
+                step.EndTime = now;
+            }
+
+            await _automationRunRepository.UpdateAsync(run, autoSave: false);
+
+            var childRunIds = await _asyncExecuter.ToListAsync(
+                (await _automationRunRepository.GetQueryableAsync())
+                .Where(
+                    x => x.ParentRunId == runId
+                         && (x.Status == AutomationRunStatus.Pending || x.Status == AutomationRunStatus.Running || x.Status == AutomationRunStatus.Waiting)
+                )
+                .Select(x => x.Id),
+                cancellationToken
+            );
+
+            foreach (var childRunId in childRunIds)
+            {
+                queue.Enqueue(childRunId);
+            }
+        }
+
+        await unitOfWork.CompleteAsync();
+
+        foreach (var (targetAgentId, runIds) in agentRunIds)
+        {
+            try
+            {
+                await _dispatcher.CancelAsync(targetAgentId, runIds, cancellationToken);
+            }
+            catch (Exception)
+            {
+                // ignore
+            }
+        }
+    }
+}

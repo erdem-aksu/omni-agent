@@ -24,7 +24,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 {
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<Automation, Guid> _agentAutomationRepository;
-    private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
+    private readonly IRepository<AgentRun, Guid> _automationRunRepository;
     private readonly IStringEncryptionService _stringEncryptionService;
     private readonly IAutomationPlanningService _agentAutomationPlanningService;
     private readonly ILocalEventBus _localEventBus;
@@ -34,7 +34,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     public AutomationAppService(
         IRepository<Agent, Guid> agentRepository,
         IRepository<Automation, Guid> agentAutomationRepository,
-        IRepository<AutomationRun, Guid> automationRunRepository,
+        IRepository<AgentRun, Guid> automationRunRepository,
         IStringEncryptionService stringEncryptionService,
         IAutomationPlanningService agentAutomationPlanningService,
         ILocalEventBus localEventBus,
@@ -365,13 +365,13 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         }
 
         var steps = run.Steps
-            .Where(x => x.Status == AutomationStepStatus.Completed || x.SideEffectCompleted)
+            .Where(x => x.Status == AgentStepStatus.Completed || x.SideEffectCompleted)
             .OrderBy(x => x.Order)
             .Select(
                 x => new AutomationStepResumeData
                 {
                     Order = x.Order,
-                    Success = x.Status == AutomationStepStatus.Completed,
+                    Success = x.Status == AgentStepStatus.Completed,
                     Result = x.OutputSummary,
                     ErrorMessage = x.ErrorMessage,
                     Duration = x.Duration ?? TimeSpan.Zero,
@@ -425,7 +425,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     }
 
     // Runs are owner-only, so the run's agent must be accessible before its stored trigger data is replayed.
-    private async Task<AutomationRun> GetTriggerableRunAsync(TriggerAccess access, Guid runId, bool includeSteps = false)
+    private async Task<AgentRun> GetTriggerableRunAsync(TriggerAccess access, Guid runId, bool includeSteps = false)
     {
         var query =
             from run in await _automationRunRepository.GetQueryableAsync()
@@ -440,7 +440,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         }
 
         return await AsyncExecuter.FirstOrDefaultAsync(query)
-               ?? throw new EntityNotFoundException(typeof(AutomationRun), runId);
+               ?? throw new EntityNotFoundException(typeof(AgentRun), runId);
     }
 
     private async Task<Automation> PrepareTriggerAsync(TriggerAccess access, Guid automationId, bool manualOnly)

@@ -22,11 +22,11 @@ public class AutomationUpsertDtoValidator : FluentValidatorBase<AutomationUpsert
         RuleFor(t => t.MaxTokens).GreaterThan(0).When(t => t.MaxTokens.HasValue).WithName(L["MaxTokens"]);
         RuleFor(t => t.MaxToolCalls).GreaterThan(0).When(t => t.MaxToolCalls.HasValue).WithName(L["MaxToolCalls"]);
         RuleFor(t => t.MaxModelRequestsPerStep)
-            .InclusiveBetween(1, AutomationRunLimits.MaxModelRequestsPerStepLimit)
+            .InclusiveBetween(1, AgentRunLimits.MaxModelRequestsPerStepLimit)
             .When(t => t.MaxModelRequestsPerStep.HasValue)
             .WithName(L["MaxModelRequestsPerStep"]);
         RuleFor(t => t.MaxConsecutiveFailures)
-            .InclusiveBetween(0, AutomationRunLimits.MaxConsecutiveFailuresLimit)
+            .InclusiveBetween(0, AgentRunLimits.MaxConsecutiveFailuresLimit)
             .When(t => t.MaxConsecutiveFailures.HasValue)
             .WithName(L["MaxConsecutiveFailures"]);
         RuleFor(t => t.Cron)

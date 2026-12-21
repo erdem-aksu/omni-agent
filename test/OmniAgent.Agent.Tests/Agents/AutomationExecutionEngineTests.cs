@@ -211,7 +211,7 @@ public class AutomationExecutionEngineTests
         result.Success.ShouldBeFalse();
         result.Message.ShouldNotBeNull().ShouldContain("Step 1: Failed");
         result.Message.ShouldContain("when the site is down");
-        automation.Steps[0].Status.ShouldBe(AutomationStepStatus.Failed);
+        automation.Steps[0].Status.ShouldBe(AgentStepStatus.Failed);
         automation.Steps[0].ErrorMessage.ShouldNotBeNull().ShouldContain("when the site is down");
         _calls.ShouldBe(expectedCalls);
     }
@@ -231,7 +231,7 @@ public class AutomationExecutionEngineTests
         result.Success.ShouldBeTrue();
         result.Message.ShouldNotBeNull().ShouldContain("Step 1: Skipped");
         result.Message.ShouldContain("Step 2: Completed");
-        automation.Steps[0].Status.ShouldBe(AutomationStepStatus.Skipped);
+        automation.Steps[0].Status.ShouldBe(AgentStepStatus.Skipped);
         _calls.ShouldBe(["B"]);
     }
 
@@ -248,7 +248,7 @@ public class AutomationExecutionEngineTests
 
         result.Success.ShouldBeFalse();
         result.Message.ShouldNotBeNull().ShouldContain("Step 2: Skipped");
-        automation.Steps[1].Status.ShouldBe(AutomationStepStatus.Skipped);
+        automation.Steps[1].Status.ShouldBe(AgentStepStatus.Skipped);
         _calls.ShouldBeEmpty();
     }
 
@@ -468,11 +468,11 @@ public class AutomationExecutionEngineTests
 
         var result = await _engine.ExecuteAutomationAsync(context);
 
-        result.Status.ShouldBe(AutomationRunStatus.Completed);
+        result.Status.ShouldBe(AgentRunStatus.Completed);
         result.ErrorMessage.ShouldBeNull();
-        var run = AutomationRunReport.CreateFinished(context, result);
+        var run = AgentRunReport.CreateFinished(context, result);
         var step = run.Steps.ShouldHaveSingleItem();
-        step.Status.ShouldBe(AutomationStepStatus.Completed);
+        step.Status.ShouldBe(AgentStepStatus.Completed);
         step.ToolCalls.ShouldHaveSingleItem().FunctionName.ShouldBe("A");
         run.ToolCallCount.ShouldBe(1);
     }
@@ -486,9 +486,9 @@ public class AutomationExecutionEngineTests
 
         var result = await _engine.ExecuteAutomationAsync(context);
 
-        result.Status.ShouldBe(AutomationRunStatus.Failed);
+        result.Status.ShouldBe(AgentRunStatus.Failed);
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("boom");
-        AutomationRunReport.CreateFinished(context, result).Steps.ShouldHaveSingleItem().ToolCalls.ShouldHaveSingleItem().Success.ShouldBeFalse();
+        AgentRunReport.CreateFinished(context, result).Steps.ShouldHaveSingleItem().ToolCalls.ShouldHaveSingleItem().Success.ShouldBeFalse();
     }
 
     [Fact]
@@ -500,7 +500,7 @@ public class AutomationExecutionEngineTests
 
         var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
 
-        result.Status.ShouldBe(AutomationRunStatus.TimedOut);
+        result.Status.ShouldBe(AgentRunStatus.TimedOut);
     }
 
     [Fact]
@@ -512,7 +512,7 @@ public class AutomationExecutionEngineTests
 
         var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation), cancellation.Token);
 
-        result.Status.ShouldBe(AutomationRunStatus.Cancelled);
+        result.Status.ShouldBe(AgentRunStatus.Cancelled);
     }
 
     [Fact]
@@ -525,7 +525,7 @@ public class AutomationExecutionEngineTests
         var result = await _engine.ExecuteAutomationAsync(CreateContext(kernel, automation));
 
         result.Success.ShouldBeFalse();
-        result.Status.ShouldBe(AutomationRunStatus.BudgetExceeded);
+        result.Status.ShouldBe(AgentRunStatus.BudgetExceeded);
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("tool call limit");
         _calls.ShouldBe(["A"]);
     }
@@ -1106,7 +1106,7 @@ public class AutomationExecutionEngineTests
 
         var result = await _engine.ExecuteAutomationAsync(CreateContext(CreateKernel(), automation), cancellation.Token);
 
-        result.Status.ShouldBe(AutomationRunStatus.Cancelled);
+        result.Status.ShouldBe(AgentRunStatus.Cancelled);
     }
 
     private static AutomationStepDto LoopStart(int order, int endOrder, int maxIterations, string? untilCondition = null) =>
@@ -1135,7 +1135,7 @@ public class AutomationExecutionEngineTests
         var builder = Kernel.CreateBuilder();
         builder.Services.AddSingleton(chat);
         var kernel = builder.Build();
-        kernel.FunctionInvocationFilters.Add(new AutomationRunRecorderFilter());
+        kernel.FunctionInvocationFilters.Add(new AgentRunRecorderFilter());
         kernel.FunctionInvocationFilters.Add(new SideEffectTrackingFilter());
 
         return kernel;
@@ -1240,7 +1240,7 @@ public class AutomationExecutionEngineTests
     {
         var kernel = new Kernel();
         kernel.ImportPluginFromFunctions("Local", functions);
-        kernel.FunctionInvocationFilters.Add(new AutomationRunRecorderFilter());
+        kernel.FunctionInvocationFilters.Add(new AgentRunRecorderFilter());
 
         if (withIdempotency)
         {

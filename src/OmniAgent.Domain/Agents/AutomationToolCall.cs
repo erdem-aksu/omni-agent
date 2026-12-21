@@ -7,7 +7,7 @@ namespace OmniAgent.Agents;
 [DisableAuditing]
 public class AutomationToolCall : Entity<Guid>
 {
-    public Guid AutomationStepRunId { get; set; }
+    public Guid AgentStepRunId { get; set; }
 
     public string PluginName { get; set; } = null!;
 

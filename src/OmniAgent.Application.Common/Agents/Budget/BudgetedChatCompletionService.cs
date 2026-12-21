@@ -102,7 +102,7 @@ public class BudgetedChatCompletionService : IChatCompletionService
 
     private async Task EnsureAvailableAsync()
     {
-        AutomationRunContext.ThrowIfBudgetExceeded();
+        AgentRunContext.ThrowIfBudgetExceeded();
 
         bool available;
         try
@@ -123,7 +123,7 @@ public class BudgetedChatCompletionService : IChatCompletionService
 
     private async Task ReportAsync(long tokens)
     {
-        AutomationRunContext.RecordModelRequest(tokens);
+        AgentRunContext.RecordModelRequest(tokens);
 
         try
         {

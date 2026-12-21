@@ -271,7 +271,7 @@ public class AgentHubTests
             RunId = dispatch.RunId,
             Success = true,
             Result = "done",
-            Status = AutomationRunStatus.Completed
+            Status = AgentRunStatus.Completed
         };
         var proxy = CreateTargetProxy(_ => Task.FromResult(expected));
 
@@ -352,9 +352,9 @@ public class AgentHubTests
 
         var result = await hub.ExecuteStep(dispatch, CancellationToken.None);
 
-        result.Status.ShouldBe(AutomationRunStatus.TimedOut);
+        result.Status.ShouldBe(AgentRunStatus.TimedOut);
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("ExecuteStepTimedOut");
-        await proxy.Received(1).SendCoreAsync("CancelAutomationRuns", Arg.Any<object?[]>(), Arg.Any<CancellationToken>());
+        await proxy.Received(1).SendCoreAsync("CancelAgentRuns", Arg.Any<object?[]>(), Arg.Any<CancellationToken>());
     }
 
     private static ISingleClientProxy CreateTargetProxy(

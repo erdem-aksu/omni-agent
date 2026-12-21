@@ -21,9 +21,9 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
 
     private IAutomationAppService AutomationService => ServiceProvider.GetRequiredService<IAutomationAppService>();
 
-    private IAutomationRunAppService RunService => ServiceProvider.GetRequiredService<IAutomationRunAppService>();
+    private IAgentRunAppService RunService => ServiceProvider.GetRequiredService<IAgentRunAppService>();
 
-    private IRepository<AutomationRun, Guid> Runs => ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
+    private IRepository<AgentRun, Guid> Runs => ServiceProvider.GetRequiredService<IRepository<AgentRun, Guid>>();
 
     private IRepository<Automation, Guid> Automations => ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
 
@@ -34,7 +34,7 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync();
-                var run = await CreateRunAsync(automation, AutomationRunStatus.Failed, StepRun(1, AutomationStepStatus.Completed, "one", duration: TimeSpan.FromSeconds(2), retryCount: 1), StepRun(2, AutomationStepStatus.Failed), StepRun(3, AutomationStepStatus.Failed, sideEffect: true), StepRun(4, AutomationStepStatus.Skipped));
+                var run = await CreateRunAsync(automation, AgentRunStatus.Failed, StepRun(1, AgentStepStatus.Completed, "one", duration: TimeSpan.FromSeconds(2), retryCount: 1), StepRun(2, AgentStepStatus.Failed), StepRun(3, AgentStepStatus.Failed, sideEffect: true), StepRun(4, AgentStepStatus.Skipped));
                 run.TriggerEventData = new Dictionary<string, string?> { ["message"] = "hello", ["card"] = "card [REDACTED:card]" };
                 await Runs.UpdateAsync(run, autoSave: true);
                 var previousEndTime = run.EndTime;
@@ -63,7 +63,7 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
                 seeded[1].SideEffectCompleted.ShouldBeTrue();
 
                 var stored = await Runs.GetAsync(run.Id);
-                stored.Status.ShouldBe(AutomationRunStatus.Failed);
+                stored.Status.ShouldBe(AgentRunStatus.Failed);
                 stored.EndTime.ShouldBe(previousEndTime);
             }
         );
@@ -76,7 +76,7 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync();
-                var run = await CreateRunAsync(automation, AutomationRunStatus.Completed, StepRun(1, AutomationStepStatus.Completed));
+                var run = await CreateRunAsync(automation, AgentRunStatus.Completed, StepRun(1, AgentStepStatus.Completed));
                 var resumes = new List<AutomationResumeEventData>();
 
                 using (Subscribe<AutomationResumeEventData>(resumes.Add))
@@ -96,7 +96,7 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync();
-                var run = await CreateRunAsync(automation, AutomationRunStatus.Failed, StepRun(1, AutomationStepStatus.Failed));
+                var run = await CreateRunAsync(automation, AgentRunStatus.Failed, StepRun(1, AgentStepStatus.Failed));
                 var resumes = new List<AutomationResumeEventData>();
 
                 using (Subscribe<AutomationResumeEventData>(resumes.Add))
@@ -116,13 +116,13 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
             async () =>
             {
                 var (_, automation) = await CreateAutomationAsync();
-                var resumable = await CreateRunAsync(automation, AutomationRunStatus.Failed, StepRun(1, AutomationStepStatus.Completed));
-                var withoutCompletedStep = await CreateRunAsync(automation, AutomationRunStatus.Failed, StepRun(1, AutomationStepStatus.Failed));
-                var completed = await CreateRunAsync(automation, AutomationRunStatus.Completed, StepRun(1, AutomationStepStatus.Completed));
-                var cancelled = await CreateRunAsync(automation, AutomationRunStatus.Cancelled, StepRun(1, AutomationStepStatus.Completed));
+                var resumable = await CreateRunAsync(automation, AgentRunStatus.Failed, StepRun(1, AgentStepStatus.Completed));
+                var withoutCompletedStep = await CreateRunAsync(automation, AgentRunStatus.Failed, StepRun(1, AgentStepStatus.Failed));
+                var completed = await CreateRunAsync(automation, AgentRunStatus.Completed, StepRun(1, AgentStepStatus.Completed));
+                var cancelled = await CreateRunAsync(automation, AgentRunStatus.Cancelled, StepRun(1, AgentStepStatus.Completed));
 
                 var page = await RunService.GetPagedListAsync(
-                    new AutomationRunListRequestDto { AutomationId = automation.Id, PageSize = 10 }
+                    new AgentRunListRequestDto { AutomationId = automation.Id, PageSize = 10 }
                 );
 
                 page.Items.Single(x => x.Id == resumable.Id).CanResume.ShouldBeTrue();
@@ -189,9 +189,9 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
         return (agent, automation);
     }
 
-    private Task<AutomationRun> CreateRunAsync(Automation automation, AutomationRunStatus status, params AutomationStepRun[] steps)
+    private Task<AgentRun> CreateRunAsync(Automation automation, AgentRunStatus status, params AgentStepRun[] steps)
     {
-        var run = new AutomationRun(Guid.NewGuid())
+        var run = new AgentRun(Guid.NewGuid())
         {
             AgentId = automation.AgentId,
             AutomationId = automation.Id,
@@ -207,16 +207,16 @@ public class AutomationResumeTests : OmniAgentEntityFrameworkCoreTestBase
 
         foreach (var step in steps)
         {
-            step.AutomationRunId = run.Id;
+            step.AgentRunId = run.Id;
             run.Steps.Add(step);
         }
 
         return Runs.InsertAsync(run, autoSave: true);
     }
 
-    private static AutomationStepRun StepRun(
+    private static AgentStepRun StepRun(
         int order,
-        AutomationStepStatus status,
+        AgentStepStatus status,
         string? output = null,
         TimeSpan? duration = null,
         int retryCount = 0,

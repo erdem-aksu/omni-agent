@@ -112,7 +112,7 @@ public class AgentKernelBuilder : ITransientDependency
 
             kernel.Data["AgentId"] = agent.Id;
             kernel.AutoFunctionInvocationFilters.Add(new ChatToolActivityFilter());
-            kernel.FunctionInvocationFilters.Add(new AutomationRunRecorderFilter());
+            kernel.FunctionInvocationFilters.Add(new AgentRunRecorderFilter());
             kernel.FunctionInvocationFilters.Add(new ToolIdempotencyFilter());
             kernel.FunctionInvocationFilters.Add(
                 new ToolApprovalFilter(

@@ -36,7 +36,7 @@ public class AgentMessagingPluginTests
         result.Cancelled.ShouldBeTrue();
         result.Runs.ShouldHaveSingleItem().RunId.ShouldBe(run.RunId);
 
-        var cancelCall = bridge.Calls.Where(x => x.Method == "CancelAutomationRuns").ShouldHaveSingleItem();
+        var cancelCall = bridge.Calls.Where(x => x.Method == "CancelAgentRuns").ShouldHaveSingleItem();
         cancelCall.Arguments[0].ShouldBe(targetAgentId);
         cancelCall.Arguments[1].ShouldBeOfType<string>().ShouldContain(run.RunId.ToString());
     }

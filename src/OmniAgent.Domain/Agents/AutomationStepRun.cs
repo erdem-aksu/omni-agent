@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Entities;
 
@@ -14,7 +13,23 @@ public class AutomationStepRun : Entity<Guid>
 
     public string Name { get; set; } = null!;
 
+    public Guid TargetAgentId { get; set; }
+
+    public string TargetAgentName { get; set; } = null!;
+
+    public Guid AgentRunId { get; set; }
+
     public AutomationStepStatus Status { get; set; }
+
+    public AutomationStep Step { get; set; } = null!;
+
+    public string? Result { get; set; }
+
+    public string? ErrorMessage { get; set; }
+
+    public int AttemptCount { get; set; }
+
+    public DateTime? NextAttemptTime { get; set; }
 
     public DateTime? StartTime { get; set; }
 
@@ -22,15 +37,9 @@ public class AutomationStepRun : Entity<Guid>
 
     public TimeSpan? Duration { get; set; }
 
-    public string? ErrorMessage { get; set; }
+    public int? TimeoutSeconds { get; set; }
 
-    public int RetryCount { get; set; }
-
-    public bool SideEffectCompleted { get; set; }
-
-    public string? OutputSummary { get; set; }
-
-    public List<AutomationToolCall> ToolCalls { get; set; } = [];
+    public bool IsCompensation { get; set; }
 
     public AutomationStepRun()
     {

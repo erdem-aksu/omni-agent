@@ -24,7 +24,7 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
         RuleFor(t => t.ExecutionType).IsInEnum().WithName(L["StepExecutionType"]);
         RuleFor(t => t.ForEachItems).MaximumLength(4000).WithName(L["StepForEachItems"]);
         RuleFor(t => t.MaxConcurrency)
-            .InclusiveBetween(1, AutomationRunLimits.MaxStepConcurrency)
+            .InclusiveBetween(1, AgentRunLimits.MaxStepConcurrency)
             .When(t => t.MaxConcurrency.HasValue)
             .WithName(L["StepMaxConcurrency"]);
         RuleFor(t => t.MaxConcurrency)
@@ -32,7 +32,7 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
             .WithMessage(L["Validation:MaxConcurrencyRequiresForEachItems"])
             .WithName(L["StepMaxConcurrency"]);
         RuleFor(t => t.TimeoutSeconds)
-            .InclusiveBetween(1, AutomationRunLimits.MaxStepTimeoutSeconds)
+            .InclusiveBetween(1, AgentRunLimits.MaxStepTimeoutSeconds)
             .When(t => t.TimeoutSeconds.HasValue)
             .WithName(L["StepTimeoutSeconds"]);
         RuleFor(t => t.ErrorPolicy).IsInEnum().WithName(L["StepErrorPolicy"]);
@@ -54,7 +54,7 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
             .When(t => t.LoopEndOrder.HasValue)
             .WithName(L["StepLoopEndStep"]);
         RuleFor(t => t.MaxIterations)
-            .InclusiveBetween(1, AutomationRunLimits.MaxLoopIterations)
+            .InclusiveBetween(1, AgentRunLimits.MaxLoopIterations)
             .When(t => t.MaxIterations.HasValue)
             .WithName(L["StepMaxIterations"]);
         RuleFor(t => t.MaxIterations)
@@ -77,7 +77,7 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
             .WithName(L["StepUntilCondition"]);
 
         RuleFor(t => t.WaitSeconds)
-            .InclusiveBetween(1, AutomationRunLimits.MaxStepTimeoutSeconds)
+            .InclusiveBetween(1, AgentRunLimits.MaxStepTimeoutSeconds)
             .When(t => t.WaitSeconds.HasValue)
             .WithName(L["StepWaitSeconds"]);
         RuleFor(t => t.WaitSeconds)
@@ -95,7 +95,7 @@ public class AutomationStepUpsertDtoValidator : FluentValidatorBase<AutomationSt
             .When(t => t.ExecutionType != AutomationStepExecutionType.Wait)
             .WithName(L["StepWaitUntilCondition"]);
         RuleFor(t => t.WaitTimeoutSeconds)
-            .InclusiveBetween(1, AutomationRunLimits.MaxStepTimeoutSeconds)
+            .InclusiveBetween(1, AgentRunLimits.MaxStepTimeoutSeconds)
             .When(t => t.WaitTimeoutSeconds.HasValue)
             .WithName(L["StepWaitTimeoutSeconds"]);
         RuleFor(t => t.WaitTimeoutSeconds)
