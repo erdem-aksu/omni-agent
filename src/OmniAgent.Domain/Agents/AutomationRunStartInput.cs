@@ -19,6 +19,8 @@ public class AutomationRunStartInput
 
     public Guid? AgentTaskId { get; set; }
 
+    public Guid? ChatSessionId { get; set; }
+
     public Guid? RunId { get; set; }
 
     /// <summary>

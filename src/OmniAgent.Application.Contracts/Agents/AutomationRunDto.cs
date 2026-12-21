@@ -8,7 +8,7 @@ public class AutomationRunDto
 {
     public Guid Id { get; set; }
 
-    public Guid AutomationId { get; set; }
+    public Guid? AutomationId { get; set; }
 
     public string AutomationName { get; set; } = null!;
 

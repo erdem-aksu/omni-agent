@@ -12,6 +12,11 @@ public class AutomationExecutionContext
 
     public Guid? ParentRunId { get; set; }
 
+    /// <summary>
+    /// The stored automation of the run; null for a chat run, whose trigger is the chat session.
+    /// </summary>
+    public Guid? AutomationId { get; set; }
+
     public AgentRunTracker? RunTracker { get; set; }
 
     public Kernel Kernel { get; set; } = null!;

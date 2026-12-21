@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221211650_AddAgentTaskAgentForeignKeys";
+    public override string LastMigrationId => "20261221212842_ChatRunWithoutAutomation";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -745,7 +745,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("AgentId")
                     .HasColumnType("uuid");
 
-                b.Property<Guid>("AutomationId")
+                b.Property<Guid?>("AutomationId")
                     .HasColumnType("uuid");
 
                 b.Property<string>("AutomationName")
@@ -1462,13 +1462,16 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("AgentTaskId")
                     .HasColumnType("uuid");
 
-                b.Property<Guid>("AutomationId")
+                b.Property<Guid?>("AutomationId")
                     .HasColumnType("uuid");
 
                 b.Property<string>("AutomationName")
                     .IsRequired()
                     .HasMaxLength(256)
                     .HasColumnType("character varying(256)");
+
+                b.Property<Guid?>("ChatSessionId")
+                    .HasColumnType("uuid");
 
                 b.Property<DateTime>("DeadlineUtc")
                     .HasColumnType("timestamp without time zone");
@@ -1541,6 +1544,8 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ParentRunId");
 
                 b.HasIndex("AutomationId", "StartTime");
+
+                b.HasIndex("ChatSessionId", "StartTime");
 
                 b.HasIndex("Status", "DeadlineUtc");
 
@@ -4200,8 +4205,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("OmniAgent.Agents.Automation", null)
                     .WithMany()
                     .HasForeignKey("AutomationId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("OmniAgent.Agents.AgentSkill", b =>
@@ -4311,8 +4315,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("OmniAgent.Agents.Automation", null)
                     .WithMany()
                     .HasForeignKey("AutomationId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("OmniAgent.Agents.AutomationStepRun", b =>

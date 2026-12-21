@@ -11,6 +11,7 @@ using OmniAgent.Extensions;
 using OmniAgent.Permissions;
 using OmniAgent.Sharing;
 using Volo.Abp;
+using Volo.Abp.Authorization;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.EventBus.Distributed;
@@ -378,7 +379,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     {
         var run = await GetAutomationRunAsync(id, includeSteps: true);
 
-        await GetAccessibleAutomationAsync(run.AutomationId, forWrite: false);
+        await AuthorizeRunAsync(run, forWrite: false);
 
         var dto = ToRunDto(run);
         dto.Steps = dto.Steps.OrderBy(x => x.Order).ToList();
@@ -396,7 +397,12 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 
-        var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
+        if (run.AutomationId is not { } rerunAutomationId)
+        {
+            throw new UserFriendlyException(L["ChatRunCannotBeReplayed"]);
+        }
+
+        var automation = await PrepareTriggerAsync(access, rerunAutomationId, manualOnly: false);
 
         await StartRunAsync(
             new AutomationRunStartInput
@@ -448,7 +454,12 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 
-        var automation = await PrepareTriggerAsync(access, run.AutomationId, manualOnly: false);
+        if (run.AutomationId is not { } resumeAutomationId)
+        {
+            throw new UserFriendlyException(L["ChatRunCannotBeReplayed"]);
+        }
+
+        var automation = await PrepareTriggerAsync(access, resumeAutomationId, manualOnly: false);
 
         // The resumed run keeps the parent's trigger input but starts with a fresh timeout and budget,
         // because it only performs the remaining steps and the parent's consumed time and tokens are not tracked per step.
@@ -474,9 +485,24 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     {
         var run = await GetAutomationRunAsync(runId);
 
-        await GetAccessibleAutomationAsync(run.AutomationId, forWrite: true);
+        await AuthorizeRunAsync(run, forWrite: true);
 
         await _distributedEventBus.PublishAsync(new AutomationRunCancelEventData { AutomationRunId = run.Id }, false);
+    }
+
+    private async Task AuthorizeRunAsync(AutomationRun run, bool forWrite)
+    {
+        if (run.AutomationId is { } automationId)
+        {
+            await GetAccessibleAutomationAsync(automationId, forWrite);
+
+            return;
+        }
+
+        if (run.OwnerUserId != CurrentUser.GetId())
+        {
+            throw new AbpAuthorizationException(L["ChatRunAccessDenied"]);
+        }
     }
 
     // Runs stored before trigger values were kept intact hold masked placeholders, which must not be replayed as if they were real input.

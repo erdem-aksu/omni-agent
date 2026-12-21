@@ -181,6 +181,9 @@ public class OmniAgentHttpApiInternalHostModule : AbpModule
             {
                 options.MaximumReceiveMessageSize = 1024 * 1024;
                 options.DisableImplicitFromServicesParameters = true;
+                // A chat message keeps one invocation open while its run executes, and the run streams
+                // chunks back over the same agent connection.
+                options.MaximumParallelInvocationsPerClient = 32;
             }
         );
 

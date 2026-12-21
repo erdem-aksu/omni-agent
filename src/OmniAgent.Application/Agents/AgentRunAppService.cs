@@ -22,6 +22,7 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
 {
     private readonly IRepository<AgentRun, Guid> _automationRunRepository;
     private readonly IRepository<Automation, Guid> _automationRepository;
+    private readonly IRepository<AutomationStepRun, Guid> _automationStepRunRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly IDistributedEventBus _distributedEventBus;
@@ -29,12 +30,14 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
     public AgentRunAppService(
         IRepository<AgentRun, Guid> automationRunRepository,
         IRepository<Automation, Guid> automationRepository,
+        IRepository<AutomationStepRun, Guid> automationStepRunRepository,
         IRepository<Agent, Guid> agentRepository,
         AgentAccessPolicy agentAccessPolicy,
         IDistributedEventBus distributedEventBus)
     {
         _automationRunRepository = automationRunRepository;
         _automationRepository = automationRepository;
+        _automationStepRunRepository = automationStepRunRepository;
         _agentRepository = agentRepository;
         _agentAccessPolicy = agentAccessPolicy;
         _distributedEventBus = distributedEventBus;
@@ -150,16 +153,35 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
     {
         var agentId = GetCallerAgentId();
 
-        var automation = await _automationRepository.FindAsync(input.AutomationId);
+        Automation? automation = null;
 
-        if (automation == null)
+        if (input.AutomationId is { } automationId)
         {
-            return new AgentRunReportResultDto();
+            automation = await _automationRepository.FindAsync(automationId);
+
+            if (automation == null)
+            {
+                return new AgentRunReportResultDto();
+            }
+
+            if (automation.Steps.All(x => x.TargetAgentId != agentId))
+            {
+                await CheckCanReportDispatchedStepAsync(agentId, automation);
+            }
         }
-
-        if (automation.Steps.All(x => x.TargetAgentId != agentId))
+        else
         {
-            await CheckCanReportDispatchedStepAsync(agentId, automation);
+            // A chat run has no automation to authorize through, so the reported run must belong to a
+            // step that was dispatched to the reporting agent.
+            var stepRun = await AsyncExecuter.FirstOrDefaultAsync(
+                (await _automationStepRunRepository.GetQueryableAsync())
+                .Where(x => x.AgentRunId == input.Id)
+            );
+
+            if (stepRun?.TargetAgentId != agentId)
+            {
+                throw new AbpAuthorizationException(L["AgentClientNotAuthorized"]);
+            }
         }
 
         var run = await AsyncExecuter.FirstOrDefaultAsync(
@@ -179,7 +201,11 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
         Sanitize(input);
         ObjectMapper.Map(input, run);
         run.AgentId = agentId;
-        run.AutomationName = automation.Name.Truncate(AgentRunLimits.MaxNameLength)!;
+
+        if (automation != null)
+        {
+            run.AutomationName = automation.Name.Truncate(AgentRunLimits.MaxNameLength)!;
+        }
 
         if (run.Status == AgentRunStatus.Running)
         {
@@ -195,7 +221,7 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
             await _automationRunRepository.UpdateAsync(run, autoSave: true);
         }
 
-        return input.Status is AgentRunStatus.Failed or AgentRunStatus.TimedOut or AgentRunStatus.BudgetExceeded
+        return automation != null && input.Status is AgentRunStatus.Failed or AgentRunStatus.TimedOut or AgentRunStatus.BudgetExceeded
             ? await PauseOnConsecutiveFailuresAsync(automation)
             : new AgentRunReportResultDto();
     }

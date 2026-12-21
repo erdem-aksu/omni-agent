@@ -886,13 +886,6 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
     {
         await EnsureDefaultEventAutomationAsync(
             entity,
-            "WebChat",
-            "ChatMessageReceived",
-            "DefaultChatAutomation",
-            "Reply to the user's chat message in plain text. The incoming message text is available in the event data as MessageText."
-        );
-        await EnsureDefaultEventAutomationAsync(
-            entity,
             "AgentMessaging",
             "AgentTaskReceived",
             "DefaultAgentTaskAutomation",

@@ -14,7 +14,7 @@ public static partial class AgentRunReport
         new()
         {
             Id = context.RunId,
-            AutomationId = context.Automation.Id,
+            AutomationId = context.AutomationId,
             AutomationName = context.Automation.Name,
             TriggerType = context.Automation.Type,
             TriggerEventName = context.GlobalContext.GetValueOrDefaultAs<string?>("EventName"),

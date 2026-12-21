@@ -9,7 +9,9 @@ public class AgentStepDispatchDto
 
     public Guid? OwnerUserId { get; set; }
 
-    public Guid AutomationId { get; set; }
+    public Guid? AutomationId { get; set; }
+
+    public Guid? ChatSessionId { get; set; }
 
     public string AutomationName { get; set; } = null!;
 

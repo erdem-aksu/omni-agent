@@ -129,6 +129,7 @@ public class DispatchedStepExecutor : ITransientDependency
         {
             RunId = dispatch.RunId,
             ParentRunId = dispatch.ParentRunId,
+            AutomationId = dispatch.AutomationId,
             Kernel = kernel,
             Agent = agent,
             Automation = dispatch.Automation,

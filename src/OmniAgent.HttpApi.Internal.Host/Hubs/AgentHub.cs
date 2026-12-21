@@ -27,6 +27,8 @@ public class AgentHub : AbpHub
 {
     private const int MaxEventNameLength = 100;
 
+    private const string ChatMessageEventName = "ChatMessageReceived";
+
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private readonly AgentChatService _chatService;
@@ -231,6 +233,34 @@ public class AgentHub : AbpHub
         if (info?.UserId == null)
         {
             return [];
+        }
+
+        // A chat message is handled by its own run: the chat session is the trigger and no automation
+        // has to exist for the agent to reply.
+        if (!includeAllUserAgents && eventName == ChatMessageEventName)
+        {
+            if (!Guid.TryParse(eventData.GetValueOrDefault("SessionId"), out var chatSessionId))
+            {
+                return [];
+            }
+
+            var chatRun = await LazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>()
+                .StartChatAsync(
+                    new ChatRunStartInput
+                    {
+                        AgentId = info.Value.AgentId,
+                        OwnerUserId = info.Value.UserId.Value,
+                        ChatSessionId = chatSessionId,
+                        EventData = eventData
+                    }
+                );
+
+            if (chatRun != null)
+            {
+                LazyServiceProvider.LazyGetRequiredService<AutomationDispatchSignal>().Notify();
+            }
+
+            return chatRun == null ? [] : [chatRun];
         }
 
         return await LazyServiceProvider.LazyGetRequiredService<IAutomationEventDispatcher>().StartAsync(

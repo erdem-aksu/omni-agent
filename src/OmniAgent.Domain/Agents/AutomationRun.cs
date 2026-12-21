@@ -8,7 +8,9 @@ namespace OmniAgent.Agents;
 [DisableAuditing]
 public class AutomationRun : BasicAggregateRoot<Guid>
 {
-    public Guid AutomationId { get; set; }
+    public Guid? AutomationId { get; set; }
+
+    public Guid? ChatSessionId { get; set; }
 
     public Guid OwnerUserId { get; set; }
 

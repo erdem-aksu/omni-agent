@@ -108,7 +108,10 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
 
             await _automationRunRepository.UpdateAsync(run, autoSave: false);
 
-            automationIds.Add(run.AutomationId);
+            if (run.AutomationId is { } automationId)
+            {
+                automationIds.Add(automationId);
+            }
 
             var childRunIds = await _asyncExecuter.ToListAsync(
                 (await _automationRunRepository.GetQueryableAsync())

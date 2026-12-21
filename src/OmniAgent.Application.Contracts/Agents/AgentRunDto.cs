@@ -10,7 +10,7 @@ public class AgentRunDto
 
     public Guid AgentId { get; set; }
 
-    public Guid AutomationId { get; set; }
+    public Guid? AutomationId { get; set; }
 
     public string AutomationName { get; set; } = null!;
 

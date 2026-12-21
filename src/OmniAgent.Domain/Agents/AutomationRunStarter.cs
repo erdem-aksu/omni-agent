@@ -16,6 +16,8 @@ namespace OmniAgent.Agents;
 /// </summary>
 public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 {
+    private const string ChatEventName = "ChatMessageReceived";
+
     private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IAutomationTargetAccessChecker _targetAccessChecker;
@@ -46,17 +48,47 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
     {
         if (!input.CommitImmediately)
         {
-            return await StartCoreAsync(input);
+            return await StartCoreAsync(input, input.Automation.Id);
         }
 
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
-        var result = await StartCoreAsync(input);
+        var result = await StartCoreAsync(input, input.Automation.Id);
         await unitOfWork.CompleteAsync();
 
         return result;
     }
 
-    private async Task<AutomationRunStartResult> StartCoreAsync(AutomationRunStartInput input)
+    public async Task<AutomationRun?> StartChatAsync(ChatRunStartInput input)
+    {
+        using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
+
+        var agent = await _agentRepository.FindAsync(input.AgentId);
+
+        if (agent == null)
+        {
+            _logger.LogWarning("Chat run was not started because agent {AgentId} no longer exists", input.AgentId);
+
+            return null;
+        }
+
+        var result = await StartCoreAsync(
+            new AutomationRunStartInput
+            {
+                Automation = CreateChatAutomation(input, agent),
+                TriggerType = AutomationType.EventTriggered,
+                TriggerEventName = ChatEventName,
+                TriggerEventData = input.EventData,
+                ChatSessionId = input.ChatSessionId
+            },
+            automationId: null
+        );
+
+        await unitOfWork.CompleteAsync();
+
+        return result.Run;
+    }
+
+    private async Task<AutomationRunStartResult> StartCoreAsync(AutomationRunStartInput input, Guid? automationId)
     {
         var automation = input.Automation;
         var now = _clock.Now;
@@ -108,12 +140,32 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
             return AutomationRunStartResult.Failed(AutomationRunStartFailureReason.OwnerCannotAccessTargetAgent);
         }
 
-        var run = CreateRun(input, automation, steps, targets, agents, now);
+        var run = CreateRun(input, automation, steps, targets, agents, now, automationId);
 
         await _automationRunRepository.InsertAsync(run, autoSave: true);
 
         return AutomationRunStartResult.Started(run);
     }
+
+    private static Automation CreateChatAutomation(ChatRunStartInput input, Agent agent) =>
+        new(Guid.NewGuid())
+        {
+            UserId = input.OwnerUserId,
+            Name = "Chat",
+            Type = AutomationType.EventTriggered,
+            StepMode = StepExecutionMode.Sequential,
+            Steps =
+            [
+                new AutomationStep
+                {
+                    Order = 1,
+                    TargetAgentId = agent.Id,
+                    Name = "Chat",
+                    Description = "Reply to the user's chat message in plain text. The incoming message text is available in the event data as MessageText.",
+                    ExecutionType = AutomationStepExecutionType.AIAssisted
+                }
+            ]
+        };
 
     private AutomationRun CreateRun(
         AutomationRunStartInput input,
@@ -121,7 +173,8 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         List<AutomationStep> steps,
         Dictionary<int, Guid?> targets,
         Dictionary<Guid, Agent> agents,
-        DateTime now)
+        DateTime now,
+        Guid? automationId)
     {
         var timeoutSeconds = automation.Timeout.HasValue
             ? Math.Clamp((int) automation.Timeout.Value.TotalSeconds, 1, AgentRunLimits.MaxStepTimeoutSeconds)
@@ -133,7 +186,8 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 
         var run = new AutomationRun(input.RunId ?? Guid.NewGuid())
         {
-            AutomationId = automation.Id,
+            AutomationId = automationId,
+            ChatSessionId = input.ChatSessionId,
             OwnerUserId = automation.UserId,
             ParentRunId = input.ParentRunId,
             AgentTaskId = input.AgentTaskId,

@@ -113,6 +113,36 @@ public class AgentHubTests
     }
 
     [Fact]
+    public async Task A_chat_event_should_start_a_chat_run_instead_of_dispatching_automations()
+    {
+        var agentId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+        var runStarter = Substitute.For<IAutomationRunStarter>();
+        var eventDispatcher = Substitute.For<IAutomationEventDispatcher>();
+
+        _connectionManager.AddConnection(ConnectionId, agentId, userId);
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>().Returns(runStarter);
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationEventDispatcher>().Returns(eventDispatcher);
+
+        await _hub.SendEventTriggeredAutomations(
+            "ChatMessageReceived",
+            new Dictionary<string, string?> { ["SessionId"] = sessionId.ToString(), ["MessageText"] = "hi" }
+        );
+
+        await runStarter.Received(1).StartChatAsync(
+            Arg.Is<ChatRunStartInput>(
+                x => x.AgentId == agentId
+                     && x.OwnerUserId == userId
+                     && x.ChatSessionId == sessionId
+                     && x.EventData["MessageText"] == "hi"
+            )
+        );
+
+        await eventDispatcher.DidNotReceiveWithAnyArgs().StartAsync(default, default, default!, default!, default);
+    }
+
+    [Fact]
     public async Task Chat_output_should_be_refused_for_an_unregistered_connection()
     {
         var agentId = Guid.NewGuid().ToString();
