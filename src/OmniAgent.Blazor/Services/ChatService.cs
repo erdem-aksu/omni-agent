@@ -75,7 +75,8 @@ public class ChatService : ISingletonDependency, IDisposable
         Func<string, string, Task>? onChatStreamChunk = null,
         Func<string, Task>? onChatStreamEnd = null,
         Func<string, string, Task>? onToolActivity = null,
-        Func<string, Task>? onPendingAction = null)
+        Func<string, Task>? onPendingAction = null,
+        Func<string, Task>? onAgentOffline = null)
     {
         var registrationId = Guid.NewGuid();
         var connection = new ChatConnection
@@ -90,7 +91,8 @@ public class ChatService : ISingletonDependency, IDisposable
             OnChatStreamChunk = onChatStreamChunk ?? ((_, _) => Task.CompletedTask),
             OnChatStreamEnd = onChatStreamEnd ?? (_ => Task.CompletedTask),
             OnToolActivity = onToolActivity ?? ((_, _) => Task.CompletedTask),
-            OnPendingAction = onPendingAction ?? (_ => Task.CompletedTask)
+            OnPendingAction = onPendingAction ?? (_ => Task.CompletedTask),
+            OnAgentOffline = onAgentOffline ?? (_ => Task.CompletedTask)
         };
 
         lock (_lockObject)
@@ -374,8 +376,19 @@ public class ChatService : ISingletonDependency, IDisposable
             AgentChatEventType.ImageGenerationStatus => SendImageGenerationStatusToUser(agentEvent.AgentId.ToString(), agentEvent.Content ?? string.Empty, agentEvent.SessionId),
             AgentChatEventType.ToolActivity => SendToolActivityToUser(agentEvent.AgentId.ToString(), agentEvent.SessionId, agentEvent.Content ?? "{}"),
             AgentChatEventType.PendingAction => Guid.TryParse(agentEvent.SessionId, out var sessionId) ? NotifyPendingActionAsync(sessionId) : Task.CompletedTask,
+            AgentChatEventType.AgentOffline => NotifyAgentOfflineAsync(agentEvent.AgentId.ToString(), agentEvent.SessionId),
             _ => Task.CompletedTask
         };
+    }
+
+    private async Task NotifyAgentOfflineAsync(string agentId, string sessionId)
+    {
+        var connection = GetConnection(agentId, sessionId);
+
+        if (connection != null)
+        {
+            await connection.OnAgentOffline(agentId);
+        }
     }
 
     // A redelivered or reordered stream event must not append its text twice or after the stream ended.
@@ -522,5 +535,7 @@ public class ChatService : ISingletonDependency, IDisposable
         public Func<string, string, Task> OnToolActivity { get; set; } = null!;
 
         public Func<string, Task> OnPendingAction { get; set; } = null!;
+
+        public Func<string, Task> OnAgentOffline { get; set; } = null!;
     }
 }

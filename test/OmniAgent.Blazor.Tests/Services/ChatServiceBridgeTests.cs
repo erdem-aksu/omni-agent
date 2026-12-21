@@ -95,6 +95,38 @@ public class ChatServiceBridgeTests
     }
 
     [Fact]
+    public async Task An_agent_offline_event_should_reach_the_registered_session_connection()
+    {
+        var offlineAgents = new List<string>();
+
+        _chatService.RegisterSessionConnection(
+            _sessionId,
+            _agentId,
+            (_, _) => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            _ => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            onAgentOffline: agentId =>
+            {
+                offlineAgents.Add(agentId);
+
+                return Task.CompletedTask;
+            }
+        );
+
+        await _chatService.HandleAgentEventAsync(
+            new AgentChatEventEto
+            {
+                Type = AgentChatEventType.AgentOffline,
+                AgentId = _agentId,
+                SessionId = _sessionId.ToString()
+            }
+        );
+
+        offlineAgents.ShouldBe([_agentId.ToString()]);
+    }
+
+    [Fact]
     public async Task A_redelivered_or_reordered_stream_chunk_should_be_applied_once()
     {
         var chunks = new List<string>();

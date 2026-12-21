@@ -12,7 +12,8 @@ public enum AgentChatEventType
     TypingIndicator,
     ImageGenerationStatus,
     ToolActivity,
-    PendingAction
+    PendingAction,
+    AgentOffline
 }
 
 /// <summary>

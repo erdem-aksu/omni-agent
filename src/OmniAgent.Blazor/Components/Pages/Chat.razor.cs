@@ -1414,7 +1414,8 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             (agentIdParameter, chunk) => ReceiveChatStreamChunkAsync(sessionId, ParseAgentId(agentIdParameter), chunk),
             agentIdParameter => ReceiveChatStreamEndAsync(sessionId, ParseAgentId(agentIdParameter)),
             (agentIdParameter, payloadJson) => ReceiveToolActivityAsync(sessionId, ParseAgentId(agentIdParameter), payloadJson),
-            _ => ReceivePendingActionNotificationAsync(sessionId)
+            _ => ReceivePendingActionNotificationAsync(sessionId),
+            agentIdParameter => ReceiveAgentOfflineAsync(sessionId, ParseAgentId(agentIdParameter))
         );
 
         _registrations[key] = registrationId;
@@ -1664,6 +1665,33 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
                 await ScrollChatToBottom();
                 StateHasChanged();
+            });
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    private async Task ReceiveAgentOfflineAsync(Guid sessionId, Guid agentId)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                ClearTyping(sessionId, agentId);
+                _imageStatuses.Remove((sessionId, agentId));
+
+                if (IsActiveSession(sessionId))
+                {
+                    await Message.Error(L["ChatAgentOffline"]);
+                    StateHasChanged();
+                }
             });
         }
         catch

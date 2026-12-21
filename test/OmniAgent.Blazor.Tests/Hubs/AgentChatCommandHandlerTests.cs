@@ -18,6 +18,7 @@ public class AgentChatCommandHandlerTests
 
     private readonly AgentConnectionManager _connectionManager = new();
     private readonly ISingleClientProxy _agentProxy = Substitute.For<ISingleClientProxy>();
+    private readonly IDistributedEventBus _eventBus = Substitute.For<IDistributedEventBus>();
     private readonly AgentChatCommandHandler _handler;
     private readonly Guid _agentId = Guid.NewGuid();
 
@@ -27,7 +28,7 @@ public class AgentChatCommandHandlerTests
         hubContext.Clients.Returns(new SingleAgentHubClients(_agentProxy));
 
         _handler = new AgentChatCommandHandler(
-            new AgentChatService(hubContext, _connectionManager, Substitute.For<IDistributedEventBus>(), new AgentChatStreamBatcher(Substitute.For<IDistributedEventBus>()))
+            new AgentChatService(hubContext, _connectionManager, _eventBus, new AgentChatStreamBatcher(Substitute.For<IDistributedEventBus>()))
         );
         _connectionManager.AddConnection(ConnectionId, _agentId, Guid.NewGuid());
     }
@@ -55,14 +56,17 @@ public class AgentChatCommandHandlerTests
     }
 
     [Fact]
-    public async Task A_command_for_an_offline_agent_should_be_dropped()
+    public async Task A_command_for_an_offline_agent_should_be_dropped_and_reported_to_the_chat()
     {
+        var agentId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+
         await _handler.HandleEventAsync(
             new AgentChatCommandEto
             {
                 Type = AgentChatCommandType.SendSessionMessage,
-                AgentId = Guid.NewGuid(),
-                SessionId = Guid.NewGuid(),
+                AgentId = agentId,
+                SessionId = sessionId,
                 Message = "hello"
             }
         );
@@ -71,6 +75,15 @@ public class AgentChatCommandHandlerTests
             Arg.Any<string>(),
             Arg.Any<object?[]>(),
             Arg.Any<CancellationToken>()
+        );
+        await _eventBus.Received(1).PublishAsync(
+            Arg.Is<AgentChatEventEto>(
+                chatEvent => chatEvent.Type == AgentChatEventType.AgentOffline
+                             && chatEvent.AgentId == agentId
+                             && chatEvent.SessionId == sessionId.ToString()
+            ),
+            Arg.Any<bool>(),
+            Arg.Any<bool>()
         );
     }
 

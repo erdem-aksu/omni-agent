@@ -45,6 +45,8 @@ public class AgentChatService : ISingletonDependency
 
         if (connectionId == null)
         {
+            await PublishEventAsync(AgentChatEventType.AgentOffline, agentId, sessionId.ToString(), null);
+
             return;
         }
 
