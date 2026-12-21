@@ -17,6 +17,8 @@ public class AutomationRunStartInput
 
     public Guid? ParentRunId { get; set; }
 
+    public Guid? AgentTaskId { get; set; }
+
     public Guid? RunId { get; set; }
 
     /// <summary>

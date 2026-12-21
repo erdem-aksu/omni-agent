@@ -133,6 +133,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
             AutomationId = automation.Id,
             OwnerUserId = automation.UserId,
             ParentRunId = input.ParentRunId,
+            AgentTaskId = input.AgentTaskId,
             AutomationName = automation.Name.Truncate(AgentRunLimits.MaxNameLength)!,
             TriggerType = input.TriggerType,
             TriggerEventName = input.TriggerEventName.Truncate(AgentRunLimits.MaxNameLength),

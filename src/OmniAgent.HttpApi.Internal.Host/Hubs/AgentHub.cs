@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
@@ -531,9 +530,9 @@ public class AgentHub : AbpHub
             }
 
             var success = finished.All(x => x.Status == AutomationRunStatus.Completed);
-            var result = CreateDelegationResult(target, runs, error: success ? null : FirstRunError(finished));
+            var result = CreateDelegationResult(target, runs, error: success ? null : AutomationRunResults.FirstError(finished));
             result.Success = success;
-            result.Result = JoinRunResults(finished);
+            result.Result = AutomationRunResults.Join(finished);
 
             return Serialize(result);
         }
@@ -804,8 +803,6 @@ public class AgentHub : AbpHub
 
         if (!waitForResponse)
         {
-            StartTaskCompletionWatcher(task, started.Select(x => x.Id).ToList());
-
             return new
             {
                 taskId = task.Id,
@@ -833,8 +830,8 @@ public class AgentHub : AbpHub
         }
 
         var success = finished.Count > 0 && finished.All(x => x.Status == AutomationRunStatus.Completed);
-        var resultText = JoinRunResults(finished);
-        var firstError = success ? null : FirstRunError(finished);
+        var resultText = AutomationRunResults.Join(finished);
+        var firstError = success ? null : AutomationRunResults.FirstError(finished);
 
         await taskService.CompleteAsync(task.Id, task.OwnerUserId, success, resultText, firstError);
 
@@ -896,6 +893,7 @@ public class AgentHub : AbpHub
                     TriggerEventName = "AgentTaskReceived",
                     TriggerEventData = eventData,
                     ParentRunId = parentRunId,
+                    AgentTaskId = notifyOnComplete ? taskId : null,
                     RunId = prepared.RunId
                 }
             );
@@ -961,70 +959,6 @@ public class AgentHub : AbpHub
             }
         }
     }
-
-    // A fire-and-forget task is completed from the run that carries its TaskId, not from a hub call.
-    private void StartTaskCompletionWatcher(AgentTaskDto task, List<Guid> runIds)
-    {
-        if (runIds.Count == 0)
-        {
-            return;
-        }
-
-        var scopeFactory = LazyServiceProvider.LazyGetRequiredService<IServiceScopeFactory>();
-        var chatService = LazyServiceProvider.LazyGetRequiredService<AgentChatService>();
-
-        _ = Task.Run(
-            async () =>
-            {
-                try
-                {
-                    using var scope = scopeFactory.CreateScope();
-                    var waiter = scope.ServiceProvider.GetRequiredService<AutomationRunWaiter>();
-                    var taskService = scope.ServiceProvider.GetRequiredService<IAgentTaskAppService>();
-
-                    var finished = await waiter.WaitAsync(runIds, TimeSpan.FromHours(1));
-                    var success = finished.Count == runIds.Count && finished.All(x => x.Status == AutomationRunStatus.Completed);
-                    var resultText = JoinRunResults(finished);
-                    var error = success ? null : FirstRunError(finished) ?? "The delegated run did not complete.";
-
-                    var completed = await taskService.CompleteAsync(task.Id, task.OwnerUserId, success, resultText, error);
-
-                    if (!task.ChatSessionId.HasValue)
-                    {
-                        return;
-                    }
-
-                    var prompt = success
-                        ? $"[Agent task completed]\nTask: {task.TaskText}\nResult from {completed.ToAgentName}:\n{resultText}\nBriefly report the result to the user."
-                        : $"[Agent task failed]\nTask: {task.TaskText}\nError from {completed.ToAgentName}: {error}\nInform the user about the failure.";
-
-                    await chatService.SendChatMessageAsync(completed.FromAgentId, task.ChatSessionId.Value, prompt, null, null);
-                }
-                catch
-                {
-                    // The task stays in its last state; its run history still shows what happened.
-                }
-            }
-        );
-    }
-
-    private static string? JoinRunResults(List<AutomationRun> runs) =>
-        string.Join(
-            "\n\n",
-            runs.Select(GetRunResult).Where(x => !string.IsNullOrWhiteSpace(x))
-        );
-
-    private static string? GetRunResult(AutomationRun run) =>
-        run.Steps
-            .OrderBy(x => x.Order)
-            .LastOrDefault(
-                x => x.Status is AutomationStepStatus.Completed or AutomationStepStatus.Skipped
-                     && !string.IsNullOrWhiteSpace(x.Result)
-            )
-            ?.Result;
-
-    private static string? FirstRunError(List<AutomationRun> runs) =>
-        runs.FirstOrDefault(x => x.Status != AutomationRunStatus.Completed)?.ErrorMessage;
 
     private async Task FlushPendingAgentTasksAsync(Guid agentId)
     {

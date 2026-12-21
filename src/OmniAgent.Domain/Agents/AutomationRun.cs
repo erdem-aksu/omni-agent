@@ -14,6 +14,8 @@ public class AutomationRun : BasicAggregateRoot<Guid>
 
     public Guid? ParentRunId { get; set; }
 
+    public Guid? AgentTaskId { get; set; }
+
     public string AutomationName { get; set; } = null!;
 
     public AutomationType TriggerType { get; set; }

@@ -344,6 +344,7 @@ public class OmniAgentDbContext :
                 b.HasIndex(e => new { e.Status, e.DeadlineUtc });
                 b.HasIndex(e => new { e.AutomationId, e.StartTime });
                 b.HasIndex(e => e.ParentRunId);
+                b.HasIndex(e => e.AgentTaskId);
             }
         );
 

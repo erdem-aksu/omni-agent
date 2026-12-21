@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221155619_AutomationStepSideEffect";
+    public override string LastMigrationId => "20261221181750_AddAutomationRunAgentTaskId";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1457,6 +1457,9 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<Guid?>("AgentTaskId")
+                    .HasColumnType("uuid");
+
                 b.Property<Guid>("AutomationId")
                     .HasColumnType("uuid");
 
@@ -1530,6 +1533,8 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 b.HasKey("Id");
+
+                b.HasIndex("AgentTaskId");
 
                 b.HasIndex("ParentRunId");
 
