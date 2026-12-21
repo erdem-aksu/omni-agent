@@ -114,7 +114,7 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         var dispatched = await DispatchOnceAsync();
 
         dispatched.ShouldBe(1);
-        Dispatcher.Dispatched.Count.ShouldBe(1);
+        Dispatcher.Dispatched.ShouldHaveSingleItem().RunId.ShouldBe(step.AgentRunId);
         (await GetRunAsync(run.Id)).Steps.Single().Status.ShouldBe(AutomationStepStatus.Completed);
     }
 
@@ -468,6 +468,7 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         bodyDispatches[0].LoopIterationIndex.ShouldBe(0);
         bodyDispatches[1].LoopIterationIndex.ShouldBe(1);
         bodyDispatches[1].LoopIterations.ShouldHaveSingleItem().Index.ShouldBe(0);
+        Dispatcher.Dispatched.Select(x => x.RunId).ShouldBeUnique();
     }
 
     [Fact]

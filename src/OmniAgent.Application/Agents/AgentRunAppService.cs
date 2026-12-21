@@ -155,6 +155,12 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
 
         Automation? automation = null;
 
+        var run = await AsyncExecuter.FirstOrDefaultAsync(
+            (await _automationRunRepository.GetQueryableAsync())
+            .Where(x => x.Id == input.Id)
+            .Include(x => x.Steps)
+        );
+
         if (input.AutomationId is { } automationId)
         {
             automation = await _automationRepository.FindAsync(automationId);
@@ -169,10 +175,11 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
                 await CheckCanReportDispatchedStepAsync(agentId, automation);
             }
         }
-        else
+        else if (run?.AgentId != agentId)
         {
-            // A chat run has no automation to authorize through, so the reported run must belong to a
-            // step that was dispatched to the reporting agent.
+            // A chat run has no automation to authorize through, so a new run must belong to a step
+            // that was dispatched to the reporting agent. An existing run stays its agent's even
+            // after the step moved on to a new run.
             var stepRun = await AsyncExecuter.FirstOrDefaultAsync(
                 (await _automationStepRunRepository.GetQueryableAsync())
                 .Where(x => x.AgentRunId == input.Id)
@@ -183,12 +190,6 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
                 throw new AbpAuthorizationException(L["AgentClientNotAuthorized"]);
             }
         }
-
-        var run = await AsyncExecuter.FirstOrDefaultAsync(
-            (await _automationRunRepository.GetQueryableAsync())
-            .Where(x => x.Id == input.Id)
-            .Include(x => x.Steps)
-        );
 
         if (run != null && run.AgentId != agentId)
         {

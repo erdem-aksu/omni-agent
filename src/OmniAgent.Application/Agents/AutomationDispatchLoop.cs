@@ -611,6 +611,7 @@ public class AutomationDispatchLoop : ITransientDependency
 
     private static void ResetStep(AutomationStepRun step)
     {
+        step.AgentRunId = Guid.NewGuid();
         step.Status = AutomationStepStatus.Pending;
         step.Result = null;
         step.ErrorMessage = null;

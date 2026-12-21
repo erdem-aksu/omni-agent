@@ -196,6 +196,28 @@ public class AgentRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         (await WithUnitOfWorkAsync(() => Runs.GetAsync(run.Id))).LastHeartbeatAtUtc.ShouldBe(heartbeatBefore);
     }
 
+    [Fact]
+    public async Task Late_Report_Of_A_Chat_Run_Should_Be_Accepted_After_Its_Step_Moved_To_A_New_Run()
+    {
+        var (agentId, _) = await SeedAsync();
+        var run = await WithUnitOfWorkAsync(
+            () => Runs.InsertAsync(
+                new AgentRun(Guid.NewGuid())
+                {
+                    AgentId = agentId,
+                    AutomationName = "Chat",
+                    StartTime = DateTime.UtcNow,
+                    Status = AgentRunStatus.Running
+                },
+                autoSave: true
+            )
+        );
+
+        await ReportAsync(agentId, new AgentRunDto { Id = run.Id, AutomationName = run.AutomationName, StartTime = run.StartTime, Status = AgentRunStatus.Completed });
+
+        (await WithUnitOfWorkAsync(() => Runs.GetAsync(run.Id))).Status.ShouldBe(AgentRunStatus.Completed);
+    }
+
     private static AgentRunDto NewRun(Guid automationId, AgentRunStatus status, int minutesAgo) =>
         new()
         {
