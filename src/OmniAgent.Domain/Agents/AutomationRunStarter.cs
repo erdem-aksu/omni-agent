@@ -58,6 +58,14 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         var automation = input.Automation;
         var now = _clock.Now;
         var steps = automation.Steps.OrderBy(x => x.Order).Take(AgentRunLimits.MaxSteps).ToList();
+
+        if (steps.Count == 0)
+        {
+            _logger.LogWarning("Automation {AutomationId} was not queued because it has no steps", automation.Id);
+
+            return null;
+        }
+
         var targets = ResolveStepTargets(steps);
 
         if (targets.Any(x => x.Value == null))

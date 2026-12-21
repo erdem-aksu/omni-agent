@@ -333,6 +333,11 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         await _targetAccessChecker.CheckAsync(access.UserId, automation.GetTargetAgentIds());
 
+        if (automation.Steps.Count == 0)
+        {
+            throw new UserFriendlyException(L["AutomationHasNoSteps"]);
+        }
+
         var run = await _runStarter.StartAsync(
             new AutomationRunStartInput
             {

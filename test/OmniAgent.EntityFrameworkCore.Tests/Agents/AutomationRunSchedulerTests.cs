@@ -36,6 +36,21 @@ public class AutomationRunSchedulerTests : AutomationRunTestBase
     }
 
     [Fact]
+    public async Task Scheduler_should_skip_an_automation_without_steps()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var automation = await CreateAutomationAsync(
+            agents[0].Id,
+            DateTime.UtcNow.AddMinutes(-1),
+            new DateTimeExpression(TimeSpan.FromMinutes(5))
+        );
+
+        await RunSchedulerAsync();
+
+        (await GetRunsForAutomationAsync(automation.Id)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Scheduler_should_compensate_a_missed_run_once_and_resume_the_cadence()
     {
         var agents = await CreateAgentsAsync(1);

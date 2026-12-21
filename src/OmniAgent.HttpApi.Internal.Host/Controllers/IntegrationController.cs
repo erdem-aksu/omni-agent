@@ -332,7 +332,7 @@ public class IntegrationController : OmniAgentController
 
         if (run == null)
         {
-            return StatusCode(503, new { success = false, error = "Agent is not connected" });
+            return StatusCode(503, new { success = false, error = "The automation could not be started" });
         }
 
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

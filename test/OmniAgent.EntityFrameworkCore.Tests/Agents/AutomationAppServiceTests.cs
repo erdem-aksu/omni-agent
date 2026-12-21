@@ -178,6 +178,32 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Manual_Trigger_Should_Reject_An_Automation_Without_Steps()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
+            var automation = await automationRepository.InsertAsync(
+                new Automation(Guid.NewGuid())
+                {
+                    UserId = CurrentUserId,
+                    Name = "Empty",
+                    Description = "Has no steps.",
+                    Type = AutomationType.Manual,
+                    IsActive = true
+                },
+                autoSave: true
+            );
+
+            await Should.ThrowAsync<UserFriendlyException>(
+                async () => await AutomationService.TriggerManualAutomationAsync(
+                    new TriggerManualAutomationRequestDto { AutomationId = automation.Id }
+                )
+            );
+        });
+    }
+
+    [Fact]
     public async Task Delete_Should_Remove_Automation_But_Reject_System_Automation()
     {
         await WithUnitOfWorkAsync(async () =>
