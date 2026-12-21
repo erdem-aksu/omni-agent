@@ -171,6 +171,55 @@ public class DispatchedStepExecutorTests
     }
 
     [Fact]
+    public async Task Dispatch_should_stop_the_step_when_the_invocation_is_cancelled()
+    {
+        var kernel = CreateKernel(
+            Tool("Hang", async (CancellationToken token) => await Task.Delay(Timeout.Infinite, token))
+        );
+        var dispatch = CreateDispatch(Step(1, "Hang"));
+        using var invocation = new CancellationTokenSource();
+
+        var execution = _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), invocation.Token);
+        invocation.Cancel();
+        var result = await execution;
+
+        result.Success.ShouldBeFalse();
+        result.Status.ShouldBe(AgentRunStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_not_start_the_step_when_the_invocation_is_already_cancelled()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var dispatch = CreateDispatch(Step(1, "Echo", ("text", "hello")));
+        using var invocation = new CancellationTokenSource();
+        invocation.Cancel();
+
+        var result = await _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), invocation.Token);
+
+        result.Success.ShouldBeFalse();
+        result.Status.ShouldBe(AgentRunStatus.Cancelled);
+        _calls.ShouldBeEmpty();
+        _reports.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Dispatch_should_not_run_a_cancelled_step_again_when_it_is_delivered_twice()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var dispatch = CreateDispatch(Step(1, "Echo", ("text", "hello")));
+        using var invocation = new CancellationTokenSource();
+        invocation.Cancel();
+
+        var cancelled = await _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), invocation.Token);
+        var redelivered = await _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);
+
+        cancelled.Status.ShouldBe(AgentRunStatus.Cancelled);
+        redelivered.ShouldBeSameAs(cancelled);
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Dispatch_should_run_a_step_only_once_when_it_is_delivered_twice()
     {
         var calls = 0;

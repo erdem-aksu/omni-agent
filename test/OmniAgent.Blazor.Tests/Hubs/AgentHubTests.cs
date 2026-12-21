@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
@@ -419,6 +420,26 @@ public class AgentHubTests
 
         result.Status.ShouldBe(AgentRunStatus.TimedOut);
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("ExecuteStepTimedOut");
+        await proxy.Received(1).SendCoreAsync("CancelAgentRuns", Arg.Any<object?[]>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Step_dispatch_should_cancel_the_target_run_when_the_invocation_fails()
+    {
+        var userId = Guid.NewGuid();
+        var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = userId };
+        _connectionManager.AddConnection("target-connection", target.Id, target.UserId);
+        _delegationTargetResolver.ResolveTargetAsync(userId, target.Id).Returns(target);
+        var dispatch = CreateDispatch(target.Id);
+        var proxy = CreateTargetProxy(_ => Task.FromException<AgentStepDispatchResultDto>(new IOException("connection lost")));
+
+        var hub = CreateHub((userId, Guid.NewGuid()));
+        hub.Clients = new TestHubCallerClients(proxy);
+
+        var result = await hub.ExecuteStep(dispatch, CancellationToken.None);
+
+        result.Success.ShouldBeFalse();
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain("connection lost");
         await proxy.Received(1).SendCoreAsync("CancelAgentRuns", Arg.Any<object?[]>(), Arg.Any<CancellationToken>());
     }
 

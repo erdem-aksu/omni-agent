@@ -156,12 +156,22 @@ public class AgentRealTimeListenerManager : ITransientDependency
                 .WithAutomaticReconnect([TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1)])
                 .Build();
 
+            _hubConnection.Reconnecting += _ =>
+            {
+                // The in-flight step results can no longer reach the server, so stop the work they belong to.
+                CancelRunningSteps();
+
+                return Task.CompletedTask;
+            };
+
             _hubConnection.Closed += async error =>
             {
                 if (_stopping)
                 {
                     return;
                 }
+
+                CancelRunningSteps();
 
                 await Worker.CreateAgentLogAsync(
                     L("AgentLog.ConnectionClosed"),
@@ -219,6 +229,8 @@ public class AgentRealTimeListenerManager : ITransientDependency
             // ignore
         }
     }
+
+    private void CancelRunningSteps() => Worker.CancelRuns(null);
 
     private string L(string name)
     {

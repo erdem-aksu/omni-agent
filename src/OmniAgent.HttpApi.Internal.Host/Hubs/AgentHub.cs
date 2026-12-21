@@ -598,6 +598,13 @@ public class AgentHub : AbpHub
                     ? AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["ExecuteStepCancelled", target.Name], AgentRunStatus.Cancelled)
                     : AgentStepDispatchResultDto.CreateError(input.RunId, Localizer["ExecuteStepTimedOut", target.Name, timeout.TotalSeconds], AgentRunStatus.TimedOut);
             }
+            catch (Exception)
+            {
+                // The server stopped waiting for the result, so the agent should not keep running the step.
+                await CancelRunsAsync(connectionId, [input.RunId]);
+
+                throw;
+            }
         }
         catch (Exception ex)
         {

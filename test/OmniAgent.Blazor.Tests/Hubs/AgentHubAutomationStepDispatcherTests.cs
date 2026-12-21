@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
@@ -78,6 +79,28 @@ public class AgentHubAutomationStepDispatcherTests
 
         result.Status.ShouldBe(AutomationStepDispatchStatus.Completed);
         result.StepResult.ShouldBeSameAs(expected);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_cancel_the_target_run_when_the_invocation_fails()
+    {
+        _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
+        var dispatch = CreateDispatch();
+        _proxy.InvokeCoreAsync<AgentStepDispatchResultDto>(
+                "ExecuteStep",
+                Arg.Any<object?[]>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(Task.FromException<AgentStepDispatchResultDto>(new IOException("connection lost")));
+
+        var result = await _dispatcher.DispatchAsync(Guid.NewGuid(), dispatch);
+
+        result.Status.ShouldBe(AutomationStepDispatchStatus.Failed);
+        await _proxy.Received(1).SendCoreAsync(
+            "CancelAgentRuns",
+            Arg.Is<object?[]>(arguments => arguments.Length == 1 && (Guid?) arguments[0] == dispatch.RunId),
+            Arg.Any<CancellationToken>()
+        );
     }
 
     [Fact]

@@ -98,6 +98,8 @@ public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITran
         }
         catch (Exception ex)
         {
+            await CancelAsync(target.Id, [input.RunId], CancellationToken.None);
+
             _logger.LogWarning(ex, "Dispatching automation step {StepRunId} to agent {AgentId} failed", input.RunId, target.Id);
 
             return AutomationStepDispatchResult.FromError(ex);

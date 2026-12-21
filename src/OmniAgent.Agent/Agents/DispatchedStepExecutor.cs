@@ -89,6 +89,15 @@ public class DispatchedStepExecutor : ITransientDependency
 
         try
         {
+            if (runCancellation.IsCancellationRequested)
+            {
+                return AgentStepDispatchResultDto.CreateError(
+                    dispatch.RunId,
+                    "The run was cancelled.",
+                    AgentRunStatus.Cancelled
+                );
+            }
+
             await ReportRunAsync(AgentRunReport.CreateStarted(context));
 
             StepExecutionResult stepResult;
