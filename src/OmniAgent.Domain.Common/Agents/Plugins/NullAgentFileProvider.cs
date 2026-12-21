@@ -4,7 +4,7 @@ using Volo.Abp.DependencyInjection;
 
 namespace OmniAgent.Agents.Plugins;
 
-public class DefaultAgentFileProvider : IAgentFileProvider, ITransientDependency
+public class NullAgentFileProvider : IAgentFileProvider, ITransientDependency
 {
     public Task<byte[]?> GetContentsAsync(string name)
     {

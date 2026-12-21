@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using OmniAgent.Nodes;
 using Volo.Abp;
 
 namespace OmniAgent.Agents.Plugins.Providers;
@@ -17,6 +18,7 @@ public class AgentExternalAgentPluginDefinitionProvider : AgentPluginDefinitionP
                 Icon = "smart_toy",
                 DisplayOrder = 41,
                 RequiresHostAccess = true,
+                SupportedNodeKinds = [NodeKind.LocalWorker],
                 PluginType = typeof(IAgentExternalAgentPlugin),
                 FieldDefinitions =
                 [

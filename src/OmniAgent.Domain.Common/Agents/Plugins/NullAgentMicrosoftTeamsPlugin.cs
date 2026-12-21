@@ -6,7 +6,7 @@ using Microsoft.SemanticKernel;
 
 namespace OmniAgent.Agents.Plugins;
 
-public class DefaultAgentMicrosoftTeamsPlugin : BaseAgentPlugin, IAgentMicrosoftTeamsPlugin, IAgentEventSourcePlugin
+public class NullAgentMicrosoftTeamsPlugin : BaseAgentPlugin, IAgentMicrosoftTeamsPlugin, IAgentEventSourcePlugin
 {
     public string AppId => Configuration.GetValueOrDefaultAs<string>("AppId") ?? string.Empty;
 

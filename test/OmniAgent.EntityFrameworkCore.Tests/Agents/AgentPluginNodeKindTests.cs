@@ -11,9 +11,12 @@ using OmniAgent.Agents.Plugins;
 using OmniAgent.BackgroundJobs;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
+using OmniAgent.Permissions;
 using Shouldly;
 using Volo.Abp;
+using Volo.Abp.Authorization.Permissions;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.PermissionManagement;
 using Volo.Abp.Identity;
 using Volo.Abp.Security.Claims;
 using Xunit;
@@ -80,7 +83,69 @@ public class AgentPluginNodeKindTests : OmniAgentEntityFrameworkCoreTestBase
         moved.Plugins.Single(x => x.PluginName == "FileSystem").IsEnabled.ShouldBeFalse();
     }
 
-    private static AgentUpsertDto CreateUpsert(AgentDto agent, Guid nodeId, AgentPluginUpsertDto plugin) => new()
+    [Fact]
+    public async Task Enabling_A_Stdio_Mcp_Server_On_A_Docker_Node_Should_Be_Rejected()
+    {
+        var (owner, agent) = await CreateAgentAsync(NodeKind.Docker);
+        await GrantPermissionAsync(OmniAgentPermissions.AgentHostAccess, owner.Id);
+
+        using (UseUser(owner.Id))
+        {
+            var dto = await WithUnitOfWorkAsync(() => AgentService.GetAsync(agent.Id));
+
+            await Should.ThrowAsync<UserFriendlyException>(
+                () => WithUnitOfWorkAsync(
+                    () => AgentService.UpsertAsync(
+                        CreateUpsert(dto, agent.NodeId, mcpServer: CreateStdioMcpServer())
+                    )
+                )
+            );
+        }
+    }
+
+    [Fact]
+    public async Task Inactive_Stdio_Mcp_Server_On_A_Docker_Node_Should_Be_Allowed()
+    {
+        var (owner, agent) = await CreateAgentAsync(NodeKind.Docker);
+        await GrantPermissionAsync(OmniAgentPermissions.AgentHostAccess, owner.Id);
+
+        using (UseUser(owner.Id))
+        {
+            var dto = await WithUnitOfWorkAsync(() => AgentService.GetAsync(agent.Id));
+
+            var result = await WithUnitOfWorkAsync(
+                () => AgentService.UpsertAsync(
+                    CreateUpsert(dto, agent.NodeId, mcpServer: CreateStdioMcpServer(isActive: false))
+                )
+            );
+
+            result.McpServers.ShouldHaveSingleItem().IsActive.ShouldBeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task Enabling_A_Stdio_Mcp_Server_On_A_Local_Worker_Node_Should_Be_Allowed()
+    {
+        var (owner, agent) = await CreateAgentAsync(NodeKind.LocalWorker);
+        await GrantPermissionAsync(OmniAgentPermissions.AgentHostAccess, owner.Id);
+
+        using (UseUser(owner.Id))
+        {
+            var dto = await WithUnitOfWorkAsync(() => AgentService.GetAsync(agent.Id));
+
+            var result = await WithUnitOfWorkAsync(
+                () => AgentService.UpsertAsync(CreateUpsert(dto, agent.NodeId, mcpServer: CreateStdioMcpServer()))
+            );
+
+            result.McpServers.ShouldHaveSingleItem().TransportType.ShouldBe(AgentMcpTransportType.Stdio);
+        }
+    }
+
+    private static AgentUpsertDto CreateUpsert(
+        AgentDto agent,
+        Guid nodeId,
+        AgentPluginUpsertDto? plugin = null,
+        AgentMcpServerUpsertDto? mcpServer = null) => new()
     {
         Id = agent.Id,
         ConcurrencyStamp = agent.ConcurrencyStamp,
@@ -96,7 +161,16 @@ public class AgentPluginNodeKindTests : OmniAgentEntityFrameworkCoreTestBase
             Type = agent.ModelConfig.Type,
             Model = agent.ModelConfig.Model
         },
-        Plugins = [plugin]
+        Plugins = plugin == null ? [] : [plugin],
+        McpServers = mcpServer == null ? [] : [mcpServer]
+    };
+
+    private static AgentMcpServerUpsertDto CreateStdioMcpServer(bool isActive = true) => new()
+    {
+        Name = "stdio",
+        Endpoint = "npx some-server",
+        TransportType = AgentMcpTransportType.Stdio,
+        IsActive = isActive
     };
 
     private static AgentPluginUpsertDto CreateFileSystemPlugin(Guid? id = null) => new()
@@ -168,6 +242,16 @@ public class AgentPluginNodeKindTests : OmniAgentEntityFrameworkCoreTestBase
                 MaxAgents = 10
             },
             autoSave: true
+        );
+
+    private Task GrantPermissionAsync(string permission, Guid userId) =>
+        WithUnitOfWorkAsync(
+            () => ServiceProvider.GetRequiredService<IPermissionManager>().SetAsync(
+                permission,
+                UserPermissionValueProvider.ProviderName,
+                userId.ToString(),
+                true
+            )
         );
 
     private IDisposable UseUser(Guid userId) =>

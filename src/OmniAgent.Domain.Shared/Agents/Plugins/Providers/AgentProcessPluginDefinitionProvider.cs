@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using OmniAgent.Nodes;
 
 namespace OmniAgent.Agents.Plugins.Providers;
 
@@ -15,6 +16,7 @@ public class AgentProcessPluginDefinitionProvider : AgentPluginDefinitionProvide
                 Icon = "terminal",
                 DisplayOrder = 39,
                 RequiresHostAccess = true,
+                SupportedNodeKinds = [NodeKind.LocalWorker],
                 PluginType = typeof(IAgentProcessPlugin),
                 FieldDefinitions =
                 [

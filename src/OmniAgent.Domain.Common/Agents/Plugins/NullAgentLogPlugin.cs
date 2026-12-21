@@ -5,7 +5,7 @@ using Microsoft.SemanticKernel;
 
 namespace OmniAgent.Agents.Plugins;
 
-public class DefaultAgentLogPlugin : BaseAgentPlugin, IAgentLogPlugin
+public class NullAgentLogPlugin : BaseAgentPlugin, IAgentLogPlugin
 {
     [KernelFunction("LogMessage")]
     [Description("Logs a custom message for the agent")]

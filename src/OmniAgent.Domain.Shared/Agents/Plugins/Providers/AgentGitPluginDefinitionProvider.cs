@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using OmniAgent.Nodes;
 
 namespace OmniAgent.Agents.Plugins.Providers;
 
@@ -15,6 +16,7 @@ public class AgentGitPluginDefinitionProvider : AgentPluginDefinitionProviderBas
                 Icon = "source",
                 DisplayOrder = 40,
                 RequiresHostAccess = true,
+                SupportedNodeKinds = [NodeKind.LocalWorker],
                 PluginType = typeof(IAgentGitPlugin),
                 FieldDefinitions =
                 [

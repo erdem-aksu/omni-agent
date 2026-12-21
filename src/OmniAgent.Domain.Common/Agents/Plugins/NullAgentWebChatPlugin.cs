@@ -7,7 +7,7 @@ using Microsoft.SemanticKernel;
 
 namespace OmniAgent.Agents.Plugins;
 
-public class DefaultAgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEventSourcePlugin
+public class NullAgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEventSourcePlugin
 {
     public async Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)
     {

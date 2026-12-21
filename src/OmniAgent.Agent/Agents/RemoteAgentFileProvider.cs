@@ -6,11 +6,11 @@ using Volo.Abp.DependencyInjection;
 namespace OmniAgent.Agents;
 
 [Dependency(ReplaceServices = true)]
-public class AgentFileProvider : IAgentFileProvider, ITransientDependency
+public class RemoteAgentFileProvider : IAgentFileProvider, ITransientDependency
 {
     private readonly IFileAppService _fileAppService;
 
-    public AgentFileProvider(IFileAppService fileAppService)
+    public RemoteAgentFileProvider(IFileAppService fileAppService)
     {
         _fileAppService = fileAppService;
     }

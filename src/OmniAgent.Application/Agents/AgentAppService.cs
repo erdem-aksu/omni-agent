@@ -15,8 +15,8 @@ using OmniAgent.Agents.ToolPolicies;
 using OmniAgent.BackgroundJobs;
 using OmniAgent.Data;
 using OmniAgent.Extensions;
-using OmniAgent.Permissions;
 using OmniAgent.Nodes;
+using OmniAgent.Permissions;
 using OmniAgent.Settings;
 using OmniAgent.Sharing;
 using Volo.Abp;
@@ -25,7 +25,6 @@ using Volo.Abp.Caching;
 using Volo.Abp.Data;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
-using Volo.Abp.Localization;
 using Volo.Abp.Security.Encryption;
 using Volo.Abp.SettingManagement;
 using Volo.Abp.Settings;
@@ -199,12 +198,15 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         var counts = await _agentRepository.AsyncExecuter.ToListAsync(
             queryable
                 .Where(x => agentIds.Contains(x.Id))
-                .Select(x => new
-                {
-                    x.Id,
-                    Plugins = x.Plugins.Count(p => p.IsEnabled),
-                    McpServers = x.McpServers.Count(m => m.IsActive),
-                }));
+                .Select(
+                    x => new
+                    {
+                        x.Id,
+                        Plugins = x.Plugins.Count(p => p.IsEnabled),
+                        McpServers = x.McpServers.Count(m => m.IsActive),
+                    }
+                )
+        );
 
         foreach (var agent in agents)
         {
@@ -557,6 +559,7 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
         entity.Node = await _nodeRepository.GetAsync(entity.NodeId);
 
         EnsurePluginsSupportedByNode(input.Plugins, entity.Node.Kind);
+        EnsureMcpServersSupportedByNode(input.McpServers, entity.Node.Kind);
 
         if (entity.Status == AgentStatus.Creating && entity.Node.Kind == NodeKind.LocalWorker)
         {
@@ -773,6 +776,25 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
             {
                 throw CreatePluginNodeKindException(plugin.PluginName, nodeKind);
             }
+        }
+    }
+
+    private void EnsureMcpServersSupportedByNode(IEnumerable<AgentMcpServerUpsertDto> mcpServers, NodeKind nodeKind)
+    {
+        if (nodeKind == NodeKind.LocalWorker)
+        {
+            return;
+        }
+
+        var stdioServer = mcpServers.FirstOrDefault(
+            x => x is { IsActive: true, TransportType: AgentMcpTransportType.Stdio }
+        );
+
+        if (stdioServer != null)
+        {
+            throw new UserFriendlyException(
+                L["AgentStdioMcpNotSupportedOnNodeKind", stdioServer.Name, nodeKind.GetLocalizedName(L)]
+            );
         }
     }
 
