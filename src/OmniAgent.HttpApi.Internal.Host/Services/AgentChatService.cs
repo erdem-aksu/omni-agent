@@ -5,12 +5,10 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
 using OmniAgent.Chats;
 using OmniAgent.Hubs;
-using OmniAgent.Localization;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.EventBus.Distributed;
 
@@ -102,9 +100,7 @@ public class AgentChatService : ISingletonDependency
 
             if (!await TryStartChatRunAsync(scope.ServiceProvider, connectionId, agentId, sessionId, messageText, runAttachments))
             {
-                var localizer = scope.ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
-
-                await SendChatResponseToUserAsync(agentId, localizer["ChatRunStartFailed"], sessionId.ToString());
+                await SendChatResponseToUserAsync(agentId, ChatMessageKeys.RunStartFailed, sessionId.ToString());
 
                 return;
             }

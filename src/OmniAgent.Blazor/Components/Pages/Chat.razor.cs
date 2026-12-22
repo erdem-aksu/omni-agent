@@ -1569,7 +1569,8 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         {
             await InvokeAsync(async () =>
             {
-                var savedMessage = await PersistAssistantMessageAsync(sessionId, agentId, ChatMessageContentType.Text, response);
+                var localizedResponse = ChatResponseLocalizer.Localize(response, L);
+                var savedMessage = await PersistAssistantMessageAsync(sessionId, agentId, ChatMessageContentType.Text, localizedResponse);
 
                 if (savedMessage != null)
                 {
@@ -1587,13 +1588,13 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                         AgentId = agentId,
                         Role = ChatMessageRole.Assistant,
                         ContentType = ChatMessageContentType.Text,
-                        Content = response,
+                        Content = localizedResponse,
                         Timestamp = savedMessage?.CreationTime ?? DateTime.UtcNow,
-                        HtmlContent = MarkdownHelper.ConvertToHtml(response)
+                        HtmlContent = MarkdownHelper.ConvertToHtml(localizedResponse)
                     });
                 }
 
-                await CollectSynthesisReplyAsync(sessionId, agentId, response);
+                await CollectSynthesisReplyAsync(sessionId, agentId, localizedResponse);
                 await RefreshPendingActionsAsync(sessionId);
                 await RefreshPendingApprovalsIfAnyAsync(sessionId);
 
