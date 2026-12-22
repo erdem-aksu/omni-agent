@@ -105,7 +105,7 @@ public class AgentSettingDefinitionProvider : SettingDefinitionProviderBase
                     L("Setting:Agent.Automation.RunRetentionDays")
                 ).SetValueType<int>()
                 .SetPermission(OmniAgentPermissions.Settings.Default)
-                .SetValidation<int>(r => r.GreaterThanOrEqualTo(1), StringLocalizerFactory)
+                .SetValidation<int>(r => r.GreaterThanOrEqualTo(0), StringLocalizerFactory)
                 .WithProviders(
                     DefaultValueSettingValueProvider.ProviderName,
                     GlobalSettingValueProvider.ProviderName

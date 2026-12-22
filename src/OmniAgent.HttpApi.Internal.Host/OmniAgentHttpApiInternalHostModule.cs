@@ -618,6 +618,7 @@ public class OmniAgentHttpApiInternalHostModule : AbpModule
         await recurringJobManager.RecurAsync<IEventLogCleanUpJob>(Cron.Daily(6));
         await recurringJobManager.RecurAsync<IAgentLogCleanUpJob>(Cron.Daily(7));
         await recurringJobManager.RecurAsync<IAgentRunCleanUpJob>(Cron.Daily(8));
+        await recurringJobManager.RecurAsync<IAutomationRunCleanUpJob>(Cron.Daily(9));
         await recurringJobManager.RecurAsync<IAgentSupervisorJob>("0/30 * * * * *");
         await recurringJobManager.RecurAsync<IStaleAgentRunJob>("0 * * * * *");
         await recurringJobManager.RecurAsync<IAutomationSchedulerJob>("0/30 * * * * *");
