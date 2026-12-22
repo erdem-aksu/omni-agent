@@ -23,6 +23,10 @@ public class AutomationStepExecutor : ITransientDependency
     private const string ToolLimitInstruction =
         "You have reached the tool call limit for this turn. Do not call any more tools. "
         + "Answer the user now with what you have, and say what is left unfinished.";
+    private const int MaxTransientRetries = 2;
+
+    private static readonly TimeSpan[] TransientRetryDelays = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)];
+
     private const string ImageUnavailableNotice = "[An image was attached but could not be viewed by the model.]";
 
     private static readonly HashSet<string> ChatDeliveryFunctions = ["SendMessage", "SendStreamChunk", "SendStreamEnd"];
@@ -269,26 +273,39 @@ public class AutomationStepExecutor : ITransientDependency
 
                     if (isStreamingTarget)
                     {
-                        (result, var streamedNow) = await WithImageFallbackAsync(
+                        (result, var streamedNow) = await WithTransientRetryAsync(
                             chatHistory,
-                            () => GetStreamingChatResultAsync(
+                            () => WithImageFallbackAsync(
+                                chatHistory,
+                                () => GetStreamingChatResultAsync(
                                 chatService,
                                 chatHistory,
                                 requestSettings,
                                 context,
                                 streamSessionId,
                                 streamPlugin,
-                                streamed,
-                                cancellationToken
-                            )
+                                    streamed,
+                                    cancellationToken
+                                )
+                            ),
+                            cancellationToken
                         );
                         streamed |= streamedNow;
                     }
                     else
                     {
-                        result = await WithImageFallbackAsync(
+                        result = await WithTransientRetryAsync(
                             chatHistory,
-                            () => chatService.GetChatMessageContentWithCleanAsync(chatHistory, requestSettings, kernel: context.Kernel, cancellationToken: cancellationToken)
+                            () => WithImageFallbackAsync(
+                                chatHistory,
+                                () => chatService.GetChatMessageContentWithCleanAsync(
+                                    chatHistory,
+                                    requestSettings,
+                                    kernel: context.Kernel,
+                                    cancellationToken: cancellationToken
+                                )
+                            ),
+                            cancellationToken
                         );
                     }
 
@@ -500,6 +517,44 @@ public class AutomationStepExecutor : ITransientDependency
     private static bool IsDocument(string mimeType) =>
         mimeType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)
         || mimeType.Equals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", StringComparison.OrdinalIgnoreCase);
+
+    // A provider that answers 502, 503, 504 or 429 is usually back moments later, so the request is repeated.
+    // It is not repeated once a tool ran, because the tool would then run a second time.
+    private static async Task<T> WithTransientRetryAsync<T>(ChatHistory chatHistory, Func<Task<T>> request, CancellationToken cancellationToken)
+    {
+        var itemCount = chatHistory.Count;
+
+        for (var attempt = 0;; attempt++)
+        {
+            try
+            {
+                return await request();
+            }
+            catch (Exception ex) when (attempt < MaxTransientRetries
+                                       && IsTransient(ex)
+                                       && !HasNewToolResult(chatHistory, itemCount))
+            {
+                await Task.Delay(TransientRetryDelays[attempt], cancellationToken);
+            }
+        }
+    }
+
+    private static bool HasNewToolResult(ChatHistory chatHistory, int itemCount) =>
+        chatHistory.Skip(itemCount).Any(message => message.Items.OfType<FunctionResultContent>().Any());
+
+    private static bool IsTransient(Exception exception) =>
+        exception switch
+        {
+            HttpOperationException http => IsTransient(http.StatusCode),
+            HttpRequestException http => IsTransient(http.StatusCode),
+            _ => exception.InnerException != null && IsTransient(exception.InnerException)
+        };
+
+    private static bool IsTransient(HttpStatusCode? statusCode) =>
+        statusCode is HttpStatusCode.TooManyRequests
+            or HttpStatusCode.BadGateway
+            or HttpStatusCode.ServiceUnavailable
+            or HttpStatusCode.GatewayTimeout;
 
     private static async Task<T> WithImageFallbackAsync<T>(ChatHistory chatHistory, Func<Task<T>> request)
     {

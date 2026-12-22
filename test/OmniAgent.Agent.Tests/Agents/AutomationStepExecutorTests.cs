@@ -133,6 +133,14 @@ public class AutomationStepExecutorTests
     }
 
     [Fact]
+    public async Task A_transient_provider_error_should_be_retried()
+    {
+        var chat = await ExecuteAttachmentAsync(new Dictionary<string, string?> { ["MessageText"] = "hi" }, transientFailures: 1);
+
+        chat.Requests.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task Image_rejected_by_the_model_should_be_replaced_with_a_notice_and_retried_once()
     {
         var chat = await ExecuteAttachmentAsync(
@@ -247,9 +255,10 @@ public class AutomationStepExecutorTests
 
     private async Task<CapturingChatCompletionService> ExecuteAttachmentAsync(
         Dictionary<string, string?> eventData,
-        bool acceptsImages = true)
+        bool acceptsImages = true,
+        int transientFailures = 0)
     {
-        var chat = new CapturingChatCompletionService(acceptsImages);
+        var chat = new CapturingChatCompletionService(acceptsImages, transientFailures);
         var builder = Kernel.CreateBuilder();
         builder.Services.AddSingleton<IChatCompletionService>(chat);
         var kernel = builder.Build();
@@ -332,7 +341,7 @@ public class AutomationStepExecutorTests
         return service;
     }
 
-    private sealed class CapturingChatCompletionService(bool acceptsImages = true) : IChatCompletionService
+    private sealed class CapturingChatCompletionService(bool acceptsImages = true, int transientFailures = 0) : IChatCompletionService
     {
         public ChatHistory? History { get; private set; }
 
@@ -368,6 +377,11 @@ public class AutomationStepExecutorTests
         {
             Requests++;
             History = chatHistory;
+
+            if (Requests <= transientFailures)
+            {
+                throw new HttpOperationException(HttpStatusCode.BadGateway, null, "Service request failed. Status: 502 (Bad Gateway)", null);
+            }
 
             if (!acceptsImages && chatHistory.Any(message => message.Items.OfType<ImageContent>().Any()))
             {
