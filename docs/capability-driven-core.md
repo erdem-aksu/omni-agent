@@ -19,9 +19,16 @@ First step (in progress): `RunCapacityPolicy` and `OrderingKey` on the run start
 
 ## Plugins
 
-Plugins are the unit that activates behaviour, but the core currently knows names: the agent side checks event names such as `ChatMessageReceived`, and delegation queries look up the `AgentMessaging` plugin by name.
+Plugins are the unit that activates behaviour. A plugin **definition** declares what it provides and the core registers those declarations. A capability is only declared once it has a concrete consumer.
 
-Target: a plugin **definition** declares what it provides - kernel functions, events it can raise and handle, built-in run templates, approval channel capability, prompt contributions - and the core registers those declarations. A capability is only declared once it has a concrete consumer.
+Declared today:
+
+- **Events** (`AgentPluginDefinition.EventDefinitions`).
+- **Built-in run template** (`AgentPluginEventDefinition.CreateBuiltInTemplate`): a factory taking the target agent id, used when no user automation listens for the event. AgentMessaging declares `agent-task` (on `AgentTaskReceived`) and `agent-message` (on `AgentMessageReceived`); WebChat declares `chat` (on `ChatMessageReceived`). Template keys are persisted on runs and must not change. `AgentPluginManager.FindEvent` finds the owner of an event. Delegation targets are enabled when the owning plugin is enabled on the agent, so no plugin name is hardcoded; chat starts from its template regardless of the plugin being enabled. The hub accepts a delegation event name only when it is declared with a template by a plugin with `ReachesOtherAgents`, otherwise it falls back to `AgentTaskReceived`, and runs carry the delivered event name.
+
+Names that remain: the agent side still checks `ChatMessageReceived` to decide where to stream a chat reply (it has no declaration that expresses this yet), and the server names the trigger events it raises itself (`ChatMessageReceived` for chat, `AgentTaskReceived` as the default delegation event).
+
+Not yet declared: kernel functions and prompt contributions, until they have a consumer.
 
 Hard rule:
 

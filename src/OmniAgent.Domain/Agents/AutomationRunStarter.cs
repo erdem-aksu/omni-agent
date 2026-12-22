@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using OmniAgent.Agents.Plugins;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Timing;
@@ -17,7 +18,6 @@ namespace OmniAgent.Agents;
 public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 {
     private const string ChatEventName = "ChatMessageReceived";
-    private const string ChatTemplateKey = "chat";
     private const int AgentLookupChunkSize = 1000;
 
     private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
@@ -25,6 +25,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
     private readonly IAutomationTargetAccessChecker _targetAccessChecker;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
     private readonly IClock _clock;
+    private readonly AgentPluginManager _agentPluginManager;
     private readonly ILogger<AutomationRunStarter> _logger;
 
     public AutomationRunStarter(
@@ -33,8 +34,10 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         IAutomationTargetAccessChecker targetAccessChecker,
         IUnitOfWorkManager unitOfWorkManager,
         IClock clock,
+        AgentPluginManager agentPluginManager,
         ILogger<AutomationRunStarter> logger)
     {
+        _agentPluginManager = agentPluginManager;
         _automationRunRepository = automationRunRepository;
         _agentRepository = agentRepository;
         _targetAccessChecker = targetAccessChecker;
@@ -213,24 +216,9 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         return agents;
     }
 
-    private static AutomationTemplate CreateChatTemplate(Agent agent) =>
-        new()
-        {
-            Key = ChatTemplateKey,
-            Name = "Chat",
-            StepMode = StepExecutionMode.Sequential,
-            Steps =
-            [
-                new AutomationStep
-                {
-                    Order = 1,
-                    TargetAgentId = agent.Id,
-                    Name = "Chat",
-                    Description = "Reply to the user's chat message in plain text. The incoming message text is available in the event data as MessageText.",
-                    ExecutionType = AutomationStepExecutionType.AIAssisted
-                }
-            ]
-        };
+    private AutomationTemplate CreateChatTemplate(Agent agent) =>
+        _agentPluginManager.FindEvent(ChatEventName)?.Event.CreateBuiltInTemplate?.Invoke(agent.Id)
+        ?? throw new InvalidOperationException($"No plugin declares a built-in run template for {ChatEventName}.");
 
     private AutomationRun CreateRun(
         AutomationRunStartInput input,

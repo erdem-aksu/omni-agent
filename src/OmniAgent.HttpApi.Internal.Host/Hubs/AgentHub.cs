@@ -26,6 +26,7 @@ namespace OmniAgent.Hubs;
 public class AgentHub : AbpHub
 {
     private const int MaxEventNameLength = 100;
+    private const string DefaultDelegationEventName = "AgentTaskReceived";
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -776,13 +777,20 @@ public class AgentHub : AbpHub
         }
     }
 
+    private string GetDelegationEventName(string? eventName) =>
+        eventName is not null
+        && LazyServiceProvider.LazyGetRequiredService<AgentPluginManager>().FindEvent(eventName)
+            is { Plugin.ReachesOtherAgents: true, Event.CreateBuiltInTemplate: not null } owner
+            ? owner.Event.Name
+            : DefaultDelegationEventName;
+
     private async Task<object> DeliverAgentTaskAsync(
         AgentTaskDto task,
         bool waitForResponse,
         int timeoutSeconds,
         string? eventName)
     {
-        var validEventName = eventName is "AgentMessageReceived" ? "AgentMessageReceived" : "AgentTaskReceived";
+        var validEventName = GetDelegationEventName(eventName);
         var connectionId = _connectionManager.GetConnectionId(task.ToAgentId);
         var taskService = LazyServiceProvider.LazyGetRequiredService<IAgentTaskAppService>();
 
@@ -827,7 +835,8 @@ public class AgentHub : AbpHub
             task.Depth,
             notifyOnComplete: !waitForResponse,
             parentRunId: null,
-            taskId: task.Id
+            taskId: task.Id,
+            eventName: validEventName
         );
 
         if (!waitForResponse)
@@ -882,7 +891,8 @@ public class AgentHub : AbpHub
         int depth,
         bool notifyOnComplete,
         Guid? parentRunId,
-        Guid? taskId = null)
+        Guid? taskId = null,
+        string eventName = DefaultDelegationEventName)
     {
         var callerAgent = await LazyServiceProvider.LazyGetRequiredService<IRepository<Agent, Guid>>()
             .FindAsync(callerAgentId);
@@ -915,7 +925,7 @@ public class AgentHub : AbpHub
             }
 
             source.TriggerType = AutomationType.EventTriggered;
-            source.TriggerEventName = "AgentTaskReceived";
+            source.TriggerEventName = eventName;
             source.TriggerEventData = eventData;
             source.ParentRunId = parentRunId;
             source.AgentTaskId = notifyOnComplete ? taskId : null;
@@ -1003,7 +1013,7 @@ public class AgentHub : AbpHub
 
             foreach (var task in tasks.Where(x => x.Status == AgentTaskStatus.Pending))
             {
-                await DeliverAgentTaskAsync(task, waitForResponse: false, timeoutSeconds: 120, eventName: "AgentTaskReceived");
+                await DeliverAgentTaskAsync(task, waitForResponse: false, timeoutSeconds: 120, eventName: DefaultDelegationEventName);
             }
         }
         catch

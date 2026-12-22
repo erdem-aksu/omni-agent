@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Localization;
+using OmniAgent.Agents.Plugins;
 using OmniAgent.Localization;
 using OmniAgent.Sharing;
 using Volo.Abp;
@@ -14,13 +15,12 @@ namespace OmniAgent.Agents;
 public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITransientDependency
 {
     private const string AgentTaskReceivedEventName = "AgentTaskReceived";
-    private const string AgentMessageReceivedEventName = "AgentMessageReceived";
-    private const string AgentMessagingPluginName = "AgentMessaging";
 
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<AgentPlugin, Guid> _agentPluginRepository;
     private readonly IRepository<Automation, Guid> _automationRepository;
     private readonly AgentAccessPolicy _agentAccessPolicy;
+    private readonly AgentPluginManager _agentPluginManager;
     private readonly IStringLocalizer<OmniAgentResource> _localizer;
 
     public AgentDelegationTargetResolver(
@@ -28,8 +28,10 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
         IRepository<AgentPlugin, Guid> agentPluginRepository,
         IRepository<Automation, Guid> automationRepository,
         AgentAccessPolicy agentAccessPolicy,
+        AgentPluginManager agentPluginManager,
         IStringLocalizer<OmniAgentResource> localizer)
     {
+        _agentPluginManager = agentPluginManager;
         _agentRepository = agentRepository;
         _agentPluginRepository = agentPluginRepository;
         _automationRepository = automationRepository;
@@ -64,16 +66,15 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
             return automations.Select(x => new AutomationRunStartInput { Automation = x }).ToList();
         }
 
-        var target = await _agentRepository.FindAsync(targetAgentId);
-
-        if (target is null || !await IsAgentMessagingEnabledAsync(targetAgentId))
+        if (_agentPluginManager.FindEvent(eventName) is not { } owner
+            || owner.Event.CreateBuiltInTemplate is not { } createTemplate
+            || await _agentRepository.FindAsync(targetAgentId) is not { } target
+            || !await IsPluginEnabledAsync(targetAgentId, owner.Plugin.Name))
         {
             return [];
         }
 
-        return CreateBuiltInTemplate(target, eventName) is { } template
-            ? [new AutomationRunStartInput { Template = template, OwnerUserId = target.UserId }]
-            : [];
+        return [new AutomationRunStartInput { Template = createTemplate(target.Id), OwnerUserId = target.UserId }];
     }
 
     public async Task<Agent> EnsureCanDelegateAsync(Guid userId, Guid targetAgentId)
@@ -99,48 +100,6 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
         );
     }
 
-    private Task<bool> IsAgentMessagingEnabledAsync(Guid agentId) =>
-        _agentPluginRepository.AnyAsync(
-            x => x.AgentId == agentId && x.IsEnabled && x.PluginName == AgentMessagingPluginName
-        );
-
-    private static AutomationTemplate? CreateBuiltInTemplate(Agent target, string eventName) => eventName switch
-    {
-        AgentTaskReceivedEventName => CreateBuiltInTemplate(
-            target,
-            "agent-task",
-            "Agent task",
-            "Carry out the task in the event data field TaskText; extra input is in ContextJson. Reply with the result only, in plain text. The agent that sent the task receives your reply as the result."
-        ),
-        AgentMessageReceivedEventName => CreateBuiltInTemplate(
-            target,
-            "agent-message",
-            "Agent message",
-            "Read the message in the event data field TaskText, sent by the agent named in FromAgentName. If it asks for something, answer briefly in plain text."
-        ),
-        _ => null
-    };
-
-    private static AutomationTemplate CreateBuiltInTemplate(
-        Agent target,
-        string key,
-        string name,
-        string stepDescription) =>
-        new()
-        {
-            Key = key,
-            Name = name,
-            StepMode = StepExecutionMode.Sequential,
-            Steps =
-            [
-                new AutomationStep
-                {
-                    Order = 1,
-                    TargetAgentId = target.Id,
-                    Name = name,
-                    Description = stepDescription,
-                    ExecutionType = AutomationStepExecutionType.AIAssisted
-                }
-            ]
-        };
+    private Task<bool> IsPluginEnabledAsync(Guid agentId, string pluginName) =>
+        _agentPluginRepository.AnyAsync(x => x.AgentId == agentId && x.IsEnabled && x.PluginName == pluginName);
 }

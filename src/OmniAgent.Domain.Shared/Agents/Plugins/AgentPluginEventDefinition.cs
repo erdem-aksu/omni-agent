@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Volo.Abp.Localization;
 
@@ -16,4 +17,10 @@ public class AgentPluginEventDefinition
     public bool IsAutomationTrigger { get; set; } = true;
 
     public List<string> EventDataFields { get; set; } = [];
+
+    /// <summary>
+    /// Builds, for the target agent id, the run used when this event has no user automation listening.
+    /// Declared by trusted code; per-agent configuration only decides whether the owning plugin is enabled.
+    /// </summary>
+    public Func<Guid, AutomationTemplate>? CreateBuiltInTemplate { get; set; }
 }

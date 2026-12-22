@@ -21,6 +21,12 @@ public class AgentWebChatPluginDefinitionProvider : AgentPluginDefinitionProvide
                         IsAutomationTrigger = false,
                         DisplayName = LS("Plugin.WebChat.MessageReceived"),
                         Description = LS("Plugin.WebChat.MessageReceivedDescription"),
+                        CreateBuiltInTemplate = agentId => AutomationTemplate.SingleAiStep(
+                            "chat",
+                            "Chat",
+                            "Reply to the user's chat message in plain text. The incoming message text is available in the event data as MessageText.",
+                            agentId
+                        ),
                         EventDataFields =
                         [
                             "EventData.SessionId",

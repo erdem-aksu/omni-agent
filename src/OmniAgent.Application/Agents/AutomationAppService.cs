@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Humanizer;
 using Microsoft.AspNetCore.Authorization;
 using OmniAgent.Agents.Planning;
+using OmniAgent.Agents.Plugins;
 using OmniAgent.Data;
 using OmniAgent.Extensions;
 using OmniAgent.Permissions;
@@ -23,7 +24,7 @@ namespace OmniAgent.Agents;
 
 public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 {
-    private const string AgentMessagingPluginName = "AgentMessaging";
+    private const string TaskReceivedEventName = "AgentTaskReceived";
 
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<AgentPlugin, Guid> _agentPluginRepository;
@@ -36,6 +37,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     private readonly AgentAccessPolicy _agentAccessPolicy;
     private readonly IAgentDelegationTargetResolver _agentDelegationTargetResolver;
     private readonly IAutomationTargetAccessChecker _targetAccessChecker;
+    private readonly AgentPluginManager _agentPluginManager;
 
     public AutomationAppService(
         IRepository<Agent, Guid> agentRepository,
@@ -48,8 +50,10 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         IAutomationPlanningService agentAutomationPlanningService,
         AgentAccessPolicy agentAccessPolicy,
         IAgentDelegationTargetResolver agentDelegationTargetResolver,
-        IAutomationTargetAccessChecker targetAccessChecker)
+        IAutomationTargetAccessChecker targetAccessChecker,
+        AgentPluginManager agentPluginManager)
     {
+        _agentPluginManager = agentPluginManager;
         _agentRepository = agentRepository;
         _agentPluginRepository = agentPluginRepository;
         _agentAutomationRepository = agentAutomationRepository;
@@ -200,12 +204,14 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         var taskReceivedAutomations = await _agentAutomationRepository.GetListAsync(
             x => x.IsActive
                  && x.Type == AutomationType.EventTriggered
-                 && x.TriggerEventName == "AgentTaskReceived"
+                 && x.TriggerEventName == TaskReceivedEventName
         );
+
+        var taskPluginName = _agentPluginManager.FindEvent(TaskReceivedEventName)?.Plugin.Name ?? string.Empty;
 
         var messagingPlugins = await _agentPluginRepository.GetListAsync(
             x => x.IsEnabled
-                 && x.PluginName == AgentMessagingPluginName
+                 && x.PluginName == taskPluginName
                  && allowedAgentIds.Contains(x.AgentId)
         );
 

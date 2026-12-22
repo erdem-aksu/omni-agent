@@ -24,4 +24,23 @@ public class AutomationTemplate
     public int? MaxModelRequestsPerStep { get; set; }
 
     public List<AutomationStep> Steps { get; set; } = [];
+
+    public static AutomationTemplate SingleAiStep(string key, string name, string description, Guid agentId) =>
+        new()
+        {
+            Key = key,
+            Name = name,
+            StepMode = StepExecutionMode.Sequential,
+            Steps =
+            [
+                new AutomationStep
+                {
+                    Order = 1,
+                    TargetAgentId = agentId,
+                    Name = name,
+                    Description = description,
+                    ExecutionType = AutomationStepExecutionType.AIAssisted
+                }
+            ]
+        };
 }

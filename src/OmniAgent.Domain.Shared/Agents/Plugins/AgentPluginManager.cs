@@ -62,6 +62,20 @@ public class AgentPluginManager : ISingletonDependency
             x => x.EventDefinitions.Any(e => string.Equals(e.Name, eventName, StringComparison.OrdinalIgnoreCase))
         );
 
+    public (AgentPluginDefinition Plugin, AgentPluginEventDefinition Event)? FindEvent(string eventName)
+    {
+        foreach (var plugin in _pluginDefinitions.Value.Values)
+        {
+            if (plugin.EventDefinitions.Find(x => string.Equals(x.Name, eventName, StringComparison.OrdinalIgnoreCase))
+                is { } definition)
+            {
+                return (plugin, definition);
+            }
+        }
+
+        return null;
+    }
+
     public bool IsExternalChannelEvent(string? eventName) =>
         _pluginDefinitions.Value.Values.Any(
             x => x.EventDefinitions.Any(
