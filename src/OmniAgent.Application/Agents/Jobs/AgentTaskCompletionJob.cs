@@ -51,49 +51,60 @@ public class AgentTaskCompletionJob : IAgentTaskCompletionJob, ITransientDepende
     public async Task ExecuteAsync()
     {
         var now = _clock.Now;
-        List<Guid> taskIds;
+        List<AgentTask> tasks;
+        ILookup<Guid?, AutomationRun> runsByTask;
+        Dictionary<Guid, string> agentNames;
 
         using (var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true))
         {
-            taskIds = await _agentTaskRepository.AsyncExecuter.ToListAsync(
+            tasks = await _agentTaskRepository.AsyncExecuter.ToListAsync(
                 (await _agentTaskRepository.GetQueryableAsync())
                 .Where(x => x.Status == AgentTaskStatus.Delivered || x.Status == AgentTaskStatus.Running)
                 .OrderBy(x => x.CreationTime)
                 .Take(BatchSize)
-                .Select(x => x.Id)
             );
+
+            var taskIds = tasks.Select(x => (Guid?) x.Id).ToList();
+            var chatAgentIds = tasks
+                .Where(x => x.ChatSessionId.HasValue)
+                .Select(x => x.ToAgentId)
+                .Distinct()
+                .ToList();
+
+            runsByTask = (await _automationRunRepository.AsyncExecuter.ToListAsync(
+                (await _automationRunRepository.WithDetailsAsync(x => x.Steps))
+                .Where(x => taskIds.Contains(x.AgentTaskId))
+            )).ToLookup(x => x.AgentTaskId);
+
+            agentNames = (await _agentRepository.AsyncExecuter.ToListAsync(
+                (await _agentRepository.GetQueryableAsync())
+                .Where(x => chatAgentIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.Name })
+            )).ToDictionary(x => x.Id, x => x.Name);
 
             await unitOfWork.CompleteAsync();
         }
 
-        foreach (var taskId in taskIds)
+        foreach (var task in tasks)
         {
             try
             {
-                await CompleteIfFinishedAsync(taskId, now);
+                await CompleteIfFinishedAsync(task, runsByTask[task.Id].ToList(), agentNames, now);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Completing agent task {TaskId} failed", taskId);
+                _logger.LogWarning(ex, "Completing agent task {TaskId} failed", task.Id);
             }
         }
     }
 
-    private async Task CompleteIfFinishedAsync(Guid taskId, DateTime now)
+    private async Task CompleteIfFinishedAsync(
+        AgentTask task,
+        List<AutomationRun> runs,
+        Dictionary<Guid, string> agentNames,
+        DateTime now)
     {
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
-
-        var task = await _agentTaskRepository.FindAsync(taskId);
-
-        if (task is null || task.Status is not (AgentTaskStatus.Delivered or AgentTaskStatus.Running))
-        {
-            return;
-        }
-
-        var runs = await _automationRunRepository.AsyncExecuter.ToListAsync(
-            (await _automationRunRepository.WithDetailsAsync(x => x.Steps))
-            .Where(x => x.AgentTaskId == taskId)
-        );
 
         if (runs.Count == 0)
         {
@@ -120,7 +131,7 @@ public class AgentTaskCompletionJob : IAgentTaskCompletionJob, ITransientDepende
         var error = success ? null : AutomationRunResults.FirstError(runs) ?? _localizer["AgentTaskRunDidNotComplete"];
 
         var toAgentName = task.ChatSessionId.HasValue
-            ? (await _agentRepository.FindAsync(task.ToAgentId))?.Name ?? string.Empty
+            ? agentNames.GetValueOrDefault(task.ToAgentId, string.Empty)
             : null;
 
         if (!await TryCompleteAsync(task, success, result, error, now))

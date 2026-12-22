@@ -91,6 +91,29 @@ public class AgentTaskCompletionJobTests : AutomationRunTestBase
         stored.ErrorMessage.ShouldNotBeNull();
     }
 
+    [Fact]
+    public async Task Job_should_complete_every_finished_task_in_one_pass_and_leave_the_active_one()
+    {
+        var messages = new List<AgentChatCommandEto>();
+        var (first, _) = await StartTaskRunAsync();
+        var (second, _) = await StartTaskRunAsync();
+
+        await DispatchOnceAsync();
+
+        var agents = await CreateAgentsAsync(2);
+        var unstarted = await InsertTaskAsync(agents[0].Id, agents[1].Id, DateTime.UtcNow);
+
+        using (Subscribe<AgentChatCommandEto>(messages.Add))
+        {
+            await RunJobAsync();
+        }
+
+        (await GetTaskAsync(first.Id)).Status.ShouldBe(AgentTaskStatus.Completed);
+        (await GetTaskAsync(second.Id)).Status.ShouldBe(AgentTaskStatus.Completed);
+        (await GetTaskAsync(unstarted.Id)).Status.ShouldBe(AgentTaskStatus.Running);
+        messages.Count.ShouldBe(2);
+    }
+
     private async Task<(AgentTask Task, Guid RunId)> StartTaskRunAsync()
     {
         var agents = await CreateAgentsAsync(2);
