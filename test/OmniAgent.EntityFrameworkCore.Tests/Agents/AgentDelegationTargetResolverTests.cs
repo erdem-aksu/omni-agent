@@ -379,7 +379,7 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
                         {
                             Automation = DelegatingAutomation(automationAgent.Id, scenario.Target.Id)
                         }
-                    )).Automation.Steps.ShouldHaveSingleItem();
+                    )).Steps.ShouldHaveSingleItem();
                 }
             }
         );

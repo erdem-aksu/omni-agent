@@ -174,14 +174,14 @@ public partial class AutomationList
     {
         try
         {
-            var edit = await AutomationAppService.GetForEditAsync(item.Id);
+            var automation = await AutomationAppService.GetForEditAsync(item.Id);
 
-            edit.Automation.IsActive = isActive;
+            automation.IsActive = isActive;
 
             await AutomationAppService.SaveAsync(
                 new AutomationSaveDto
                 {
-                    Automation = edit.Automation
+                    Automation = automation
                 }
             );
 

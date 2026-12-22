@@ -100,15 +100,15 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 
             var created = await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Daily hello"));
 
-            created.Automation.Id.ShouldNotBeNull();
+            created.Id.ShouldNotBeNull();
 
-            var loaded = await AutomationService.GetForEditAsync(created.Automation.Id!.Value);
-            loaded.Automation.Name.ShouldBe("Daily hello");
-            loaded.Automation.Steps.Count.ShouldBe(1);
-            loaded.Automation.Steps[0].Name.ShouldBe("Say hello");
+            var loaded = await AutomationService.GetForEditAsync(created.Id!.Value);
+            loaded.Name.ShouldBe("Daily hello");
+            loaded.Steps.Count.ShouldBe(1);
+            loaded.Steps[0].Name.ShouldBe("Say hello");
 
-            loaded.Automation.Name = "Daily hello v2";
-            loaded.Automation.Steps.Add(
+            loaded.Name = "Daily hello v2";
+            loaded.Steps.Add(
                 new AutomationStepUpsertDto
                 {
                     Order = 2,
@@ -120,12 +120,12 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             );
 
             var updated = await AutomationService.SaveAsync(
-                new AutomationSaveDto { Automation = loaded.Automation }
+                new AutomationSaveDto { Automation = loaded }
             );
 
-            updated.Automation.Id.ShouldBe(created.Automation.Id);
-            updated.Automation.Name.ShouldBe("Daily hello v2");
-            updated.Automation.Steps.Select(x => x.Name).ShouldBe(["Say hello", "Say goodbye"]);
+            updated.Id.ShouldBe(created.Id);
+            updated.Name.ShouldBe("Daily hello v2");
+            updated.Steps.Select(x => x.Name).ShouldBe(["Say hello", "Say goodbye"]);
         });
     }
 
@@ -136,7 +136,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         {
             var agent = await CreateAgentAsync();
             var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
-            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Drafted"))).Automation.Id!.Value;
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Drafted"))).Id!.Value;
             var automation = await automationRepository.GetAsync(id);
             automation.Status = AutomationStatus.AwaitingPlanApproval;
             await automationRepository.UpdateAsync(automation, autoSave: true);
@@ -159,7 +159,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         {
             var agent = await CreateAgentAsync();
             var runRepository = ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
-            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Id!.Value;
 
             await AutomationService.TriggerManualAutomationAsync(
                 new TriggerManualAutomationRequestDto
@@ -244,7 +244,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         await WithUnitOfWorkAsync(async () =>
         {
             var agent = await CreateAgentAsync();
-            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Id!.Value;
 
             await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
 
@@ -264,7 +264,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         await WithUnitOfWorkAsync(async () =>
         {
             var agent = await CreateAgentAsync();
-            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Id!.Value;
             await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
 
             var first = (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).Items.Single();
@@ -283,7 +283,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         await WithUnitOfWorkAsync(async () =>
         {
             var agent = await CreateAgentAsync();
-            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Id!.Value;
             await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
 
             var runId = (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).Items.Single().Id;
@@ -314,7 +314,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         await WithUnitOfWorkAsync(async () =>
         {
             var agent = await CreateAgentAsync();
-            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Id!.Value;
             await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
 
             var first = (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).Items.Single();
@@ -347,7 +347,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
             var runRepository = ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
             var localizer = ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
-            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Id!.Value;
             await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
 
             var first = (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).Items.Single();
@@ -376,7 +376,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
             var runRepository = ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
             var localizer = ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
-            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Automation.Id!.Value;
+            var id = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Manual"))).Id!.Value;
             await AutomationService.TriggerManualAutomationAsync(new TriggerManualAutomationRequestDto { AutomationId = id });
 
             var first = (await AutomationService.GetRunsAsync(new AutomationRunListRequestDto { AutomationId = id })).Items.Single();
@@ -414,7 +414,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             var agent = await CreateAgentAsync();
             var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
 
-            var removable = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Removable"))).Automation.Id!.Value;
+            var removable = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Removable"))).Id!.Value;
 
             await AutomationService.DeleteAsync(removable);
             (await automationRepository.AnyAsync(x => x.Id == removable)).ShouldBeFalse();

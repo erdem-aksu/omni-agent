@@ -16,9 +16,9 @@ public interface IAutomationAppService : IApplicationService
 
     Task<List<NameValueDto<Guid>>> GetDelegationTargetAgentsAsync();
 
-    Task<AutomationEditDto> GetForEditAsync(Guid id);
+    Task<AutomationUpsertDto> GetForEditAsync(Guid id);
 
-    Task<AutomationEditDto> SaveAsync(AutomationSaveDto input);
+    Task<AutomationUpsertDto> SaveAsync(AutomationSaveDto input);
 
     Task DeleteAsync(Guid id);
 

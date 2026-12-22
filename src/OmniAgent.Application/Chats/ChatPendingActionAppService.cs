@@ -232,12 +232,12 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         var automationId = GetRequiredGuid(parameters, "automationId");
         var isActive = GetBool(parameters, "isActive", true);
 
-        var edit = await _agentAutomationAppService.GetForEditAsync(automationId);
-        edit.Automation.IsActive = isActive;
+        var automation = await _agentAutomationAppService.GetForEditAsync(automationId);
+        automation.IsActive = isActive;
 
-        await _agentAutomationAppService.SaveAsync(new AutomationSaveDto { Automation = edit.Automation });
+        await _agentAutomationAppService.SaveAsync(new AutomationSaveDto { Automation = automation });
 
-        return L["ChatPendingActionAutomationActiveUpdated", edit.Automation.Name, isActive ? "active" : "inactive"];
+        return L["ChatPendingActionAutomationActiveUpdated", automation.Name, isActive ? "active" : "inactive"];
     }
 
     private async Task<string> SetPluginEnabledAsync(JsonElement parameters)

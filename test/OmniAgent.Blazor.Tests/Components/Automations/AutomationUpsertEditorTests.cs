@@ -32,7 +32,7 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
     private readonly Guid _agentId = Guid.NewGuid();
     private readonly Guid _targetAgentId = Guid.NewGuid();
     private readonly RecordingUserExceptionInformer _userExceptionInformer = new();
-    private readonly AutomationEditDto _edit;
+    private readonly AutomationUpsertDto _edit;
     private readonly AgentUpsertDto _agent;
 
     public AutomationUpsertEditorTests()
@@ -52,33 +52,30 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
         ((IServiceCollection) Services).AddSingleton(runService);
 
         var automationService = Substitute.For<IAutomationAppService>();
-        _edit = new AutomationEditDto
+        _edit = new AutomationUpsertDto
         {
-            Automation = new AutomationUpsertDto
-            {
-                Id = _automationId,
-                Name = "Delegating automation",
-                Description = "Delegates.",
-                Steps =
-                [
-                    new AutomationStepUpsertDto
-                    {
-                        Order = 1,
-                        TargetAgentId = _agentId,
-                        Name = "Delegate",
-                        Description = "Do it",
-                        ExecutionType = AutomationStepExecutionType.DelegateToAgent,
-                        Parameters =
-                        [
-                            new AutomationStepParameterDto
-                            {
-                                Name = AutomationStepParameterNames.DelegateTargetAgentId,
-                                Value = _targetAgentId.ToString()
-                            }
-                        ]
-                    }
-                ]
-            }
+            Id = _automationId,
+            Name = "Delegating automation",
+            Description = "Delegates.",
+            Steps =
+            [
+                new AutomationStepUpsertDto
+                {
+                    Order = 1,
+                    TargetAgentId = _agentId,
+                    Name = "Delegate",
+                    Description = "Do it",
+                    ExecutionType = AutomationStepExecutionType.DelegateToAgent,
+                    Parameters =
+                    [
+                        new AutomationStepParameterDto
+                        {
+                            Name = AutomationStepParameterNames.DelegateTargetAgentId,
+                            Value = _targetAgentId.ToString()
+                        }
+                    ]
+                }
+            ]
         };
         automationService.GetForEditAsync(_automationId).Returns(_edit);
         automationService.GetDelegationTargetAgentsAsync()
@@ -180,7 +177,7 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
     [Fact]
     public async Task Chat_messages_should_not_be_offered_as_a_trigger()
     {
-        _edit.Automation.Type = AutomationType.EventTriggered;
+        _edit.Type = AutomationType.EventTriggered;
         _agent.Plugins =
         [
             new AgentPluginUpsertDto { PluginName = "WebChat", IsEnabled = true },

@@ -150,9 +150,7 @@ public partial class AutomationUpsert
 
             if (Id.HasValue)
             {
-                var edit = await AutomationAppService.GetForEditAsync(Id.Value);
-
-                EditingEntity = edit.Automation;
+                EditingEntity = await AutomationAppService.GetForEditAsync(Id.Value);
 
                 foreach (var agentId in EditingEntity.Steps
                              .Where(x => x.TargetAgentId.HasValue)
@@ -574,7 +572,7 @@ public partial class AutomationUpsert
 
             if (IsNew)
             {
-                NavigationManager.NavigateTo($"/automations/{result.Automation.Id}");
+                NavigationManager.NavigateTo($"/automations/{result.Id}");
             }
         }
         catch (Exception ex)

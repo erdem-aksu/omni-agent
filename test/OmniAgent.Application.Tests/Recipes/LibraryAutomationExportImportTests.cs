@@ -22,10 +22,10 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
     {
         public List<AutomationUpsertDto> Captured { get; } = [];
 
-        public Task<AutomationEditDto> SaveAsync(AutomationSaveDto input)
+        public Task<AutomationUpsertDto> SaveAsync(AutomationSaveDto input)
         {
             Captured.Add(input.Automation);
-            return Task.FromResult(new AutomationEditDto { Automation = input.Automation });
+            return Task.FromResult(input.Automation);
         }
 
         public Task<AutomationPagedListDto> GetPagedListAsync(AutomationListRequestDto input) => throw new NotImplementedException();
@@ -42,7 +42,7 @@ public class LibraryAutomationExportImportTests : OmniAgentApplicationTestBase<O
 
         public Task<List<NameValueDto<Guid>>> GetDelegationTargetAgentsAsync() => throw new NotImplementedException();
 
-        public Task<AutomationEditDto> GetForEditAsync(Guid id) => throw new NotImplementedException();
+        public Task<AutomationUpsertDto> GetForEditAsync(Guid id) => throw new NotImplementedException();
 
         public Task DeleteAsync(Guid id) => throw new NotImplementedException();
 

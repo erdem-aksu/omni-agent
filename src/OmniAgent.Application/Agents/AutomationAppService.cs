@@ -250,7 +250,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
-    public async Task<AutomationEditDto> GetForEditAsync(Guid id)
+    public async Task<AutomationUpsertDto> GetForEditAsync(Guid id)
     {
         var automation = await GetAccessibleAutomationAsync(id, forWrite: false);
 
@@ -259,7 +259,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
-    public async Task<AutomationEditDto> SaveAsync(AutomationSaveDto input)
+    public async Task<AutomationUpsertDto> SaveAsync(AutomationSaveDto input)
     {
         using var disableConcurrency = DataFilter.Disable<IHasConcurrencyStamp>();
 
@@ -726,10 +726,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                ?? throw new EntityNotFoundException(typeof(Automation), id);
     }
 
-    private AutomationEditDto ToEditDto(Automation automation) => new()
-    {
-        Automation = ObjectMapper.Map<Automation, AutomationUpsertDto>(automation)
-    };
+    private AutomationUpsertDto ToEditDto(Automation automation) => ObjectMapper.Map<Automation, AutomationUpsertDto>(automation);
 
     private sealed record TriggerAccess(bool CanAccessAll, Guid UserId, List<Guid> SharedAgentIds);
 }
