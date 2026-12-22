@@ -17,5 +17,5 @@ public interface IAgentRunAppService : IApplicationService
 
     Task<AgentRunReportResultDto> ReportRunForClientAsync(AgentRunDto input);
 
-    Task HeartbeatRunForClientAsync(Guid id);
+    Task<AgentRunHeartbeatResultDto> HeartbeatRunForClientAsync(Guid id);
 }

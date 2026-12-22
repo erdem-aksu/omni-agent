@@ -327,7 +327,7 @@ public class DispatchedStepExecutorTests
                 {
                     heartbeat.TrySetResult(callInfo.Arg<Guid>());
 
-                    return Task.CompletedTask;
+                    return Task.FromResult(new AgentRunHeartbeatResultDto());
                 }
             );
         var kernel = CreateKernel(
@@ -340,6 +340,25 @@ public class DispatchedStepExecutorTests
 
         result.Success.ShouldBeTrue(result.ErrorMessage);
         result.Result.ShouldBe(dispatch.RunId.ToString());
+    }
+
+    [Fact]
+    public async Task Dispatch_should_stop_the_step_when_the_heartbeat_reports_a_cancelled_run()
+    {
+        _runAppService
+            .HeartbeatRunForClientAsync(Arg.Any<Guid>())
+            .Returns(new AgentRunHeartbeatResultDto { Cancelled = true });
+        var kernel = CreateKernel(
+            Tool("Hang", async (CancellationToken token) => await Task.Delay(Timeout.Infinite, token))
+        );
+        _executor.HeartbeatInterval = TimeSpan.FromMilliseconds(20);
+
+        var result = await _executor
+            .ExecuteAsync(CreateDispatch(Step(1, "Hang")), kernel, CreateAgent(), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        result.Success.ShouldBeFalse();
+        result.Status.ShouldBe(AgentRunStatus.Cancelled);
     }
 
     private AgentDto CreateAgent() =>

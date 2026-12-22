@@ -2,6 +2,7 @@ using System;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using OmniAgent.Agents.Jobs;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
@@ -173,6 +174,46 @@ public class AgentRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         await AsAgentAsync(agentId, () => RunService.HeartbeatRunForClientAsync(run.Id));
 
         (await WithUnitOfWorkAsync(() => Runs.GetAsync(run.Id))).LastHeartbeatAtUtc.ShouldBe(heartbeatBefore);
+    }
+
+    [Fact]
+    public async Task Heartbeat_Should_Report_A_Cancelled_Agent_Run()
+    {
+        var (agentId, automationId) = await SeedAsync();
+        var run = NewRun(automationId, AgentRunStatus.Running, 0);
+        await ReportAsync(agentId, run);
+
+        (await AsAgentAsync(agentId, () => RunService.HeartbeatRunForClientAsync(run.Id))).Cancelled.ShouldBeFalse();
+
+        await WithUnitOfWorkAsync(() => RunService.CancelAsync(run.Id));
+
+        (await AsAgentAsync(agentId, () => RunService.HeartbeatRunForClientAsync(run.Id))).Cancelled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Heartbeat_Should_Report_A_Cancelled_Automation_Run_To_Its_Target_Agent_Only()
+    {
+        var (agentId, automationId) = await SeedAsync();
+        var automation = await WithUnitOfWorkAsync(() => Automations.GetAsync(automationId));
+        var automationRun = (await WithUnitOfWorkAsync(
+            () => ServiceProvider.GetRequiredService<IAutomationRunStarter>()
+                .StartAsync(new AutomationRunStartInput { Automation = automation, TriggerType = AutomationType.Manual })
+        ))!;
+        var agentRunId = automationRun.Steps[0].AgentRunId;
+        var run = NewRun(automationId, AgentRunStatus.Running, 0);
+        run.Id = agentRunId;
+        await ReportAsync(agentId, run);
+
+        (await AsAgentAsync(agentId, () => RunService.HeartbeatRunForClientAsync(agentRunId))).Cancelled.ShouldBeFalse();
+
+        await WithUnitOfWorkAsync(
+            () => ActivatorUtilities
+                .CreateInstance<AutomationRunCanceller>(ServiceProvider, Substitute.For<IAutomationStepDispatcher>())
+                .CancelRunAsync(automationRun.Id)
+        );
+
+        (await AsAgentAsync(agentId, () => RunService.HeartbeatRunForClientAsync(agentRunId))).Cancelled.ShouldBeTrue();
+        (await AsAgentAsync(Guid.NewGuid(), () => RunService.HeartbeatRunForClientAsync(agentRunId))).Cancelled.ShouldBeFalse();
     }
 
     [Fact]

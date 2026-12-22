@@ -233,7 +233,7 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
     [Authorize(OmniAgentPermissions.AgentApp.Default)]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemoteClientServiceName)]
     [DisableAuditing]
-    public async Task HeartbeatRunForClientAsync(Guid id)
+    public async Task<AgentRunHeartbeatResultDto> HeartbeatRunForClientAsync(Guid id)
     {
         var agentId = GetCallerAgentId();
         var now = Clock.Now;
@@ -241,6 +241,20 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
         await (await _automationRunRepository.GetQueryableAsync())
             .Where(x => x.Id == id && x.AgentId == agentId && x.Status == AgentRunStatus.Running)
             .ExecuteUpdateAsync(b => b.SetProperty(x => x.LastHeartbeatAtUtc, now));
+
+        // Cancelling an automation run only marks its steps, while cancelling an agent run marks the run itself.
+        var cancelled = await AsyncExecuter.AnyAsync(
+                            (await _automationStepRunRepository.GetQueryableAsync())
+                            .Where(x => x.AgentRunId == id && x.TargetAgentId == agentId && x.Status == AutomationStepStatus.Cancelled)
+                            .NotCacheable()
+                        )
+                        || await AsyncExecuter.AnyAsync(
+                            (await _automationRunRepository.GetQueryableAsync())
+                            .Where(x => x.Id == id && x.AgentId == agentId && x.Status == AgentRunStatus.Cancelled)
+                            .NotCacheable()
+                        );
+
+        return new AgentRunHeartbeatResultDto { Cancelled = cancelled };
     }
 
     // A dispatched step runs on the target agent's worker, so the target reports the run of the

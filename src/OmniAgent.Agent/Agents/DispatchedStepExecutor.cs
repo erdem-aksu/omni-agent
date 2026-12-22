@@ -276,7 +276,11 @@ public class DispatchedStepExecutor : ITransientDependency
             {
                 try
                 {
-                    await _automationRunAppService.HeartbeatRunForClientAsync(runId);
+                    // The cancel message is lost while the agent is disconnected, and an older server returns no result.
+                    if (await _automationRunAppService.HeartbeatRunForClientAsync(runId) is { Cancelled: true })
+                    {
+                        _runCancellations.Cancel(runId);
+                    }
                 }
                 catch
                 {
