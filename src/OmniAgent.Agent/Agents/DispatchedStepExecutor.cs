@@ -101,7 +101,13 @@ public class DispatchedStepExecutor : ITransientDependency
                 );
             }
 
-            await ReportRunAsync(AgentRunReport.CreateStarted(context));
+            if (await ReportRunAsync(AgentRunReport.CreateStarted(context)) is { AlreadyStarted: true })
+            {
+                return AgentStepDispatchResultDto.CreateError(
+                    dispatch.RunId,
+                    "The agent restarted while running this step. It was not run again because its actions may already have been performed."
+                );
+            }
 
             StepExecutionResult stepResult;
 
@@ -284,15 +290,15 @@ public class DispatchedStepExecutor : ITransientDependency
         }
     }
 
-    private async Task ReportRunAsync(AgentRunDto run)
+    private async Task<AgentRunReportResultDto?> ReportRunAsync(AgentRunDto run)
     {
         try
         {
-            await _automationRunAppService.ReportRunForClientAsync(run);
+            return await _automationRunAppService.ReportRunForClientAsync(run);
         }
         catch
         {
-            // ignore
+            return null;
         }
     }
 }

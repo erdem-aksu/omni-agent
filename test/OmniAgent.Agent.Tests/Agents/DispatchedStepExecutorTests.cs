@@ -256,6 +256,21 @@ public class DispatchedStepExecutorTests
     }
 
     [Fact]
+    public async Task Dispatch_should_not_run_a_step_that_started_before_the_agent_restarted()
+    {
+        _runAppService
+            .ReportRunForClientAsync(Arg.Any<AgentRunDto>())
+            .Returns(new AgentRunReportResultDto { AlreadyStarted = true });
+        var kernel = CreateKernel(Tool("Echo", () => Record("done")));
+
+        var result = await _executor.ExecuteAsync(CreateDispatch(Step(1, "Echo")), kernel, CreateAgent(), CancellationToken.None);
+
+        result.Success.ShouldBeFalse();
+        result.Status.ShouldBe(AgentRunStatus.Failed);
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Dispatch_should_fail_the_step_when_its_ai_condition_cannot_be_evaluated()
     {
         var kernel = CreateKernel(

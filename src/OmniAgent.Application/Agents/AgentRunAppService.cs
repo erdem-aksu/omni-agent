@@ -20,6 +20,8 @@ namespace OmniAgent.Agents;
 
 public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
 {
+    private static readonly TimeSpan StartTimeTolerance = TimeSpan.FromMilliseconds(100);
+
     private readonly IRepository<AgentRun, Guid> _automationRunRepository;
     private readonly IRepository<Automation, Guid> _automationRepository;
     private readonly IRepository<AutomationStepRun, Guid> _automationStepRunRepository;
@@ -194,6 +196,12 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
         if (run != null && run.AgentId != agentId)
         {
             throw new AbpAuthorizationException(L["AgentClientNotAuthorized"]);
+        }
+
+        // A retried request repeats the same start time; a later one means the agent restarted and got the step again.
+        if (run != null && input.Status == AgentRunStatus.Running && input.StartTime - run.StartTime > StartTimeTolerance)
+        {
+            return new AgentRunReportResultDto { AlreadyStarted = true };
         }
 
         var isNew = run == null;

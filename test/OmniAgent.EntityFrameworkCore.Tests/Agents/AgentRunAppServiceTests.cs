@@ -56,6 +56,25 @@ public class AgentRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Report_Should_Detect_A_Run_That_Is_Started_Again()
+    {
+        var (agentId, automationId) = await SeedAsync();
+        var run = NewRun(automationId, AgentRunStatus.Running, 5);
+
+        (await ReportAsync(agentId, run)).AlreadyStarted.ShouldBeFalse();
+        (await ReportAsync(agentId, run)).AlreadyStarted.ShouldBeFalse();
+
+        run.Status = AgentRunStatus.Completed;
+        (await ReportAsync(agentId, run)).AlreadyStarted.ShouldBeFalse();
+
+        run.Status = AgentRunStatus.Running;
+        run.StartTime = DateTime.UtcNow;
+        (await ReportAsync(agentId, run)).AlreadyStarted.ShouldBeTrue();
+
+        (await WithUnitOfWorkAsync(() => Runs.GetAsync(run.Id))).Status.ShouldBe(AgentRunStatus.Completed);
+    }
+
+    [Fact]
     public async Task Report_Should_Truncate_Oversized_Text()
     {
         var (agentId, automationId) = await SeedAsync();
