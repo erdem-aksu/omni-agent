@@ -1,0 +1,80 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using OmniAgent.Agents;
+using OmniAgent.EntityFrameworkCore;
+using OmniAgent.Nodes;
+using Shouldly;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Identity;
+using Xunit;
+
+namespace OmniAgent.Chats;
+
+public class ChatHistoryServiceTests : OmniAgentEntityFrameworkCoreTestBase
+{
+    private ChatHistoryService History => ServiceProvider.GetRequiredService<ChatHistoryService>();
+
+    [Fact]
+    public async Task Get_Should_Return_Every_Message_Before_The_Given_One()
+    {
+        var session = await CreateSessionAsync();
+        var messages = new ChatSessionMessage[60];
+
+        for (var i = 0; i < messages.Length; i++)
+        {
+            messages[i] = await AddMessageAsync(session.Id, $"message {i}");
+        }
+
+        var history = (await History.GetAsync(session.Id, messages[59].Id)).ShouldNotBeNull();
+
+        history.Select(x => x.Text).ShouldBe(Enumerable.Range(0, 59).Select(x => $"User: message {x}"));
+    }
+
+    [Fact]
+    public async Task Saved_Summary_Should_Replace_The_Messages_It_Covers_And_Only_Move_Forward()
+    {
+        var session = await CreateSessionAsync();
+        var first = await AddMessageAsync(session.Id, "first");
+        var second = await AddMessageAsync(session.Id, "second");
+        await AddMessageAsync(session.Id, "third");
+
+        await History.SaveSummaryAsync(session.Id, session.AgentId, "two messages", second.Id);
+        await History.SaveSummaryAsync(session.Id, session.AgentId, "one message", first.Id);
+        await History.SaveSummaryAsync(session.Id, Guid.NewGuid(), "from a stranger", second.Id);
+
+        var history = (await History.GetAsync(session.Id, null)).ShouldNotBeNull();
+
+        history.Count.ShouldBe(2);
+        history[0].MessageId.ShouldBe(Guid.Empty);
+        history[0].Text.ShouldEndWith("\ntwo messages");
+        history[1].Text.ShouldBe("User: third");
+    }
+
+    private async Task<ChatSession> CreateSessionAsync()
+    {
+        var userId = Guid.NewGuid();
+        await ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>()
+            .InsertAsync(new IdentityUser(userId, $"user-{userId:N}", $"{userId:N}@test.local"), autoSave: true);
+
+        var node = await ServiceProvider.GetRequiredService<IRepository<Node, Guid>>()
+            .InsertAsync(new Node { Name = $"node-{userId:N}", Host = "localhost", Config = "{}", MaxAgents = 1 }, autoSave: true);
+
+        var agent = await ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>()
+            .InsertAsync(
+                new Agent { Name = $"agent-{userId:N}", Version = "latest", UserId = userId, NodeId = node.Id },
+                autoSave: true
+            );
+
+        return await ServiceProvider.GetRequiredService<IRepository<ChatSession, Guid>>()
+            .InsertAsync(new ChatSession { UserId = userId, AgentId = agent.Id }, autoSave: true);
+    }
+
+    private Task<ChatSessionMessage> AddMessageAsync(Guid sessionId, string content) =>
+        ServiceProvider.GetRequiredService<IRepository<ChatSessionMessage, Guid>>()
+            .InsertAsync(
+                new ChatSessionMessage { ChatSessionId = sessionId, Role = ChatMessageRole.User, Content = content },
+                autoSave: true
+            );
+}

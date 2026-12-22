@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace OmniAgent.Agents;
 
@@ -57,7 +56,10 @@ public class AgentChatCommandEto
 
     public string? Message { get; set; }
 
-    public List<string>? History { get; set; }
+    /// <summary>
+    /// The history ends before this message. Null means it holds every message of the session.
+    /// </summary>
+    public Guid? HistoryBeforeMessageId { get; set; }
 
     public AgentChatAttachmentEto? Attachment { get; set; }
 }

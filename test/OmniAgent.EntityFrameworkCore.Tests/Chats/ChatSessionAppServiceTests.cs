@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,6 +7,7 @@ using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
+using OmniAgent.Permissions;
 using Shouldly;
 using Volo.Abp;
 using Volo.Abp.Authorization;
@@ -184,7 +186,7 @@ public class ChatSessionAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             await sessionRepository.InsertAsync(foreignSession, autoSave: true);
 
             var canViewAll = await ServiceProvider.GetRequiredService<Volo.Abp.Authorization.Permissions.IPermissionChecker>()
-                .IsGrantedAsync(null, OmniAgent.Permissions.OmniAgentPermissions.Agents.Default);
+                .IsGrantedAsync(null, OmniAgentPermissions.Agents.Default);
             var list = (await ChatSessionAppService.GetPagedListAsync(new ChatSessionListRequestDto())).Items;
 
             if (canViewAll)
@@ -419,6 +421,39 @@ public class ChatSessionAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Delete_Should_Remove_Chat_Runs_And_Steps()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync($"delete-run-agent-{Guid.NewGuid():N}", webChatEnabled: true);
+            var session = await ChatSessionAppService.CreateAsync(new CreateChatSessionDto { AgentId = agent.Id });
+            var run = await ServiceProvider.GetRequiredService<IAutomationRunStarter>().StartChatAsync(new ChatRunStartInput
+            {
+                AgentId = agent.Id,
+                OwnerUserId = CurrentUserId,
+                ChatSessionId = session.Id,
+                EventData = new Dictionary<string, string?>
+                {
+                    ["SessionId"] = session.Id.ToString(),
+                    ["MessageText"] = "hello"
+                }
+            });
+
+            var startedRun = run.ShouldNotBeNull();
+            var runRepository = ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
+            var stepRepository = ServiceProvider.GetRequiredService<IRepository<AutomationStepRun, Guid>>();
+            var runId = startedRun.Id;
+
+            startedRun.ChatSessionId.ShouldBe(session.Id);
+
+            await ChatSessionAppService.DeleteAsync(session.Id);
+
+            (await runRepository.AnyAsync(x => x.Id == runId)).ShouldBeFalse();
+            (await stepRepository.AnyAsync(x => x.AutomationRunId == runId)).ShouldBeFalse();
+        });
+    }
+
+    [Fact]
     public async Task AppendMessageForUser_Should_Persist_When_ActingUser_Is_Owner()
     {
         await WithUnitOfWorkAsync(async () =>
@@ -463,7 +498,7 @@ public class ChatSessionAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             await sessionRepository.InsertAsync(foreignSession, autoSave: true);
 
             var canViewAll = await ServiceProvider.GetRequiredService<Volo.Abp.Authorization.Permissions.IPermissionChecker>()
-                .IsGrantedAsync(null, OmniAgent.Permissions.OmniAgentPermissions.Agents.Default);
+                .IsGrantedAsync(null, OmniAgentPermissions.Agents.Default);
 
             if (canViewAll)
             {
@@ -533,7 +568,7 @@ public class ChatSessionAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             await sessionRepository.InsertAsync(foreignSession, autoSave: true);
 
             var canViewAll = await ServiceProvider.GetRequiredService<Volo.Abp.Authorization.Permissions.IPermissionChecker>()
-                .IsGrantedAsync(null, OmniAgent.Permissions.OmniAgentPermissions.Agents.Default);
+                .IsGrantedAsync(null, OmniAgentPermissions.Agents.Default);
 
             if (canViewAll)
             {

@@ -350,6 +350,15 @@ public class AgentHub : AbpHub
         }
     }
 
+    public async Task SaveChatSummary(string agentId, string sessionId, string summary, Guid lastMessageId)
+    {
+        if (TryGetCallerAgent(agentId, out var id) && Guid.TryParse(sessionId, out var chatSessionId))
+        {
+            await LazyServiceProvider.LazyGetRequiredService<ChatHistoryService>()
+                .SaveSummaryAsync(chatSessionId, id, summary, lastMessageId);
+        }
+    }
+
     // Plugin events (such as AgentTaskReceived) are raised only by the server or the plugin that owns them.
     private bool IsPublishableEventName(string eventName)
     {

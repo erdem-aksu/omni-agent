@@ -159,6 +159,12 @@ else
                                 </div>
                             </div>
                         }
+                        else if (message.ToolTitle == ChatActivityTitles.HistorySummarized)
+                        {
+                            <div class="chat-message-wrapper flex flex-row justify-center">
+                                <span class="text-muted">@L["ChatHistorySummarized"]</span>
+                            </div>
+                        }
                         else if (message.ContentType == ChatMessageContentType.ToolActivity)
                         {
                             <div class="chat-message-wrapper flex flex-row">

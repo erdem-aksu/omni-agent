@@ -273,6 +273,7 @@
     "ChatAttachmentsMaxCount": "Maximum {0} attachments per message.",
     "ChatEmptyTitle": "No chat selected",
     "ChatFleetAgents": "Agents",
+    "ChatHistorySummarized": "Earlier messages were summarized.",
     "ChatInitializationError": "Failed to initialize chat. Please try again later.",
     "ChatManagementAgentAmbiguous": "Agent reference '{0}' is ambiguous. Matches: {1}",
     "ChatManagementAgentNotFound": "Agent matching '{0}' was not found.",

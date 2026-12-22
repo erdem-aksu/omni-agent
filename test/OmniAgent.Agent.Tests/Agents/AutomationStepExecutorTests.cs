@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
@@ -209,7 +210,8 @@ public class AutomationStepExecutorTests
                 Options.Create(options),
                 services.BuildServiceProvider(),
                 Substitute.For<IStringEncryptionService>()
-            )
+            ),
+            new ChatHistoryCompactor(NullLogger<ChatHistoryCompactor>.Instance)
         );
     }
 

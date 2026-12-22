@@ -134,8 +134,6 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
     private const string ToolStatusAwaitingApproval = "awaiting_approval";
     private const int MaxMessageLength = 8000;
     private const int MaxTitleLength = 60;
-    private const int MaxHistoryMessages = 50;
-    private const int MaxHistoryToolTextLength = 500;
     private const int MaxAttachments = 5;
     private const int MaxAttachmentMegabytes = 10;
     private const long MaxAttachmentBytes = MaxAttachmentMegabytes * 1024L * 1024L;
@@ -625,8 +623,6 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         var participants = session.ParticipantAgentIds.Where(x => x != session.AgentId).Distinct().ToList();
         var effectiveTargets = useSynthesis && participants.Count > 0 ? participants : targets;
         var targetAgentId = effectiveTargets.Count == 1 ? effectiveTargets[0] : (Guid?) null;
-        var history = BuildHistoryFromUi(null);
-
         CurrentMessage = string.Empty;
         _attachments.Clear();
 
@@ -693,16 +689,17 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         await UpdateRateLimitInfo();
 
         var anySent = false;
+        var firstMessageId = savedTextMessage?.Id ?? savedAttachments.FirstOrDefault()?.Id;
 
         if (savedTextMessage != null)
         {
             if (useSynthesis && participants.Count > 0)
             {
-                anySent = await DeliverWithSynthesisAsync(session, message, savedTextMessage.Id, history) || anySent;
+                anySent = await DeliverWithSynthesisAsync(session, message, savedTextMessage.Id, firstMessageId) || anySent;
             }
             else
             {
-                anySent = (await DeliverToTargetsAsync(sessionId, targets, savedTextMessage.Id, message, history, null)).Count > 0 || anySent;
+                anySent = (await DeliverToTargetsAsync(sessionId, targets, savedTextMessage.Id, message, firstMessageId, null)).Count > 0 || anySent;
             }
         }
 
@@ -715,7 +712,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                 ContentType = savedAttachment.ContentType.ToString()
             };
 
-            anySent = (await DeliverToTargetsAsync(sessionId, effectiveTargets, savedAttachment.Id, string.Empty, history, payload)).Count > 0 || anySent;
+            anySent = (await DeliverToTargetsAsync(sessionId, effectiveTargets, savedAttachment.Id, string.Empty, firstMessageId, payload)).Count > 0 || anySent;
         }
 
         if (!anySent)
@@ -731,7 +728,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         List<Guid> targets,
         Guid messageId,
         string message,
-        List<string> history,
+        Guid? historyBeforeMessageId,
         AgentChatAttachmentEto? attachment)
     {
         var sentTargets = new HashSet<Guid>();
@@ -742,7 +739,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
             try
             {
-                if (await ChatService.SendChatMessageToSessionAsync(sessionId, targetAgentId, message, history, attachment))
+                if (await ChatService.SendChatMessageToSessionAsync(sessionId, targetAgentId, message, historyBeforeMessageId, attachment))
                 {
                     sentTargets.Add(targetAgentId);
                     SetTyping(sessionId, targetAgentId);
@@ -766,7 +763,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         ChatSessionDto session,
         string text,
         Guid messageId,
-        List<string> history)
+        Guid? historyBeforeMessageId)
     {
         var participants = session.ParticipantAgentIds
             .Where(x => x != session.AgentId)
@@ -775,12 +772,12 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
         if (participants.Count == 0)
         {
-            var sentTargets = await DeliverToTargetsAsync(session.Id, [session.AgentId], messageId, text, history, null);
+            var sentTargets = await DeliverToTargetsAsync(session.Id, [session.AgentId], messageId, text, historyBeforeMessageId, null);
 
             return sentTargets.Count > 0;
         }
 
-        var sentToParticipants = await DeliverToTargetsAsync(session.Id, participants, messageId, text, history, null);
+        var sentToParticipants = await DeliverToTargetsAsync(session.Id, participants, messageId, text, historyBeforeMessageId, null);
 
         if (sentToParticipants.Count == 0)
         {
@@ -862,8 +859,6 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
         try
         {
-            var session = await ChatSessionAppService.GetAsync(sessionId);
-            var history = BuildHistoryFromDto(session.Messages, DateTime.MaxValue, true);
             var answers = string.Join("\n\n", state.Collected.Select(x => $"[{GetAgentName(x.AgentId)}]: {x.Content}"));
             var synthesisPrompt =
                 $"Original user question:\n{state.OriginalText}\n\nAnswers from agents:\n{answers}\n\n" +
@@ -871,7 +866,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
             EnsureRegistered(sessionId, state.CoordinatorAgentId);
 
-            if (await ChatService.SendChatMessageToSessionAsync(sessionId, state.CoordinatorAgentId, synthesisPrompt, history, null))
+            if (await ChatService.SendChatMessageToSessionAsync(sessionId, state.CoordinatorAgentId, synthesisPrompt))
             {
                 SetTyping(sessionId, state.CoordinatorAgentId);
             }
@@ -920,7 +915,6 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         }
 
         var session = ActiveSession;
-        var history = BuildHistoryFromUi(message.Id);
         bool messageSent;
 
         if (message.ContentType == ChatMessageContentType.Text)
@@ -928,8 +922,8 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             var (targets, isExplicitTarget) = ResolveTargetsEx(session, message.Content);
 
             messageSent = ShouldSynthesize(session, message.Content, isExplicitTarget)
-                ? await DeliverWithSynthesisAsync(session, message.Content, message.Id, history)
-                : (await DeliverToTargetsAsync(session.Id, targets, message.Id, message.Content, history, null)).Count > 0;
+                ? await DeliverWithSynthesisAsync(session, message.Content, message.Id, message.Id)
+                : (await DeliverToTargetsAsync(session.Id, targets, message.Id, message.Content, message.Id, null)).Count > 0;
         }
         else
         {
@@ -945,7 +939,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                 [message.AgentId ?? session.AgentId],
                 message.Id,
                 string.Empty,
-                history,
+                message.Id,
                 attachment
             )).Count > 0;
         }
@@ -1144,68 +1138,6 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         return ChatableAgents.FirstOrDefault(x => x.Id == agentId.Value)?.Name ?? string.Empty;
     }
 
-    private List<string> BuildHistoryFromUi(Guid? excludeMessageId)
-    {
-        var includeAgentNames = ActiveSession?.Mode == ChatSessionMode.Multi;
-
-        return ChatMessages
-            .Where(x => x.Id != Guid.Empty
-                        && x.Id != excludeMessageId
-                        && x.Role != ChatMessageRole.System
-                        && x.ToolStatus is not (ToolStatusRunning or ToolStatusAwaitingApproval))
-            .TakeLast(MaxHistoryMessages)
-            .Select(x => FormatHistoryMessage(
-                x.Role,
-                x.ContentType,
-                x.ContentType == ChatMessageContentType.ToolActivity
-                    ? FormatToolHistory(x.ToolTitle, x.ToolDetail, x.ToolStatus, x.ToolResultPreview)
-                    : x.Content,
-                includeAgentNames ? GetAgentName(x.AgentId) : null))
-            .ToList();
-    }
-
-    private List<string> BuildHistoryFromDto(IEnumerable<ChatSessionMessageDto> messages, DateTime before, bool includeAgentNames = false)
-    {
-        return messages
-            .Where(x => x.CreationTime < before && x.Role != ChatMessageRole.System)
-            .TakeLast(MaxHistoryMessages)
-            .Select(x => FormatHistoryMessage(
-                x.Role,
-                x.ContentType,
-                x.ContentType == ChatMessageContentType.ToolActivity ? FormatToolHistory(x.Content) : x.Content,
-                x.FileName,
-                includeAgentNames ? GetAgentName(x.AgentId) : null))
-            .ToList();
-    }
-
-    private static string FormatToolHistory(string payloadJson)
-    {
-        var parsed = ParseToolActivityPayload(payloadJson);
-
-        return FormatToolHistory(parsed.Title, parsed.Detail, parsed.Status, parsed.Result);
-    }
-
-    private static string FormatToolHistory(string? title, string? detail, string? status, string? result) =>
-        $"[Earlier tool call {title} {Shorten(detail)} finished with {status}. Output: {Shorten(result)}]";
-
-    private static string Shorten(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? "(none)" : value.Length <= MaxHistoryToolTextLength ? value : $"{value[..MaxHistoryToolTextLength]}...";
-
-    private static string FormatHistoryMessage(ChatMessageRole role, ChatMessageContentType contentType, string content, string? fileName, string? agentName = null)
-    {
-        var prefix = role == ChatMessageRole.User
-            ? "User"
-            : !string.IsNullOrWhiteSpace(agentName) ? $"Assistant ({agentName})" : "Assistant";
-        var text = contentType switch
-        {
-            ChatMessageContentType.Image => "[image]",
-            ChatMessageContentType.File => $"[file: {fileName}]",
-            _ => content
-        };
-
-        return $"{prefix}: {text}";
-    }
-
     private void OnAgentConnected(Guid agentId)
     {
         if (_disposed)
@@ -1356,7 +1288,6 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                         ? [pendingMessage.AgentId.Value]
                         : ResolveTargets(session, pendingMessage.ContentType == ChatMessageContentType.Text ? pendingMessage.Content : string.Empty);
 
-                    var history = BuildHistoryFromDto(session.Messages, pendingMessage.CreationTime, session.Mode == ChatSessionMode.Multi);
                     AgentChatAttachmentEto? attachment = pendingMessage.ContentType == ChatMessageContentType.Text
                         ? null
                         : new AgentChatAttachmentEto
@@ -1378,7 +1309,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                                     targetAgentId,
                                     session.Id,
                                     pendingMessage.Content,
-                                    history,
+                                    pendingMessage.Id,
                                     attachment
                                 ))
                             {
@@ -2408,14 +2339,10 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             ? $"[User confirmed action] {action.Title}\nResult: {action.ResultMessage ?? action.ErrorMessage}\nBriefly report the outcome to the user."
             : $"[User cancelled action] {action.Title}\nInform the user that it was cancelled.";
 
-        List<string>? history = IsActiveSession(action.ChatSessionId) ? BuildHistoryFromUi(null) : null;
-
         if (await ChatService.SendChatMessageToSessionAsync(
                 action.ChatSessionId,
                 action.RequestedByAgentId,
-                followUp,
-                history,
-                null))
+                followUp))
         {
             SetTyping(action.ChatSessionId, action.RequestedByAgentId);
         }

@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using OmniAgent.Chats;
 
 namespace OmniAgent.Agents.Plugins;
 
@@ -19,5 +21,7 @@ public interface IAgentWebChatPlugin : IAgentPlugin
 
     Task<string> SendToolActivityAsync(string sessionId, string toolCallId, string payloadJson);
 
-    Task<IReadOnlyList<string>> GetSeededHistoryAsync(string sessionId);
+    Task<IReadOnlyList<ChatHistoryEntry>> GetSeededHistoryAsync(string sessionId);
+
+    Task SaveHistorySummaryAsync(string sessionId, string summary, Guid lastMessageId);
 }

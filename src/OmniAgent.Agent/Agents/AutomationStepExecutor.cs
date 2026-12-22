@@ -9,6 +9,7 @@ using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Chats;
 using OmniAgent.Extensions;
 using OmniAgent.SemanticKernel;
 
@@ -27,18 +28,23 @@ public class AutomationStepExecutor : ITransientDependency
     private readonly Dictionary<string, IAgentLanguageModelConfigurer> _protocolConfigurers;
 
     private readonly AgentPluginManager _pluginManager;
+    private readonly ChatHistoryCompactor _historyCompactor;
 
     public AutomationStepExecutor(
         AutomationStepPromptBuilder promptBuilder,
         IEnumerable<IAgentLanguageModelConfigurer> languageConfigurers,
-        AgentPluginManager pluginManager)
+        AgentPluginManager pluginManager,
+        ChatHistoryCompactor historyCompactor)
     {
+        var configurers = languageConfigurers.ToList();
+
         _promptBuilder = promptBuilder;
         _pluginManager = pluginManager;
-        _languageConfigurers = languageConfigurers
+        _historyCompactor = historyCompactor;
+        _languageConfigurers = configurers
             .GroupBy(x => x.ProviderId.Trim().ToLowerInvariant())
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        _protocolConfigurers = languageConfigurers
+        _protocolConfigurers = configurers
             .Where(x => x is IAgentModelProtocolConfigurer)
             .GroupBy(x => ((IAgentModelProtocolConfigurer) x).ProtocolKind.Trim().ToLowerInvariant())
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -163,11 +169,39 @@ public class AutomationStepExecutor : ITransientDependency
             if (isChat)
             {
                 var seededHistory = await historyPlugin.GetSeededHistoryAsync(historySessionId);
-                var trimmedHistory = ModelContextBudget.TrimToBudget(
+                var headerTokens = ModelContextBudget.EstimateTokens(systemPrompt) + ModelContextBudget.EstimateTokens(taskPrompt);
+                var budget = ModelContextBudget.GetEffectiveInputBudget(context.Agent.ModelConfig);
+                var compacted = await _historyCompactor.CompactAsync(
                     seededHistory,
-                    ModelContextBudget.EstimateTokens(systemPrompt) + ModelContextBudget.EstimateTokens(taskPrompt),
-                    ModelContextBudget.GetEffectiveInputBudget(context.Agent.ModelConfig)
+                    headerTokens,
+                    budget,
+                    context.Kernel,
+                    cancellationToken
                 );
+                var history = seededHistory.Select(x => x.Text).ToList();
+
+                if (compacted != null)
+                {
+                    await historyPlugin.SaveHistorySummaryAsync(historySessionId, compacted.Summary, compacted.LastMessageId);
+                    await ChatActivityReporter.ReportAsync(
+                        context.Kernel,
+                        historySessionId,
+                        Guid.NewGuid().ToString("N"),
+                        ChatActivityTitles.HistorySummarized,
+                        null,
+                        ChatActivityReporter.StatusSuccess,
+                        null,
+                        null
+                    );
+
+                    history =
+                    [
+                        $"User: [Summary of the earlier conversation]\n{compacted.Summary}",
+                        .. compacted.Recent.Select(x => x.Text)
+                    ];
+                }
+
+                var trimmedHistory = ModelContextBudget.TrimToBudget(history, headerTokens, budget);
 
                 AddSeededHistory(chatHistory, trimmedHistory);
                 seededCount = trimmedHistory.Count;

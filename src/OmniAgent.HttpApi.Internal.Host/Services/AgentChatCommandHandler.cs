@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using OmniAgent.Agents;
+using OmniAgent.Chats;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.EventBus.Distributed;
 
@@ -8,10 +9,12 @@ namespace OmniAgent.Services;
 public class AgentChatCommandHandler : IDistributedEventHandler<AgentChatCommandEto>, ITransientDependency
 {
     private readonly AgentChatService _chatService;
+    private readonly ChatHistoryService _historyService;
 
-    public AgentChatCommandHandler(AgentChatService chatService)
+    public AgentChatCommandHandler(AgentChatService chatService, ChatHistoryService historyService)
     {
         _chatService = chatService;
+        _historyService = historyService;
     }
 
     public async Task HandleEventAsync(AgentChatCommandEto eventData)
@@ -24,7 +27,7 @@ public class AgentChatCommandHandler : IDistributedEventHandler<AgentChatCommand
                     eventData.AgentId,
                     eventData.SessionId,
                     eventData.Message ?? string.Empty,
-                    eventData.History,
+                    await _historyService.GetAsync(eventData.SessionId, eventData.HistoryBeforeMessageId),
                     eventData.Attachment
                 );
                 break;

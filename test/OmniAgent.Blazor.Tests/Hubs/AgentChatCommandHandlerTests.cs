@@ -5,8 +5,8 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using NSubstitute;
 using OmniAgent.Agents;
+using OmniAgent.Chats;
 using OmniAgent.Services;
-using Shouldly;
 using Volo.Abp.EventBus.Distributed;
 using Xunit;
 
@@ -28,7 +28,8 @@ public class AgentChatCommandHandlerTests
         hubContext.Clients.Returns(new SingleAgentHubClients(_agentProxy));
 
         _handler = new AgentChatCommandHandler(
-            new AgentChatService(hubContext, _connectionManager, _eventBus, new AgentChatStreamBatcher(Substitute.For<IDistributedEventBus>()))
+            new AgentChatService(hubContext, _connectionManager, _eventBus, new AgentChatStreamBatcher(Substitute.For<IDistributedEventBus>())),
+            Substitute.For<ChatHistoryService>(null, null, null, null)
         );
         _connectionManager.AddConnection(ConnectionId, _agentId, Guid.NewGuid());
     }

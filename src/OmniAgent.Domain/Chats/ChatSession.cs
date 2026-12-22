@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using OmniAgent.Agents;
+using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Entities.Auditing;
 using Volo.Abp.Identity;
 
@@ -19,6 +20,11 @@ public class ChatSession : FullAuditedAggregateRoot<Guid>
     public string Title { get; set; } = string.Empty;
 
     public DateTime? LastMessageAt { get; set; }
+
+    [DisableAuditing]
+    public string? Summary { get; set; }
+
+    public DateTime? SummarizedUntil { get; set; }
 
     public IdentityUser User { get; set; } = null!;
 

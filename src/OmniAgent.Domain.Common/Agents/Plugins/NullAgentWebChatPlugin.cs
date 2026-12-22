@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
+using OmniAgent.Chats;
 
 namespace OmniAgent.Agents.Plugins;
 
@@ -66,6 +67,8 @@ public class NullAgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAge
         throw new NotImplementedException();
     }
 
-    public Task<IReadOnlyList<string>> GetSeededHistoryAsync(string sessionId) =>
-        Task.FromResult<IReadOnlyList<string>>([]);
+    public Task SaveHistorySummaryAsync(string sessionId, string summary, Guid lastMessageId) => Task.CompletedTask;
+
+    public Task<IReadOnlyList<ChatHistoryEntry>> GetSeededHistoryAsync(string sessionId) =>
+        Task.FromResult<IReadOnlyList<ChatHistoryEntry>>([]);
 }

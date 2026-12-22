@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
@@ -53,7 +54,8 @@ public class DispatchedStepExecutorTests
                         Options.Create(new AgentPluginOptions()),
                         new ServiceCollection().BuildServiceProvider(),
                         Substitute.For<IStringEncryptionService>()
-                    )
+                    ),
+                    new ChatHistoryCompactor(NullLogger<ChatHistoryCompactor>.Instance)
                 ),
                 new AutomationEscalationService(Substitute.For<IAgentApprovalGate>(), promptBuilder),
                 new AutomationHumanInputService(Substitute.For<IAgentApprovalGate>(), promptBuilder),

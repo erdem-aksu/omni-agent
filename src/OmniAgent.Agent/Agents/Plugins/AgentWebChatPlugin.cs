@@ -21,7 +21,7 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
     private readonly SemaphoreSlim _messageSemaphore = new(10);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _sessionCancellations = new();
 
-    private readonly ConcurrentDictionary<string, List<string>> _seededHistories = new();
+    private readonly ConcurrentDictionary<string, List<ChatHistoryEntry>> _seededHistories = new();
 
     [KernelFunction("SendMessage")]
     [HasSideEffects]
@@ -208,9 +208,30 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
         }
     }
 
-    public Task<IReadOnlyList<string>> GetSeededHistoryAsync(string sessionId)
+    public async Task SaveHistorySummaryAsync(string sessionId, string summary, Guid lastMessageId)
     {
-        IReadOnlyList<string> history = _seededHistories.TryGetValue(ResolveSessionId(sessionId), out var messages)
+        sessionId = ResolveSessionId(sessionId);
+
+        if (_hubConnection is not { State: HubConnectionState.Connected }
+            || !Kernel.Data.TryGetValue("AgentId", out var agentIdObj)
+            || agentIdObj is not Guid agentId)
+        {
+            return;
+        }
+
+        try
+        {
+            await _hubConnection.SendAsync("SaveChatSummary", agentId.ToString(), sessionId, summary, lastMessageId);
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    public Task<IReadOnlyList<ChatHistoryEntry>> GetSeededHistoryAsync(string sessionId)
+    {
+        IReadOnlyList<ChatHistoryEntry> history = _seededHistories.TryGetValue(ResolveSessionId(sessionId), out var messages)
             ? messages.ToList()
             : [];
 
@@ -339,7 +360,7 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
             {
                 try
                 {
-                    var messages = JsonSerializer.Deserialize<List<string>>(historyJson);
+                    var messages = JsonSerializer.Deserialize<List<ChatHistoryEntry>>(historyJson);
 
                     if (messages is not { Count: > 0 })
                     {
@@ -358,7 +379,7 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
 
                     foreach (var message in messages)
                     {
-                        await chatHistoryPlugin.AddMessageAsync(sessionId, message);
+                        await chatHistoryPlugin.AddMessageAsync(sessionId, message.Text);
                     }
                 }
                 catch

@@ -22,6 +22,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
     private readonly IRepository<ChatSession, Guid> _chatSessionRepository;
     private readonly IRepository<ChatSessionMessage, Guid> _chatSessionMessageRepository;
     private readonly IRepository<ChatSessionParticipant, Guid> _chatSessionParticipantRepository;
+    private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IRepository<AgentPlugin, Guid> _agentPluginRepository;
     private readonly AgentAccessPolicy _agentAccessPolicy;
@@ -31,6 +32,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         IRepository<ChatSession, Guid> chatSessionRepository,
         IRepository<ChatSessionMessage, Guid> chatSessionMessageRepository,
         IRepository<ChatSessionParticipant, Guid> chatSessionParticipantRepository,
+        IRepository<AutomationRun, Guid> automationRunRepository,
         IRepository<Agent, Guid> agentRepository,
         IRepository<AgentPlugin, Guid> agentPluginRepository,
         AgentAccessPolicy agentAccessPolicy,
@@ -41,6 +43,7 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
         _chatSessionRepository = chatSessionRepository;
         _chatSessionMessageRepository = chatSessionMessageRepository;
         _chatSessionParticipantRepository = chatSessionParticipantRepository;
+        _automationRunRepository = automationRunRepository;
         _agentRepository = agentRepository;
         _agentPluginRepository = agentPluginRepository;
     }
@@ -225,6 +228,10 @@ public class ChatSessionAppService : OmniAgentAppService, IChatSessionAppService
     {
         var session = await GetOwnedSessionAsync(id);
 
+        // The session is only soft deleted, so the text copied into its summary has to be cleared.
+        session.Summary = null;
+
+        await _automationRunRepository.DeleteDirectAsync(x => x.ChatSessionId == id);
         await _chatSessionMessageRepository.DeleteAsync(x => x.ChatSessionId == id);
         await _chatSessionParticipantRepository.DeleteAsync(x => x.ChatSessionId == id);
         await _chatSessionRepository.DeleteAsync(session);

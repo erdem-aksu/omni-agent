@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using OmniAgent.Agents;
+using OmniAgent.Chats;
 using OmniAgent.Hubs;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.EventBus.Distributed;
@@ -38,7 +39,7 @@ public class AgentChatService : ISingletonDependency
         Guid agentId,
         Guid sessionId,
         string message,
-        IReadOnlyList<string>? history,
+        IReadOnlyList<ChatHistoryEntry>? history,
         AgentChatAttachmentEto? attachment)
     {
         var connectionId = _connectionManager.GetConnectionId(agentId);
@@ -52,7 +53,8 @@ public class AgentChatService : ISingletonDependency
 
         var client = _hubContext.Clients.Client(connectionId);
 
-        if (history is { Count: > 0 })
+        // An empty history is sent too, so that the agent drops what it was seeded with before.
+        if (history != null)
         {
             await client.SendAsync("SeedChatHistory", sessionId.ToString(), JsonSerializer.Serialize(history));
         }
