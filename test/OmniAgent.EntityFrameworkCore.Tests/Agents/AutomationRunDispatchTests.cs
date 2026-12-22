@@ -1,15 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Localization;
+using NSubstitute;
 using OmniAgent.Clock;
 using OmniAgent.Localization;
 using OmniAgent.Sharing;
 using Shouldly;
 using Volo.Abp.Authorization.Permissions;
+using Volo.Abp.DistributedLocking;
 using Volo.Abp.Domain.Repositories;
 using Xunit;
 
@@ -136,6 +139,24 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         var stored = await GetRunAsync(run.Id);
         stored.Status.ShouldBe(AutomationRunStatus.Running);
         stored.Steps.Single().Status.ShouldBe(AutomationStepStatus.Dispatched);
+    }
+
+    [Fact]
+    public async Task A_result_should_be_applied_after_the_run_state_lock_timed_out()
+    {
+        var run = await QueueRunAsync(Step(1));
+        var handle = Substitute.For<IAbpDistributedLockHandle>();
+        var distributedLock = Substitute.For<IAbpDistributedLock>();
+        distributedLock.TryAcquireAsync(Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(handle, null, handle);
+        var loop = ActivatorUtilities.CreateInstance<AutomationDispatchLoop>(ServiceProvider, Dispatcher, distributedLock);
+
+        await WithUnitOfWorkAsync(() => loop.DispatchOnceAsync());
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Completed);
+        stored.Steps.Single().Result.ShouldBe("done");
+        Dispatcher.Dispatched.Count.ShouldBe(1);
     }
 
     [Fact]

@@ -107,7 +107,7 @@ public class AutomationDispatchLoop : ITransientDependency
                 result = AutomationStepDispatchResult.FromError(ex);
             }
 
-            await ApplyDispatchResultAsync(item.Step, result);
+            await ApplyDispatchResultAsync(item.Step, result, cancellationToken);
         }
 
         return claimed.Count;
@@ -386,9 +386,28 @@ public class AutomationDispatchLoop : ITransientDependency
         return claimed;
     }
 
-    private async Task ApplyDispatchResultAsync(ClaimedStep claimed, AutomationStepDispatchResult result)
+    // The agent reports a result only once, so a busy lock is waited out instead of dropping it.
+    private async Task<IAbpDistributedLockHandle> AcquireLockForResultAsync(ClaimedStep claimed, CancellationToken cancellationToken)
     {
-        await using var stateLock = await _distributedLock.AcquireRunStateAsync();
+        while (true)
+        {
+            try
+            {
+                return await _distributedLock.AcquireRunStateAsync();
+            }
+            catch (TimeoutException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "The result of automation step {StepRunId} is still waiting for the run state lock", claimed.Step.Id);
+            }
+        }
+    }
+
+    private async Task ApplyDispatchResultAsync(
+        ClaimedStep claimed,
+        AutomationStepDispatchResult result,
+        CancellationToken cancellationToken)
+    {
+        await using var stateLock = await AcquireLockForResultAsync(claimed, cancellationToken);
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
 
         var run = await _asyncExecuter.FirstOrDefaultAsync(
