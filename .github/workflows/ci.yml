@@ -19,13 +19,33 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-      - name: Run Agent tests
-        run: dotnet test test/OmniAgent.Agent.Tests/OmniAgent.Agent.Tests.csproj -v q
-      - name: Run Domain tests
-        run: dotnet test test/OmniAgent.Domain.Tests/OmniAgent.Domain.Tests.csproj -v q
-      - name: Run Application tests
-        run: dotnet test test/OmniAgent.Application.Tests/OmniAgent.Application.Tests.csproj -v q
-      - name: Run EntityFrameworkCore tests
-        run: dotnet test test/OmniAgent.EntityFrameworkCore.Tests/OmniAgent.EntityFrameworkCore.Tests.csproj -v q
-      - name: Run Blazor tests
-        run: dotnet test test/OmniAgent.Blazor.Tests/OmniAgent.Blazor.Tests.csproj -v q
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+      - name: Restore
+        run: |
+          for p in Agent Domain Application EntityFrameworkCore Blazor; do
+            dotnet restore "test/OmniAgent.$p.Tests/OmniAgent.$p.Tests.csproj"
+          done
+      - name: Build
+        run: |
+          for p in Agent Domain Application EntityFrameworkCore Blazor; do
+            dotnet build "test/OmniAgent.$p.Tests/OmniAgent.$p.Tests.csproj" --no-restore -v q
+          done
+      - name: Run tests
+        run: |
+          projects=(Agent Domain Application EntityFrameworkCore Blazor)
+          pids=()
+          for p in "${projects[@]}"; do
+            dotnet test "test/OmniAgent.$p.Tests/OmniAgent.$p.Tests.csproj" --no-build -v q &
+            pids+=($!)
+          done
+          failed=()
+          for i in "${!pids[@]}"; do
+            if ! wait "${pids[$i]}"; then
+              failed+=("${projects[$i]}")
+            fi
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "Failed test projects: ${failed[*]}"
+            exit 1
+          fi
