@@ -776,5 +776,7 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
 
             return Task.CompletedTask;
         }
+
+        public Task SendAutomationPausedAsync(Guid userId, string automationName, int failureCount) => Task.CompletedTask;
     }
 }

@@ -77,4 +77,24 @@ public class WorkflowEmailer : IWorkflowEmailer, ITransientDependency
             );
         }
     }
+
+    public async Task SendAutomationPausedAsync(Guid userId, string automationName, int failureCount)
+    {
+        var user = await _userManager.GetByIdAsync(userId);
+
+        await _hangfireJobManager.EnqueueAsync<IEmailSendJob>(
+            new EmailSendJobArgs
+            {
+                TemplateName = OmniAgentEmailTemplates.Automations.Paused,
+                Model = new AutomationPausedEmailModel
+                {
+                    AutomationName = automationName,
+                    FailureCount = failureCount
+                },
+                ToAddress = user.Email,
+                ToName = user.Name ?? user.UserName,
+                UserId = user.Id
+            }
+        );
+    }
 }

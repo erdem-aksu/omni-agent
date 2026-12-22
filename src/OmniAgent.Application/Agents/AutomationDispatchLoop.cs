@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Data;
+using OmniAgent.Emailing;
 using OmniAgent.Localization;
 using OmniAgent.Settings;
 using Volo.Abp.DependencyInjection;
@@ -34,6 +35,7 @@ public class AutomationDispatchLoop : ITransientDependency
     private readonly IStringLocalizer<OmniAgentResource> _localizer;
     private readonly IAbpDistributedLock _distributedLock;
     private readonly IDistributedEventBus _eventBus;
+    private readonly IWorkflowEmailer _workflowEmailer;
     private readonly ILogger<AutomationDispatchLoop> _logger;
 
     public AutomationDispatchLoop(
@@ -50,6 +52,7 @@ public class AutomationDispatchLoop : ITransientDependency
         IStringLocalizer<OmniAgentResource> localizer,
         IAbpDistributedLock distributedLock,
         IDistributedEventBus eventBus,
+        IWorkflowEmailer workflowEmailer,
         ILogger<AutomationDispatchLoop> logger)
     {
         _automationRunRepository = automationRunRepository;
@@ -65,6 +68,7 @@ public class AutomationDispatchLoop : ITransientDependency
         _localizer = localizer;
         _distributedLock = distributedLock;
         _eventBus = eventBus;
+        _workflowEmailer = workflowEmailer;
         _logger = logger;
     }
 
@@ -171,6 +175,7 @@ public class AutomationDispatchLoop : ITransientDependency
         }
 
         var automationIds = expired.Select(x => x.AutomationId).OfType<Guid>().Distinct().ToList();
+        List<PausedAutomation> paused = [];
 
         if (automationIds.Count > 0)
         {
@@ -181,10 +186,11 @@ public class AutomationDispatchLoop : ITransientDependency
                     cancellationToken
                 );
 
-            await PauseOnConsecutiveFailuresAsync(automationIds, cancellationToken);
+            paused = await PauseOnConsecutiveFailuresAsync(automationIds, cancellationToken);
         }
 
         await unitOfWork.CompleteAsync();
+        await NotifyPausedAsync(paused);
 
         if (expired.Count > 0)
         {
@@ -409,13 +415,16 @@ public class AutomationDispatchLoop : ITransientDependency
             .Distinct()
             .ToList();
 
+        List<PausedAutomation> paused = [];
+
         if (failedAutomationIds.Count > 0)
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            await PauseOnConsecutiveFailuresAsync(failedAutomationIds, cancellationToken);
+            paused = await PauseOnConsecutiveFailuresAsync(failedAutomationIds, cancellationToken);
         }
 
         await unitOfWork.CompleteAsync();
+        await NotifyPausedAsync(paused);
 
         foreach (var run in runs.Where(x => x.Status == AutomationRunStatus.Failed))
         {
@@ -570,13 +579,16 @@ public class AutomationDispatchLoop : ITransientDependency
 
         await _automationRunRepository.UpdateAsync(run, autoSave: false);
 
+        List<PausedAutomation> paused = [];
+
         if (automation != null && run.Status == AutomationRunStatus.Failed)
         {
             await unitOfWork.SaveChangesAsync();
-            await PauseOnConsecutiveFailuresAsync([automation.Id]);
+            paused = await PauseOnConsecutiveFailuresAsync([automation.Id]);
         }
 
         await unitOfWork.CompleteAsync();
+        await NotifyPausedAsync(paused);
 
         if (run.Status == AutomationRunStatus.Failed)
         {
@@ -610,14 +622,30 @@ public class AutomationDispatchLoop : ITransientDependency
         }
     }
 
-    private async Task PauseOnConsecutiveFailuresAsync(
+    private async Task NotifyPausedAsync(List<PausedAutomation> paused)
+    {
+        foreach (var automation in paused)
+        {
+            try
+            {
+                await _workflowEmailer.SendAutomationPausedAsync(automation.UserId, automation.Name, automation.FailureCount);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Notifying the owner of paused automation {AutomationId} failed", automation.Id);
+            }
+        }
+    }
+
+    private async Task<List<PausedAutomation>> PauseOnConsecutiveFailuresAsync(
         IReadOnlyCollection<Guid> automationIds,
         CancellationToken cancellationToken = default)
     {
+        var paused = new List<PausedAutomation>();
         var automations = await _asyncExecuter.ToListAsync(
             (await _automationRepository.GetQueryableAsync())
             .Where(x => automationIds.Contains(x.Id) && x.IsActive)
-            .Select(x => new { x.Id, x.MaxConsecutiveFailures }),
+            .Select(x => new { x.Id, x.UserId, x.Name, x.MaxConsecutiveFailures }),
             cancellationToken
         );
 
@@ -654,7 +682,10 @@ public class AutomationDispatchLoop : ITransientDependency
                 .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsActive, false), cancellationToken);
 
             _logger.LogWarning("Paused automation {AutomationId} after {FailureCount} failed runs in a row", automation.Id, threshold);
+            paused.Add(new PausedAutomation(automation.Id, automation.UserId, automation.Name, threshold));
         }
+
+        return paused;
     }
 
     private void FailStepForAccess(AutomationRun run, AutomationStepRun step, string error, DateTime now)
@@ -1143,6 +1174,8 @@ public class AutomationDispatchLoop : ITransientDependency
             GoalCondition = step.GoalCondition,
             MaxGoalRounds = step.MaxGoalRounds
         };
+
+    private sealed record PausedAutomation(Guid Id, Guid UserId, string Name, int FailureCount);
 
     public sealed class ClaimedStep(AutomationRun run, AutomationStepRun step, AgentStepDispatchDto dispatch)
     {

@@ -40,7 +40,7 @@ public class AutomationDispatchWorkerTests : OmniAgentTestBase<OmniAgentTestBase
         var otherStep = CreateClaimedStep();
         var release = new TaskCompletionSource<int>();
         var otherSent = new TaskCompletionSource();
-        var loop = Substitute.For<AutomationDispatchLoop>(new object[14].Select(_ => (object) null!).ToArray());
+        var loop = Substitute.For<AutomationDispatchLoop>(new object[15].Select(_ => (object) null!).ToArray());
         loop.ClaimAsync(Arg.Any<CancellationToken>())
             .Returns(
                 Task.FromResult<List<AutomationDispatchLoop.ClaimedStep>>([longStep]),

@@ -50,5 +50,16 @@ public class OmniAgentTemplateDefinitionProvider : TemplateDefinitionProvider
                 .WithVirtualFilePath("/Emailing/Templates/Nodes/Offline.cshtml", true)
                 .WithRazorEngine()
         );
+
+        context.Add(
+            new TemplateDefinition(
+                    OmniAgentEmailTemplates.Automations.Paused,
+                    displayName: LocalizableString.Create<OmniAgentResource>($"TextTemplate:{OmniAgentEmailTemplates.Automations.Paused}"),
+                    layout: OmniAgentEmailTemplates.Layout,
+                    localizationResource: typeof(OmniAgentResource)
+                )
+                .WithVirtualFilePath("/Emailing/Templates/Automations/Paused.cshtml", true)
+                .WithRazorEngine()
+        );
     }
 }

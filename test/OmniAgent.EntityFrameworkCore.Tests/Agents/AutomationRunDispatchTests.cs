@@ -7,23 +7,30 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Localization;
 using NSubstitute;
+using OmniAgent.BackgroundJobs;
 using OmniAgent.Clock;
+using OmniAgent.Emailing;
+using OmniAgent.Emailing.Models;
 using OmniAgent.Localization;
 using OmniAgent.Sharing;
 using Shouldly;
 using Volo.Abp.Authorization.Permissions;
 using Volo.Abp.DistributedLocking;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.TextTemplating;
 using Xunit;
 
 namespace OmniAgent.Agents;
 
 public class AutomationRunDispatchTests : AutomationRunTestBase
 {
+    private readonly FakeJobManager _jobManager = new();
+
     // The test base allows everything; this class needs the real permission checks for the share test.
     protected override void AfterAddApplication(IServiceCollection services)
     {
         services.Replace(ServiceDescriptor.Transient<IPermissionChecker, PermissionChecker>());
+        services.Replace(ServiceDescriptor.Singleton<IHangfireJobManager>(_jobManager));
     }
 
     [Fact]
@@ -810,9 +817,24 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
 
         await RunToEndAsync(automation);
         (await IsActiveAsync(automation.Id)).ShouldBeTrue();
+        _jobManager.Args.ShouldBeEmpty();
 
         await RunToEndAsync(automation);
         (await IsActiveAsync(automation.Id)).ShouldBeFalse();
+        ShouldHaveNotifiedOwner(automation, 2);
+    }
+
+    [Fact]
+    public async Task The_paused_email_should_render_the_automation_and_the_failure_count()
+    {
+        var body = await ServiceProvider.GetRequiredService<ITemplateRenderer>().RenderAsync(
+            OmniAgentEmailTemplates.Automations.Paused,
+            new AutomationPausedEmailModel { AutomationName = "Morning briefing", FailureCount = 3 },
+            "en"
+        );
+
+        body.ShouldContain("Morning briefing");
+        body.ShouldContain("after 3 failed runs");
     }
 
     [Fact]
@@ -883,6 +905,17 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
 
         Dispatcher.Dispatched.ShouldBeEmpty();
         (await IsActiveAsync(automation.Id)).ShouldBeFalse();
+        ShouldHaveNotifiedOwner(automation, 1);
+    }
+
+    private void ShouldHaveNotifiedOwner(Automation automation, int failureCount)
+    {
+        var args = _jobManager.Args.ShouldHaveSingleItem().ShouldBeOfType<EmailSendJobArgs>();
+        var model = args.Model.ShouldBeOfType<AutomationPausedEmailModel>();
+
+        args.UserId.ShouldBe(automation.UserId);
+        model.AutomationName.ShouldBe(automation.Name);
+        model.FailureCount.ShouldBe(failureCount);
     }
 
     private async Task<Automation> CreateFailureLimitedAutomationAsync(int maxConsecutiveFailures, params AutomationStep[] steps)

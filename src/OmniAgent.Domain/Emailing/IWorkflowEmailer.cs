@@ -11,4 +11,6 @@ public interface IWorkflowEmailer
     Task SendEmailConfirmationAsync(IdentityUser user, string url);
 
     Task SendNodeOfflineAsync(string nodeName, DateTime lastHeartbeatAtUtc);
+
+    Task SendAutomationPausedAsync(Guid userId, string automationName, int failureCount);
 }
