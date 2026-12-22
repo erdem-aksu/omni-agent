@@ -23,7 +23,7 @@ public class AutomationStepExecutor : ITransientDependency
     private const string ToolLimitInstruction =
         "You have reached the tool call limit for this turn. Do not call any more tools. "
         + "Answer the user now with what you have, and say what is left unfinished.";
-    private const string ImageUnavailableNotice = "[An image was attached but could not be viewed, because the model does not accept image input.]";
+    private const string ImageUnavailableNotice = "[An image was attached but could not be viewed by the model.]";
 
     private static readonly HashSet<string> ChatDeliveryFunctions = ["SendMessage", "SendStreamChunk", "SendStreamEnd"];
 
