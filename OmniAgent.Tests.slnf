@@ -1,0 +1,12 @@
+{
+  "solution": {
+    "path": "OmniAgent.slnx",
+    "projects": [
+      "test/OmniAgent.Agent.Tests/OmniAgent.Agent.Tests.csproj",
+      "test/OmniAgent.Application.Tests/OmniAgent.Application.Tests.csproj",
+      "test/OmniAgent.Blazor.Tests/OmniAgent.Blazor.Tests.csproj",
+      "test/OmniAgent.Domain.Tests/OmniAgent.Domain.Tests.csproj",
+      "test/OmniAgent.EntityFrameworkCore.Tests/OmniAgent.EntityFrameworkCore.Tests.csproj"
+    ]
+  }
+}

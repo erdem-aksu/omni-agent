@@ -22,48 +22,28 @@ jobs:
           cache: true
           cache-dependency-path: Directory.Packages.props
       - name: Restore
-        run: |
-          for p in Agent Domain Application EntityFrameworkCore Blazor; do
-            dotnet restore "test/OmniAgent.$p.Tests/OmniAgent.$p.Tests.csproj"
-          done
+        run: dotnet restore OmniAgent.Tests.slnf
       - name: Build
-        run: |
-          for p in Agent Domain Application EntityFrameworkCore Blazor; do
-            dotnet build "test/OmniAgent.$p.Tests/OmniAgent.$p.Tests.csproj" --no-restore -v q
-          done
+        run: dotnet build OmniAgent.Tests.slnf --no-restore -v q
       - name: Run tests
-        run: |
-          projects=(Agent Domain Application EntityFrameworkCore Blazor)
-          pids=()
-          for p in "${projects[@]}"; do
-            dotnet test "test/OmniAgent.$p.Tests/OmniAgent.$p.Tests.csproj" --no-build -v q --logger "trx;LogFileName=$p.trx" --results-directory artifacts/test-results &
-            pids+=($!)
-          done
-          failed=()
-          for i in "${!pids[@]}"; do
-            if ! wait "${pids[$i]}"; then
-              failed+=("${projects[$i]}")
-            fi
-          done
-          if [ ${#failed[@]} -gt 0 ]; then
-            echo "Failed test projects: ${failed[*]}"
-            exit 1
-          fi
+        run: dotnet test OmniAgent.Tests.slnf --no-build -v q --logger trx --results-directory artifacts/test-results
       - name: Test summary
         if: always()
         continue-on-error: true
         run: |
           attr() { grep -o " $2=\"[0-9]*\"" <<< "$1" | grep -o '[0-9]*' || true; }
+          shopt -s nullglob
+          trx_files=(artifacts/test-results/*.trx)
           {
             echo "### Test results"
             echo "| Project | Passed | Failed | Skipped |"
             echo "| --- | ---: | ---: | ---: |"
-            for p in Agent Domain Application EntityFrameworkCore Blazor; do
-              counters=$(grep -o -m1 '<Counters[^>]*>' "artifacts/test-results/$p.trx" 2>/dev/null || true)
-              if [ -z "$counters" ]; then
-                echo "| $p | no results | no results | no results |"
-                continue
-              fi
-              echo "| $p | $(attr "$counters" passed) | $(attr "$counters" failed) | $(attr "$counters" notExecuted) |"
+            if [ ${#trx_files[@]} -eq 0 ]; then
+              echo "| no results | no results | no results | no results |"
+            fi
+            for trx in "${trx_files[@]}"; do
+              counters=$(grep -o -m1 '<Counters[^>]*>' "$trx" || true)
+              name=$(grep -o -m1 'codeBase="[^"]*"' "$trx" | sed -E 's/.*[\\/]OmniAgent\.(.*)\.Tests\.dll"/\1/' || true)
+              echo "| $name | $(attr "$counters" passed) | $(attr "$counters" failed) | $(attr "$counters" notExecuted) |"
             done
           } >> "$GITHUB_STEP_SUMMARY"
