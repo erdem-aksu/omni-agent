@@ -236,12 +236,22 @@ public class AutomationDispatchLoop : ITransientDependency
 
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
 
+        var allRuns = await _automationRunRepository.GetQueryableAsync();
+
+        // The replies of an agent in one chat session share a stream, so its chat runs wait for the earlier ones.
         var runIds = await _asyncExecuter.ToListAsync(
             (from step in await _automationStepRunRepository.GetQueryableAsync()
-             join run in await _automationRunRepository.GetQueryableAsync() on step.AutomationRunId equals run.Id
+             join run in allRuns on step.AutomationRunId equals run.Id
              where step.Status == AutomationStepStatus.Pending
                    && step.NextAttemptTime <= now
                    && (run.Status == AutomationRunStatus.Pending || run.Status == AutomationRunStatus.Running || run.Status == AutomationRunStatus.Waiting)
+                   && (run.ChatSessionId == null
+                       || !allRuns.Any(
+                           x => x.ChatSessionId == run.ChatSessionId
+                                && x.StartTime < run.StartTime
+                                && (x.Status == AutomationRunStatus.Pending || x.Status == AutomationRunStatus.Running || x.Status == AutomationRunStatus.Waiting)
+                                && x.Steps.Any(s => s.TargetAgentId == step.TargetAgentId)
+                       ))
              orderby step.NextAttemptTime, step.AutomationRunId
              select step.AutomationRunId)
             .Take(AutomationRunLimits.DispatchBatchSize)

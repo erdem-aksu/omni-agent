@@ -67,6 +67,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
 
         using (var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true))
         {
+            // Newest first, so cancelling the running one does not let a queued one start.
             runIds = await _asyncExecuter.ToListAsync(
                 (await _automationRunRepository.GetQueryableAsync())
                 .Where(
@@ -76,6 +77,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
                              || x.Status == AutomationRunStatus.Running
                              || x.Status == AutomationRunStatus.Waiting)
                 )
+                .OrderByDescending(x => x.StartTime)
                 .Select(x => x.Id),
                 cancellationToken
             );

@@ -23,5 +23,7 @@ public interface IAgentWebChatPlugin : IAgentPlugin
 
     Task<IReadOnlyList<ChatHistoryEntry>> GetSeededHistoryAsync(string sessionId);
 
+    void AddToSeededHistory(string sessionId, string message, string reply);
+
     Task SaveHistorySummaryAsync(string sessionId, string summary, Guid lastMessageId);
 }

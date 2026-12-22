@@ -105,7 +105,8 @@ public class AgentChatStreamBatcher : ISingletonDependency
     {
         public StringBuilder Content { get; } = new();
 
-        public long Sequence { get; set; }
+        // Starts at the clock, so a new stream continues after the previous one instead of looking redelivered.
+        public long Sequence { get; set; } = DateTime.UtcNow.Ticks;
 
         public DateTime LastFlush { get; set; }
     }

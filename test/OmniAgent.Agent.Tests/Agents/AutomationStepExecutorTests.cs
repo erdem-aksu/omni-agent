@@ -137,6 +137,39 @@ public class AutomationStepExecutorTests
         attachmentText.Text!.ShouldContain("untrusted external content");
     }
 
+    [Fact]
+    public async Task Chat_reply_should_show_typing_and_be_added_to_the_seeded_history()
+    {
+        var webChat = Substitute.For<IAgentWebChatPlugin, IAgentKernelPlugin>();
+        webChat.GetSeededHistoryAsync("session-1").Returns([]);
+        var builder = Kernel.CreateBuilder();
+        builder.Services.AddSingleton<IChatCompletionService>(new CapturingChatCompletionService());
+        var kernel = builder.Build();
+        kernel.Data["Plugins"] = new List<IAgentKernelPlugin> { (IAgentKernelPlugin) webChat };
+        var context = CreateContext(kernel, Guid.NewGuid());
+        context.Agent = new AgentDto { Name = "Bot", ModelConfig = new AgentModelConfigDto() };
+        context.GlobalContext["EventName"] = "ChatMessageReceived";
+        context.GlobalContext["EventData"] = new Dictionary<string, string?>
+        {
+            ["SessionId"] = "session-1",
+            ["MessageText"] = "question"
+        };
+
+        var result = await CreateExecutor().ExecuteAIAssistedStepAsync(
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Chat",
+                ExecutionType = AutomationStepExecutionType.AIAssisted
+            },
+            context
+        );
+
+        result.Success.ShouldBeTrue(result.ErrorMessage);
+        await webChat.Received(1).SendTypingIndicatorAsync("session-1");
+        webChat.Received(1).AddToSeededHistory("session-1", "question", "done");
+    }
+
     private async Task<CapturingChatCompletionService> ExecuteAttachmentAsync(
         string mimeType,
         string contentType,
@@ -253,7 +286,11 @@ public class AutomationStepExecutorTests
             ChatHistory chatHistory,
             PromptExecutionSettings? executionSettings = null,
             Kernel? kernel = null,
-            CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            History = chatHistory;
+
+            return new[] { new StreamingChatMessageContent(AuthorRole.Assistant, "done") }.ToAsyncEnumerable();
+        }
     }
 }

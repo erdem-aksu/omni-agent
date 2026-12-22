@@ -93,7 +93,7 @@ public class ChatRunTests : AutomationRunTestBase
     }
 
     [Fact]
-    public async Task A_second_message_in_a_session_should_run_next_to_the_first()
+    public async Task A_second_message_in_a_session_should_run_after_the_first()
     {
         var agents = await CreateAgentsAsync(1);
         var sessionId = Guid.NewGuid();
@@ -104,7 +104,50 @@ public class ChatRunTests : AutomationRunTestBase
         await DispatchOnceAsync();
 
         (await GetRunAsync(first!.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
-        (await GetRunAsync(second!.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+        (await GetRunAsync(second!.Id)).Status.ShouldBe(AutomationRunStatus.Pending);
+
+        await DispatchOnceAsync();
+
+        (await GetRunAsync(second.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task Messages_to_other_agents_or_sessions_should_not_wait_for_each_other()
+    {
+        var agents = await CreateAgentsAsync(2);
+        var sessionId = Guid.NewGuid();
+        var starter = ServiceProvider.GetRequiredService<IAutomationRunStarter>();
+        await starter.StartChatAsync(CreateChatInput(agents[0].Id, sessionId));
+        await starter.StartChatAsync(CreateChatInput(agents[1].Id, sessionId));
+        await starter.StartChatAsync(CreateChatInput(agents[0].Id, Guid.NewGuid()));
+
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_chat_session_should_cancel_the_queued_messages_too()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var sessionId = Guid.NewGuid();
+        var starter = ServiceProvider.GetRequiredService<IAutomationRunStarter>();
+        var first = await starter.StartChatAsync(CreateChatInput(agents[0].Id, sessionId));
+        var second = await starter.StartChatAsync(CreateChatInput(agents[0].Id, sessionId));
+
+        Dispatcher.Handler = async _ =>
+        {
+            await CreateCanceller().CancelChatSessionRunsAsync(sessionId, agents[0].Id);
+
+            return Failed();
+        };
+
+        await DispatchOnceAsync();
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.ShouldHaveSingleItem();
+        (await GetRunAsync(first!.Id)).Status.ShouldBe(AutomationRunStatus.Cancelled);
+        (await GetRunAsync(second!.Id)).Status.ShouldBe(AutomationRunStatus.Cancelled);
     }
 
     [Theory]

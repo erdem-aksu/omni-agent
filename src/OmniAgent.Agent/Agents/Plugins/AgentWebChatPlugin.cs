@@ -238,6 +238,32 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
         return Task.FromResult(history);
     }
 
+    // The next queued message was seeded before this reply existed, so the finished turn is added to its history.
+    public void AddToSeededHistory(string sessionId, string message, string reply) =>
+        _seededHistories.AddOrUpdate(
+            ResolveSessionId(sessionId),
+            _ => AppendTurn([], message, reply),
+            (_, history) => AppendTurn(history, message, reply)
+        );
+
+    private static List<ChatHistoryEntry> AppendTurn(List<ChatHistoryEntry> history, string message, string reply)
+    {
+        var result = history.ToList();
+        var userText = $"User: {message}";
+
+        if (result.All(x => x.Text != userText))
+        {
+            result.Add(new ChatHistoryEntry(Guid.Empty, userText));
+        }
+
+        if (!result.Any(x => x.Text.StartsWith("Assistant", StringComparison.Ordinal) && x.Text.EndsWith(reply, StringComparison.Ordinal)))
+        {
+            result.Add(new ChatHistoryEntry(Guid.Empty, $"Assistant: {reply}"));
+        }
+
+        return result;
+    }
+
     private static string ResolveSessionId(string? sessionId)
     {
         var current = ChatExecutionContext.Current?.SessionId;

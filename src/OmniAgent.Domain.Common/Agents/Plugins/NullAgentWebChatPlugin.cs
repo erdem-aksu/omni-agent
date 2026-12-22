@@ -67,6 +67,10 @@ public class NullAgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAge
         throw new NotImplementedException();
     }
 
+    public void AddToSeededHistory(string sessionId, string message, string reply)
+    {
+    }
+
     public Task SaveHistorySummaryAsync(string sessionId, string summary, Guid lastMessageId) => Task.CompletedTask;
 
     public Task<IReadOnlyList<ChatHistoryEntry>> GetSeededHistoryAsync(string sessionId) =>

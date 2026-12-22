@@ -35,7 +35,20 @@ public class AgentChatStreamBatcherTests
 
         _events.Select(x => x.Type).ShouldBe([AgentChatEventType.ChatStreamChunk, AgentChatEventType.ChatStreamEnd]);
         _events[0].Content.ShouldBe("Hello!");
-        _events.Select(x => x.Sequence).ShouldBe([1, 2]);
+        _events[1].Sequence.ShouldBe(_events[0].Sequence + 1);
+    }
+
+    [Fact]
+    public async Task A_new_stream_should_continue_after_the_sequence_of_the_previous_one()
+    {
+        await _batcher.AppendAsync(_agentId, _sessionId, "first");
+        await _batcher.CompleteAsync(_agentId, _sessionId);
+        await _batcher.AppendAsync(_agentId, _sessionId, "second");
+        await _batcher.CompleteAsync(_agentId, _sessionId);
+
+        _events.Select(x => x.Content).ShouldBe(["first", null, "second", null]);
+        _events.Select(x => x.Sequence).ShouldBeInOrder(SortDirection.Ascending);
+        _events.Select(x => x.Sequence).ShouldBeUnique();
     }
 
     [Fact]
@@ -48,7 +61,7 @@ public class AgentChatStreamBatcherTests
         await batcher.CompleteAsync(_agentId, _sessionId);
 
         _events.Select(x => x.Content).ShouldBe(["a", "b", null]);
-        _events.Select(x => x.Sequence).ShouldBe([1, 2, 3]);
+        _events.Select(x => x.Sequence - _events[0].Sequence).ShouldBe([0, 1, 2]);
     }
 
     [Fact]
@@ -61,7 +74,9 @@ public class AgentChatStreamBatcherTests
         await _batcher.CompleteAsync(_agentId, _sessionId);
         await _batcher.CompleteAsync(otherAgentId, _sessionId);
 
-        _events.Select(x => x.Sequence).ShouldBe([1, 2, 1, 2]);
+        _events.Select(x => x.AgentId).ShouldBe([_agentId, _agentId, otherAgentId, otherAgentId]);
+        _events[1].Sequence.ShouldBe(_events[0].Sequence + 1);
+        _events[3].Sequence.ShouldBe(_events[2].Sequence + 1);
     }
 
     private sealed class FastFlushBatcher : AgentChatStreamBatcher

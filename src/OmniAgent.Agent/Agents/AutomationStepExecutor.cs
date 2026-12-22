@@ -168,6 +168,9 @@ public class AutomationStepExecutor : ITransientDependency
 
             if (isChat)
             {
+                // A queued message starts after the previous reply cleared the indicator that Stop depends on.
+                await historyPlugin.SendTypingIndicatorAsync(historySessionId);
+
                 var seededHistory = await historyPlugin.GetSeededHistoryAsync(historySessionId);
                 var headerTokens = ModelContextBudget.EstimateTokens(systemPrompt) + ModelContextBudget.EstimateTokens(taskPrompt);
                 var budget = ModelContextBudget.GetEffectiveInputBudget(context.Agent.ModelConfig);
@@ -362,6 +365,13 @@ public class AutomationStepExecutor : ITransientDependency
                 {
                     // ignore
                 }
+            }
+
+            if (resultText.Length > 0 && TryGetWebChatTarget(step, context, out var repliedSessionId, out var repliedPlugin))
+            {
+                var eventData = context.GlobalContext.GetValueOrDefaultAs("EventData", new Dictionary<string, string?>());
+
+                repliedPlugin.AddToSeededHistory(repliedSessionId, eventData.GetValueOrDefault("MessageText") ?? string.Empty, resultText);
             }
 
             var stepResult = StepExecutionResult.CreateSuccess(resultText);
