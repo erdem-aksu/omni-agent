@@ -14,6 +14,7 @@ using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Agents.Plugins.Providers;
+using OmniAgent.Blazor.Components.Pages.Automations;
 using OmniAgent.Blazor.Components.Shared;
 using OmniAgent.Data;
 using OmniAgent.Localization;
@@ -24,7 +25,7 @@ using Volo.Abp.ObjectMapping;
 using Volo.Abp.Security.Encryption;
 using Xunit;
 
-namespace OmniAgent.Blazor.Components.Pages.Automations;
+namespace OmniAgent.Components.Automations;
 
 public class AutomationUpsertEditorTests : AutomationComponentTestBase
 {

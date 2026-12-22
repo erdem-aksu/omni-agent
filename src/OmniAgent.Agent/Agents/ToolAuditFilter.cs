@@ -6,11 +6,10 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
-using OmniAgent.Agents;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.DataMasking;
 
-namespace OmniAgent.Agent.Agents;
+namespace OmniAgent.Agents;
 
 public class ToolAuditFilter : IFunctionInvocationFilter
 {

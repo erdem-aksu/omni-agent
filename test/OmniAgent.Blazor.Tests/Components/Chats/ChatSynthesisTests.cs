@@ -14,10 +14,11 @@ using Microsoft.Extensions.Logging;
 using MudBlazor;
 using NSubstitute;
 using OmniAgent.Agents;
-using OmniAgent.Blazor.Components.Pages.Automations;
+using OmniAgent.Blazor.Components.Pages;
 using OmniAgent.Blazor.Helpers;
 using OmniAgent.Blazor.Services;
 using OmniAgent.Chats;
+using OmniAgent.Components.Automations;
 using OmniAgent.Data;
 using OmniAgent.Localization;
 using OmniAgent.Sharing;
@@ -33,7 +34,7 @@ using Volo.Abp.Uow;
 using Volo.Abp.Users;
 using Xunit;
 
-namespace OmniAgent.Blazor.Components.Pages.Chats;
+namespace OmniAgent.Components.Chats;
 
 public class ChatSynthesisTests : AutomationComponentTestBase
 {

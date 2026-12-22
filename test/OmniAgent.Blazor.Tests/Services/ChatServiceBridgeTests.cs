@@ -6,6 +6,7 @@ using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using OmniAgent.Agents;
+using OmniAgent.Blazor.Services;
 using OmniAgent.Chats;
 using OmniAgent.Localization;
 using Shouldly;
@@ -15,7 +16,7 @@ using Volo.Abp.Threading;
 using Volo.Abp.Uow;
 using Xunit;
 
-namespace OmniAgent.Blazor.Services;
+namespace OmniAgent.Services;
 
 public class ChatServiceBridgeTests
 {

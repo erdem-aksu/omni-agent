@@ -11,7 +11,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
 using NSubstitute;
-using OmniAgent.Agent.Agents;
 using OmniAgent.Agents.Execution;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Agents.Plugins.Providers;

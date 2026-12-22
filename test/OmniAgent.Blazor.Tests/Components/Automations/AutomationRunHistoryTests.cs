@@ -6,11 +6,12 @@ using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using NSubstitute;
 using OmniAgent.Agents;
+using OmniAgent.Blazor.Components.Pages.Automations;
 using OmniAgent.Data;
 using Shouldly;
 using Xunit;
 
-namespace OmniAgent.Blazor.Components.Pages.Automations;
+namespace OmniAgent.Components.Automations;
 
 public class AutomationRunHistoryTests : AutomationComponentTestBase
 {

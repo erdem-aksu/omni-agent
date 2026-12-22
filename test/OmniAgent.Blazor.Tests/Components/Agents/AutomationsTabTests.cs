@@ -3,10 +3,11 @@ using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using OmniAgent.Agents;
-using OmniAgent.Blazor.Components.Pages.Automations;
+using OmniAgent.Blazor.Components.Pages.Agents;
+using OmniAgent.Components.Automations;
 using Xunit;
 
-namespace OmniAgent.Blazor.Components.Pages.Agents;
+namespace OmniAgent.Components.Agents;
 
 public class AutomationsTabTests : AutomationComponentTestBase
 {

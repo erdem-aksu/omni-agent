@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
 using NSubstitute;
-using OmniAgent.Agent.Agents;
 using Shouldly;
 using Xunit;
 

@@ -4,12 +4,11 @@ using System.Linq;
 using System.Threading.Tasks;
 using NSubstitute;
 using OmniAgent.Agents;
-using OmniAgent.Services;
 using Shouldly;
 using Volo.Abp.EventBus.Distributed;
 using Xunit;
 
-namespace OmniAgent.Blazor.Services;
+namespace OmniAgent.Services;
 
 public class AgentChatStreamBatcherTests
 {

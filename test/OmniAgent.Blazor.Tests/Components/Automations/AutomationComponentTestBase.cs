@@ -21,7 +21,7 @@ using Volo.Abp.Timing;
 using Volo.Abp.Users;
 using Xunit;
 
-namespace OmniAgent.Blazor.Components.Pages.Automations;
+namespace OmniAgent.Components.Automations;
 
 public abstract class AutomationComponentTestBase : BunitContext, IAsyncLifetime
 {

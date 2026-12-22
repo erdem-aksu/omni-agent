@@ -2,11 +2,12 @@ using System;
 using System.Threading.Tasks;
 using NSubstitute;
 using OmniAgent.Agents;
+using OmniAgent.Blazor.Services;
 using Shouldly;
 using Volo.Abp.EventBus.Distributed;
 using Xunit;
 
-namespace OmniAgent.Blazor.Services;
+namespace OmniAgent.Services;
 
 public class AgentMcpStdioTestBridgeTests
 {

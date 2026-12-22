@@ -5,12 +5,13 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using OmniAgent.Agents;
 using Shouldly;
 using Volo.Abp.Caching;
 using Volo.Abp.DistributedLocking;
 using Xunit;
 
-namespace OmniAgent.Agents;
+namespace OmniAgent.Services;
 
 public class AgentPresenceStoreTests
 {

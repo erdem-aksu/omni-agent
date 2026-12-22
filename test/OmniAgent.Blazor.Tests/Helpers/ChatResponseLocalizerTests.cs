@@ -1,9 +1,10 @@
 using Microsoft.Extensions.Localization;
 using NSubstitute;
+using OmniAgent.Blazor.Helpers;
 using Shouldly;
 using Xunit;
 
-namespace OmniAgent.Blazor.Helpers;
+namespace OmniAgent.Helpers;
 
 public class ChatResponseLocalizerTests
 {

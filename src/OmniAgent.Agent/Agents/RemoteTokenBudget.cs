@@ -1,10 +1,9 @@
 using System;
 using System.Threading.Tasks;
-using OmniAgent.Agents;
 using OmniAgent.Agents.Budget;
 using Volo.Abp.DependencyInjection;
 
-namespace OmniAgent.Agent.Agents;
+namespace OmniAgent.Agents;
 
 // The server takes the agent from the client token, so the id is not sent.
 public class RemoteTokenBudget : ITokenBudget, ITransientDependency

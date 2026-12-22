@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MudBlazor;
 using MudBlazor.Services;
 using NSubstitute;
+using OmniAgent.Blazor.Components.Shared;
 using OmniAgent.Blazor.Services;
 using OmniAgent.Sharing;
 using Shouldly;
@@ -23,7 +24,7 @@ using Volo.Abp.Timing;
 using Volo.Abp.Users;
 using Xunit;
 
-namespace OmniAgent.Blazor.Components.Shared;
+namespace OmniAgent.Components.Shared;
 
 public class ResourceShareModalTests : BunitContext, IAsyncLifetime
 {
