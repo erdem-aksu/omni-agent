@@ -106,6 +106,22 @@ public class AutomationDelegateServiceTests
     }
 
     [Fact]
+    public async Task Delegate_step_should_time_out_before_its_own_step_timeout()
+    {
+        var step = CreateStep(Guid.NewGuid());
+        step.TimeoutSeconds = 30;
+        _messaging
+            .DelegateAutomationStepAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(new AutomationDelegationResult { Success = true, Result = "done" });
+
+        await _service.ExecuteStepAsync(step, CreateContext(), CancellationToken.None);
+
+        await _messaging
+            .Received(1)
+            .DelegateAutomationStepAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<int>(), 25, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Delegate_step_should_stop_a_delegation_loop_at_the_max_depth()
     {
         var context = CreateContext(new Dictionary<string, string?> { ["Depth"] = AgentDelegationLimits.MaxDepth.ToString() });

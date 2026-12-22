@@ -967,16 +967,22 @@ public class AutomationDispatchLoop : ITransientDependency
 
     // A dispatched step may retry and run goal rounds before it reports, so its lease covers every
     // attempt; the run deadline still closes the run when the whole budget is spent.
-    private static int ResolveLeaseSeconds(AutomationStepRun step, Automation? automation)
+    private static int ResolveLeaseSeconds(AutomationStepRun step, Automation? automation) =>
+        ResolveAttemptsSeconds(step, automation) + AutomationRunLimits.DispatchedLeaseGraceSeconds;
+
+    private static int ResolveAttemptsSeconds(AutomationStepRun step, Automation? automation)
     {
         var stepTimeout = Math.Min(step.TimeoutSeconds ?? AgentRunLimits.MaxStepTimeoutSeconds, AgentRunLimits.MaxStepTimeoutSeconds);
         var goalRounds = string.IsNullOrWhiteSpace(step.Step.GoalCondition)
             ? 0
             : Math.Clamp(step.Step.MaxGoalRounds ?? 1, 1, AgentRunLimits.MaxStepIterations);
-        var attempts = 1L + Math.Max(automation?.MaxRetries ?? 0, 0) + goalRounds;
+        var retries = Math.Max(automation?.MaxRetries ?? 0, 0);
+        var attempts = 1L + retries + goalRounds;
 
-        return (int) Math.Min(stepTimeout * attempts, AgentRunLimits.MaxStepTimeoutSeconds * 10L)
-               + AutomationRunLimits.DispatchedLeaseGraceSeconds;
+        // The agent waits 2, 4, 8... seconds before each retry.
+        var retryDelays = Math.Pow(2, retries + 1) - 2;
+
+        return (int) Math.Min(stepTimeout * attempts + retryDelays, AgentRunLimits.MaxStepTimeoutSeconds * 10L);
     }
 
     private static AgentStepDispatchDto CreateDispatch(
@@ -1054,7 +1060,7 @@ public class AutomationDispatchLoop : ITransientDependency
             PreviousStepResults = previousResults,
             MaxModelRequestsPerStep = run.MaxModelRequestsPerStep,
             DryRun = run.IsDryRun,
-            TimeoutSeconds = Math.Min(remainingSeconds, step.TimeoutSeconds ?? remainingSeconds)
+            TimeoutSeconds = Math.Min(remainingSeconds, ResolveAttemptsSeconds(step, automation))
         };
     }
 

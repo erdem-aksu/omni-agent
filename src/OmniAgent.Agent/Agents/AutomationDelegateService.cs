@@ -80,7 +80,7 @@ public class AutomationDelegateService : ITransientDependency
             return StepExecutionResult.CreateFailure(_localizer["AgentTaskMaxDepthExceeded", AgentDelegationLimits.MaxDepth]);
         }
 
-        var timeoutSeconds = ResolveTimeoutSeconds(context);
+        var timeoutSeconds = ResolveTimeoutSeconds(step, context);
 
         var delegation = await messaging.DelegateAutomationStepAsync(
             targetAgentId,
@@ -97,17 +97,18 @@ public class AutomationDelegateService : ITransientDependency
         return result;
     }
 
-    private int ResolveTimeoutSeconds(AutomationExecutionContext context)
+    private int ResolveTimeoutSeconds(AutomationStepDto step, AutomationExecutionContext context)
     {
         if (context.Automation.Timeout is not { TotalSeconds: > 0 } timeout)
         {
             return AgentDelegationLimits.DefaultTimeoutSeconds;
         }
 
-        var remaining = timeout - (_clock.Now - context.ExecutionStartTime);
+        var remaining = (timeout - (_clock.Now - context.ExecutionStartTime)).TotalSeconds;
+        var available = Math.Min(remaining, step.TimeoutSeconds ?? remaining);
 
-        // Keep a margin so the step reports its own timeout with the target run ids before the run timeout cancels it.
-        return (int) Math.Clamp(remaining.TotalSeconds - 5, 1, AgentDelegationLimits.MaxTimeoutSeconds);
+        // Keep a margin so the step reports its own timeout with the target run ids before the step or run timeout cancels it.
+        return (int) Math.Clamp(available - 5, 1, AgentDelegationLimits.MaxTimeoutSeconds);
     }
 
     private StepExecutionResult CreateResult(AutomationDelegationResult delegation, int timeoutSeconds)

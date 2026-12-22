@@ -159,6 +159,40 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         Dispatcher.Dispatched.Count.ShouldBe(1);
     }
 
+    [Theory]
+    [InlineData(0, null, 60)]
+    [InlineData(2, null, 186)]
+    [InlineData(2, 3, 366)]
+    public async Task Dispatch_timeout_should_cover_every_retry_and_goal_round(int maxRetries, int? maxGoalRounds, int expectedSeconds)
+    {
+        var agents = await CreateAgentsAsync(1);
+        var step = Step(1);
+        step.TimeoutSeconds = 60;
+        step.GoalCondition = maxGoalRounds == null ? null : "true";
+        step.MaxGoalRounds = maxGoalRounds;
+        var automation = await CreateAutomationAsync(agents[0].Id, null, null, step);
+        automation.MaxRetries = maxRetries;
+        await WithUnitOfWorkAsync(() => Automations.UpdateAsync(automation, autoSave: true));
+        await StartRunAsync(automation);
+
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.ShouldHaveSingleItem().TimeoutSeconds.ShouldBe(expectedSeconds);
+    }
+
+    [Fact]
+    public async Task Dispatch_timeout_should_not_exceed_the_run_deadline()
+    {
+        var step = Step(1);
+        step.TimeoutSeconds = 60;
+        var run = await QueueRunAsync(step);
+        await SetRunAsync(run.Id, x => x.DeadlineUtc = DateTime.UtcNow.AddSeconds(30));
+
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.ShouldHaveSingleItem().TimeoutSeconds.ShouldBeLessThanOrEqualTo(30);
+    }
+
     [Fact]
     public async Task Offline_target_should_retry_with_increasing_backoff()
     {
