@@ -1040,7 +1040,7 @@ public class AutomationDispatchLoop : ITransientDependency
             RunId = step.AgentRunId,
             ParentRunId = run.Id,
             Step = MapStep(step.Step),
-            Automation = MapAutomation(run, automation),
+            Automation = MapAutomation(run, step, automation),
             TriggerEventName = run.TriggerEventName,
             TriggerEventData = run.TriggerEventData,
             TriggerParameters = run.TriggerParameters,
@@ -1058,7 +1058,9 @@ public class AutomationDispatchLoop : ITransientDependency
         };
     }
 
-    private static AutomationDto MapAutomation(AutomationRun run, Automation? automation) =>
+    // The agent enforces the limits per step, so it gets what is left of the run budget. A compensation
+    // keeps the full limits because it still runs when the failed step spent the budget.
+    private static AutomationDto MapAutomation(AutomationRun run, AutomationStepRun step, Automation? automation) =>
         new()
         {
             Id = automation?.Id ?? run.ChatSessionId ?? run.Id,
@@ -1072,8 +1074,8 @@ public class AutomationDispatchLoop : ITransientDependency
             ContinueOnStepFailure = automation?.ContinueOnStepFailure ?? false,
             MaxRetries = automation?.MaxRetries ?? 0,
             Timeout = automation?.Timeout,
-            MaxTokens = run.MaxTokens,
-            MaxToolCalls = run.MaxToolCalls,
+            MaxTokens = step.IsCompensation ? run.MaxTokens : run.MaxTokens - (run.TokensUsed ?? 0),
+            MaxToolCalls = step.IsCompensation ? run.MaxToolCalls : run.MaxToolCalls - run.ToolCallCount,
             MaxModelRequestsPerStep = run.MaxModelRequestsPerStep,
             MaxConsecutiveFailures = automation?.MaxConsecutiveFailures,
             IsActive = true,

@@ -700,6 +700,30 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         stored.Status.ShouldBe(AutomationRunStatus.Failed);
         stored.ErrorMessage.ShouldBe("boom");
         stored.Steps.Single(x => x.Order == 2).Status.ShouldBe(AutomationStepStatus.Completed);
+        Dispatcher.Dispatched.Single(x => x.Step.Order == 2).Automation.MaxTokens.ShouldBe(10);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_send_only_the_remaining_budget_to_the_agent()
+    {
+        var run = await QueueRunAsync(Step(1));
+
+        await SetRunAsync(
+            run.Id,
+            x =>
+            {
+                x.MaxTokens = 10;
+                x.TokensUsed = 7;
+                x.MaxToolCalls = 5;
+                x.ToolCallCount = 4;
+            }
+        );
+
+        await DispatchOnceAsync();
+
+        var automation = Dispatcher.Dispatched.ShouldHaveSingleItem().Automation;
+        automation.MaxTokens.ShouldBe(3);
+        automation.MaxToolCalls.ShouldBe(1);
     }
 
     [Fact]
