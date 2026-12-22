@@ -159,6 +159,44 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         Dispatcher.Dispatched.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task A_result_should_be_applied_after_a_transient_error()
+    {
+        var run = await QueueRunAsync(Step(1));
+        var handle = Substitute.For<IAbpDistributedLockHandle>();
+        var distributedLock = Substitute.For<IAbpDistributedLock>();
+        distributedLock.TryAcquireAsync(Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(_ => handle, _ => throw new InvalidOperationException("connection lost"), _ => handle);
+        var loop = ActivatorUtilities.CreateInstance<AutomationDispatchLoop>(ServiceProvider, Dispatcher, distributedLock);
+
+        await WithUnitOfWorkAsync(() => loop.DispatchOnceAsync());
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Completed);
+        stored.Steps.Single().Result.ShouldBe("done");
+        Dispatcher.Dispatched.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_result_should_be_applied_once_when_the_error_follows_the_commit()
+    {
+        var run = await QueueRunAsync(Step(1), Step(2));
+        var handle = Substitute.For<IAbpDistributedLockHandle>();
+        var failingHandle = Substitute.For<IAbpDistributedLockHandle>();
+        failingHandle.DisposeAsync().Returns(_ => throw new InvalidOperationException("connection lost"));
+        var distributedLock = Substitute.For<IAbpDistributedLock>();
+        distributedLock.TryAcquireAsync(Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(handle, failingHandle, handle);
+        var loop = ActivatorUtilities.CreateInstance<AutomationDispatchLoop>(ServiceProvider, Dispatcher, distributedLock);
+
+        await WithUnitOfWorkAsync(() => loop.DispatchOnceAsync());
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Running);
+        stored.Steps.Single(x => x.Order == 1).Status.ShouldBe(AutomationStepStatus.Completed);
+        stored.Steps.Single(x => x.Order == 2).Status.ShouldBe(AutomationStepStatus.Pending);
+    }
+
     [Theory]
     [InlineData(0, null, 60)]
     [InlineData(2, null, 186)]

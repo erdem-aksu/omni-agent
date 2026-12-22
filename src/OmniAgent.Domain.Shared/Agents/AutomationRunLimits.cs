@@ -25,4 +25,6 @@ public static class AutomationRunLimits
     public const int MaxTriggerValueLength = 4000;
 
     public static readonly int[] OfflineRetryDelaysSeconds = [5, 10, 30, 60];
+
+    public static readonly int[] ResultRetryDelaysSeconds = [1, 5, 15, 30];
 }

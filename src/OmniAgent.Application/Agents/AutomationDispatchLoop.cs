@@ -111,7 +111,7 @@ public class AutomationDispatchLoop : ITransientDependency
                 result = AutomationStepDispatchResult.FromError(ex);
             }
 
-            await ApplyDispatchResultAsync(item.Step, result, cancellationToken);
+            await ApplyDispatchResultWithRetryAsync(item.Step, result, cancellationToken);
         }
 
         return claimed.Count;
@@ -439,6 +439,31 @@ public class AutomationDispatchLoop : ITransientDependency
                 _logger.LogWarning(ex, "The result of automation step {StepRunId} is still waiting for the run state lock", claimed.Step.Id);
             }
         }
+    }
+
+    // Applying again is safe: a result that was already saved no longer matches a dispatched step.
+    private async Task ApplyDispatchResultWithRetryAsync(
+        ClaimedStep claimed,
+        AutomationStepDispatchResult result,
+        CancellationToken cancellationToken)
+    {
+        foreach (var delaySeconds in AutomationRunLimits.ResultRetryDelaysSeconds)
+        {
+            try
+            {
+                await ApplyDispatchResultAsync(claimed, result, cancellationToken);
+
+                return;
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Applying the result of automation step {StepRunId} failed; retrying in {DelaySeconds} seconds", claimed.Step.Id, delaySeconds);
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(delaySeconds), cancellationToken);
+        }
+
+        await ApplyDispatchResultAsync(claimed, result, cancellationToken);
     }
 
     private async Task ApplyDispatchResultAsync(
