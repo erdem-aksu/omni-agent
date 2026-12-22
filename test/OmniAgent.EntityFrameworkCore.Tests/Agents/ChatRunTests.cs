@@ -35,6 +35,15 @@ public class ChatRunTests : AutomationRunTestBase
     }
 
     [Fact]
+    public async Task The_target_access_check_should_work_outside_a_unit_of_work()
+    {
+        var agents = await CreateAgentsAsync(1);
+
+        await ServiceProvider.GetRequiredService<IAutomationTargetAccessChecker>()
+            .CheckAsync(CurrentUserId, [agents[0].Id]);
+    }
+
+    [Fact]
     public async Task A_chat_run_should_dispatch_its_step_without_an_automation()
     {
         var agents = await CreateAgentsAsync(1);

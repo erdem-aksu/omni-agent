@@ -8,6 +8,7 @@ using OmniAgent.Sharing;
 using Volo.Abp;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Uow;
 
 namespace OmniAgent.Agents;
 
@@ -27,7 +28,9 @@ public class AutomationTargetAccessChecker : IAutomationTargetAccessChecker, ITr
         _localizer = localizer;
     }
 
-    public async Task CheckAsync(Guid userId, IReadOnlyCollection<Guid> targetAgentIds)
+    // Also called by the step dispatcher, which runs in the background without a unit of work of its own.
+    [UnitOfWork]
+    public virtual async Task CheckAsync(Guid userId, IReadOnlyCollection<Guid> targetAgentIds)
     {
         if (targetAgentIds.Count == 0)
         {
