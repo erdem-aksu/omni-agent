@@ -27,6 +27,7 @@ public class AgentChatCommandHandler : IDistributedEventHandler<AgentChatCommand
                     eventData.AgentId,
                     eventData.SessionId,
                     eventData.Message ?? string.Empty,
+                    eventData.HistoryBeforeMessageId,
                     await _historyService.GetAsync(eventData.SessionId, eventData.HistoryBeforeMessageId),
                     eventData.Attachments
                 );

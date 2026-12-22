@@ -163,6 +163,14 @@ public class ChatHistoryService : ITransientDependency
             );
     }
 
+    [UnitOfWork]
+    public virtual async Task MarkDeliveredAsync(Guid sessionId, List<Guid> messageIds)
+    {
+        await (await _messageRepository.GetQueryableAsync())
+            .Where(x => x.ChatSessionId == sessionId && messageIds.Contains(x.Id) && x.DeliveredAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.DeliveredAt, DateTime.UtcNow));
+    }
+
     private async Task<bool> IsSessionAgentAsync(ChatSession session, Guid agentId) =>
         session.AgentId == agentId
         || await _participantRepository.AnyAsync(x => x.ChatSessionId == session.Id && x.AgentId == agentId);

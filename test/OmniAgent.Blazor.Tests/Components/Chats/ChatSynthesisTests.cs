@@ -57,7 +57,7 @@ public class ChatSynthesisTests : AutomationComponentTestBase
 
         cut.WaitForElement("textarea").Input("question");
         cut.FindComponents<MudIconButton>()[^1].Find("button").Click();
-        cut.WaitForAssertion(() => _sessions.Received(1).MarkMessageDeliveredAsync(Arg.Any<Guid>()));
+        cut.WaitForAssertion(() => _eventBus.ReceivedWithAnyArgs(1).PublishAsync(default(AgentChatCommandEto)!, default, default));
 
         await chatService.SendChatResponseToUser(_participantId.ToString(), "answer", _sessionId.ToString());
 
@@ -84,7 +84,7 @@ public class ChatSynthesisTests : AutomationComponentTestBase
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("two", "two.txt", contentType: "text/plain"));
         cut.WaitForAssertion(() => cut.Markup.ShouldContain("two.txt"));
         cut.FindComponents<MudIconButton>()[^1].Find("button").Click();
-        cut.WaitForAssertion(() => _sessions.Received(3).MarkMessageDeliveredAsync(Arg.Any<Guid>()));
+        cut.WaitForAssertion(() => _eventBus.ReceivedWithAnyArgs(1).PublishAsync(default(AgentChatCommandEto)!, default, default));
 
         await _eventBus.ReceivedWithAnyArgs(1).PublishAsync(default(AgentChatCommandEto)!, default, default);
         await _eventBus.Received(1).PublishAsync(
@@ -116,7 +116,7 @@ public class ChatSynthesisTests : AutomationComponentTestBase
 
         chatService.NotifyAgentConnected(_coordinatorId);
 
-        cut.WaitForAssertion(() => _sessions.Received(4).MarkMessageDeliveredAsync(Arg.Any<Guid>()));
+        cut.WaitForAssertion(() => _eventBus.ReceivedWithAnyArgs(2).PublishAsync(default(AgentChatCommandEto)!, default, default));
         await _eventBus.ReceivedWithAnyArgs(2).PublishAsync(default(AgentChatCommandEto)!, default, default);
         await _eventBus.Received(1).PublishAsync(
             Arg.Is<AgentChatCommandEto>(x => x.Message == "first" && x.Attachments.Count == 0),

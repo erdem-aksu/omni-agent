@@ -99,6 +99,31 @@ public class AgentChatCommandHandlerTests
         (await _dispatchSignal.WaitAsync(TimeSpan.Zero, CancellationToken.None)).ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task A_session_message_should_be_marked_delivered_when_the_agent_is_online()
+    {
+        var sessionId = Guid.NewGuid();
+        var messageId = Guid.NewGuid();
+        var attachmentId = Guid.NewGuid();
+
+        await _handler.HandleEventAsync(
+            new AgentChatCommandEto
+            {
+                Type = AgentChatCommandType.SendSessionMessage,
+                AgentId = _agentId,
+                SessionId = sessionId,
+                HistoryBeforeMessageId = messageId,
+                Message = "hello",
+                Attachments = [new AgentChatAttachmentEto { MessageId = attachmentId, FileName = "picture.png", ContentType = "Image" }]
+            }
+        );
+
+        await _historyService.Received(1).MarkDeliveredAsync(
+            sessionId,
+            Arg.Is<List<Guid>>(ids => ids.Count == 2 && ids.Contains(messageId) && ids.Contains(attachmentId))
+        );
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -251,6 +276,7 @@ public class AgentChatCommandHandlerTests
             Arg.Any<object?[]>(),
             Arg.Any<CancellationToken>()
         );
+        await _historyService.DidNotReceive().MarkDeliveredAsync(Arg.Any<Guid>(), Arg.Any<List<Guid>>());
         await _eventBus.Received(1).PublishAsync(
             Arg.Is<AgentChatEventEto>(
                 chatEvent => chatEvent.Type == AgentChatEventType.AgentOffline

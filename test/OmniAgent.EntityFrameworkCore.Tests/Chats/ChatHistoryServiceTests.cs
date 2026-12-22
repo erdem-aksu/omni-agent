@@ -66,6 +66,27 @@ public class ChatHistoryServiceTests : OmniAgentEntityFrameworkCoreTestBase
         (await History.GetAttachmentAsync(otherSession.Id, otherSession.AgentId, attachment.Id)).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task Marking_Delivered_Should_Only_Change_Listed_Messages_Of_The_Session()
+    {
+        var session = await CreateSessionAsync();
+        var otherSession = await CreateSessionAsync();
+        var listed = await AddMessageAsync(session.Id, "listed");
+        await AddMessageAsync(session.Id, "unlisted");
+        var other = await AddMessageAsync(otherSession.Id, "other");
+
+        await History.MarkDeliveredAsync(session.Id, [listed.Id, other.Id]);
+
+        var repository = ServiceProvider.GetRequiredService<IRepository<ChatSessionMessage, Guid>>();
+        var delivered = await WithUnitOfWorkAsync(
+            async () => await repository.AsyncExecuter.ToListAsync(
+                (await repository.GetQueryableAsync()).Where(x => x.DeliveredAt != null).Select(x => x.Id)
+            )
+        );
+
+        delivered.ShouldBe(new[] { listed.Id });
+    }
+
     private async Task<ChatSession> CreateSessionAsync()
     {
         var userId = Guid.NewGuid();

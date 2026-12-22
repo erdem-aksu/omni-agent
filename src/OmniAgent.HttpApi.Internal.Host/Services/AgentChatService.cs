@@ -56,11 +56,13 @@ public class AgentChatService : ISingletonDependency
         Guid agentId,
         Guid sessionId,
         string message,
+        Guid? messageId,
         IReadOnlyList<ChatHistoryEntry>? history,
         IReadOnlyList<AgentChatAttachmentEto> attachments)
     {
         var connectionId = _connectionManager.GetConnectionId(agentId);
 
+        // A message that reaches an offline agent stays undelivered, so it is sent again when the agent reconnects.
         if (connectionId == null)
         {
             await PublishEventAsync(AgentChatEventType.AgentOffline, agentId, sessionId.ToString(), null);
@@ -68,14 +70,23 @@ public class AgentChatService : ISingletonDependency
             return;
         }
 
+        using var scope = _serviceScopeFactory.CreateScope();
+
+        var messageIds = attachments.Select(x => x.MessageId).ToList();
+
+        if (messageId is { } id)
+        {
+            messageIds.Add(id);
+        }
+
+        await scope.ServiceProvider.GetRequiredService<ChatHistoryService>().MarkDeliveredAsync(sessionId, messageIds);
+
         // An empty history is sent too, so that the agent drops what it was seeded with before.
         if (history != null)
         {
             await _hubContext.Clients.Client(connectionId)
                 .SendAsync("SeedChatHistory", sessionId.ToString(), JsonSerializer.Serialize(history));
         }
-
-        using var scope = _serviceScopeFactory.CreateScope();
 
         // An older agent reads only the first attachment of a run, so it gets a run for each of them.
         IEnumerable<IReadOnlyList<AgentChatAttachmentEto>> runs =

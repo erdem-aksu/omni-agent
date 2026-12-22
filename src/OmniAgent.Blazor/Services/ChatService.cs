@@ -399,7 +399,7 @@ public class ChatService : ISingletonDependency, IDisposable
             using var scope = _serviceScopeFactory.CreateScope();
             var localizer = scope.ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
 
-            await PersistUnseenAsync(agentId, sessionId, ChatMessageContentType.Text, localizer["ChatMessageNotDelivered"]);
+            await PersistUnseenAsync(agentId, sessionId, ChatMessageContentType.Text, localizer["ChatAgentOffline"]);
 
             return;
         }

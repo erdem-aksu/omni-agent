@@ -754,7 +754,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
         if (sentTargets.Count > 0)
         {
-            await MarkDeliveredUiAsync(messageIds);
+            MarkDeliveredUi(messageIds);
             await WarnUndeliveredAsync(targets.Except(sentTargets));
         }
 
@@ -893,20 +893,11 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         StateHasChanged();
     }
 
-    private async Task MarkDeliveredUiAsync(IEnumerable<Guid> messageIds)
+    // The server stores the delivery of the messages it hands to an agent, so the chat only updates its view.
+    private void MarkDeliveredUi(IEnumerable<Guid> messageIds)
     {
         foreach (var messageId in messageIds)
         {
-            try
-            {
-                await ChatSessionAppService.MarkMessageDeliveredAsync(messageId);
-            }
-            catch
-            {
-                // ignore
-                continue;
-            }
-
             var uiMessage = ChatMessages.FirstOrDefault(x => x.Id == messageId);
 
             if (uiMessage != null)
@@ -1339,7 +1330,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
                     if (sentTargets.Count > 0)
                     {
-                        await MarkDeliveredUiAsync(sentTogether.Select(x => x.Id));
+                        MarkDeliveredUi(sentTogether.Select(x => x.Id));
                         await WarnUndeliveredAsync(targets.Except(sentTargets));
                     }
                 }
@@ -1671,7 +1662,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                 ClearTyping(sessionId, agentId);
                 _imageStatuses.Remove((sessionId, agentId));
 
-                await AppendSystemMessageAsync(sessionId, L["ChatMessageNotDelivered"]);
+                await AppendSystemMessageAsync(sessionId, L["ChatAgentOffline"]);
                 StateHasChanged();
             });
         }
