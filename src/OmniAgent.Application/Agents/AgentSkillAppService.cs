@@ -85,6 +85,29 @@ public class AgentSkillAppService : OmniAgentAppService, IAgentSkillAppService
 
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task<List<AgentSkillDto>> GetManyAsync(List<Guid> ids)
+    {
+        var userId = CurrentUser.GetId();
+        var query = await _agentSkillRepository.WithDetailsAsync(x => x.Files);
+        var skills = await AsyncExecuter.ToListAsync(query.Where(x => ids.Contains(x.Id) && x.UserId == userId));
+        var byId = skills.ToDictionary(x => x.Id);
+        var result = new List<AgentSkillDto>(ids.Count);
+
+        foreach (var id in ids)
+        {
+            if (!byId.TryGetValue(id, out var skill))
+            {
+                throw new EntityNotFoundException(typeof(AgentSkill), id);
+            }
+
+            result.Add(ToDetailedDto(skill));
+        }
+
+        return result;
+    }
+
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task<AgentSkillDto> UpsertAsync(AgentSkillUpsertDto input)
     {
         var userId = CurrentUser.GetId();

@@ -14,6 +14,8 @@ public interface IAgentSkillAppService : IApplicationService
 
     Task<AgentSkillDto> GetAsync(Guid id);
 
+    Task<List<AgentSkillDto>> GetManyAsync(List<Guid> ids);
+
     Task<AgentSkillDto> UpsertAsync(AgentSkillUpsertDto input);
 
     Task DeleteAsync(Guid id);

@@ -122,6 +122,51 @@ public class AgentSkillTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Many_Skills_Should_Keep_Requested_Order_And_Refuse_Foreign_Ones()
+    {
+        IdentityUser owner = null!;
+        IdentityUser other = null!;
+        AgentSkillDto first = null!;
+        AgentSkillDto second = null!;
+        AgentSkillDto foreign = null!;
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                owner = await CreateUserAsync();
+                other = await CreateUserAsync();
+                first = await CreateSkillAsync(
+                    owner,
+                    [
+                        new AgentSkillFileDto { Path = "b.txt", Content = "b" },
+                        new AgentSkillFileDto { Path = "a.txt", Content = "a" }
+                    ]
+                );
+                second = await CreateSkillAsync(owner);
+                foreign = await CreateSkillAsync(other);
+            }
+        );
+
+        await AsUserAsync(
+            owner,
+            async () =>
+            {
+                var skills = await SkillService.GetManyAsync([second.Id, first.Id]);
+
+                skills.Select(x => x.Id).ShouldBe([second.Id, first.Id]);
+                skills[1].Files.Select(x => x.Path).ShouldBe(["a.txt", "b.txt"]);
+                (await SkillService.GetManyAsync([])).ShouldBeEmpty();
+            }
+        );
+        await Should.ThrowAsync<EntityNotFoundException>(
+            () => AsUserAsync(owner, () => SkillService.GetManyAsync([first.Id, foreign.Id]))
+        );
+        await Should.ThrowAsync<EntityNotFoundException>(
+            () => AsUserAsync(other, () => SkillService.GetManyAsync([first.Id]))
+        );
+    }
+
+    [Fact]
     public async Task Oversized_Skill_Should_Be_Rejected()
     {
         await WithUnitOfWorkAsync(
@@ -441,12 +486,12 @@ public class AgentSkillTests : OmniAgentEntityFrameworkCoreTestBase
         SkillIds = skillIds
     };
 
-    private async Task<AgentSkillDto> CreateSkillAsync(IdentityUser user)
+    private async Task<AgentSkillDto> CreateSkillAsync(IdentityUser user, List<AgentSkillFileDto>? files = null)
     {
         using (SignIn(user))
         {
             return await SkillService.UpsertAsync(
-                new AgentSkillUpsertDto { Name = $"skill-{Guid.NewGuid():N}", Instructions = "Do it." }
+                new AgentSkillUpsertDto { Name = $"skill-{Guid.NewGuid():N}", Instructions = "Do it.", Files = files }
             );
         }
     }

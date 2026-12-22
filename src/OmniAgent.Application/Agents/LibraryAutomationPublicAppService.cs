@@ -327,12 +327,11 @@ public class LibraryAutomationPublicAppService : OmniAgentAppService, ILibraryAu
     private async Task<List<AgentSkillRecipeDto>> GetExportedSkillsAsync(Guid agentId)
     {
         var skillService = LazyServiceProvider.LazyGetRequiredService<IAgentSkillAppService>();
-        var result = new List<AgentSkillRecipeDto>();
+        var skillIds = (await skillService.GetAgentSkillsAsync(agentId)).Select(x => x.SkillId).ToList();
+        var result = new List<AgentSkillRecipeDto>(skillIds.Count);
 
-        foreach (var attachment in await skillService.GetAgentSkillsAsync(agentId))
+        foreach (var skill in await skillService.GetManyAsync(skillIds))
         {
-            var skill = await skillService.GetAsync(attachment.SkillId);
-
             result.Add(
                 new AgentSkillRecipeDto
                 {
