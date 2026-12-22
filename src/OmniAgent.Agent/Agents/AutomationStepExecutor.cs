@@ -159,6 +159,11 @@ public class AutomationStepExecutor : ITransientDependency
         }
 
         var seededCount = 0;
+        CompactedChatHistory? chatSummary = null;
+        string? chatSessionId = null;
+        IAgentWebChatPlugin? chatPlugin = null;
+        var chatHeaderTokens = 0;
+        var chatBudget = 0;
 
         if (chatHistory == null)
         {
@@ -191,19 +196,14 @@ public class AutomationStepExecutor : ITransientDependency
                 );
                 var history = seededHistory.Select(x => x.Text).ToList();
 
+                chatSessionId = historySessionId;
+                chatPlugin = historyPlugin;
+                chatHeaderTokens = headerTokens;
+                chatBudget = budget;
+
                 if (compacted != null)
                 {
-                    await historyPlugin.SaveHistorySummaryAsync(historySessionId, compacted.Summary, compacted.LastMessageId);
-                    await ChatActivityReporter.ReportAsync(
-                        context.Kernel,
-                        historySessionId,
-                        Guid.NewGuid().ToString("N"),
-                        ChatActivityTitles.HistorySummarized,
-                        null,
-                        ChatActivityReporter.StatusSuccess,
-                        null,
-                        null
-                    );
+                    chatSummary = compacted;
 
                     history =
                     [
@@ -401,6 +401,8 @@ public class AutomationStepExecutor : ITransientDependency
                 repliedPlugin.AddToSeededHistory(repliedSessionId, eventData.GetValueOrDefault("MessageText") ?? string.Empty, resultText);
             }
 
+            await SaveChatSummaryAsync(chatSessionId, chatPlugin, chatSummary, chatHeaderTokens, chatBudget, context, cancellationToken);
+
             var stepResult = StepExecutionResult.CreateSuccess(resultText);
             stepResult.ChatHistory = chatHistory;
             stepResult.ToolsUsed = [.. toolsUsed];
@@ -413,6 +415,47 @@ public class AutomationStepExecutor : ITransientDependency
             failureResult.ToolsUsed = [.. toolsUsed];
             return failureResult;
         }
+    }
+
+    // The summary is saved when the run finishes, so it is still produced when the chat page is already closed.
+    private async Task SaveChatSummaryAsync(
+        string? sessionId,
+        IAgentWebChatPlugin? historyPlugin,
+        CompactedChatHistory? summary,
+        int headerTokens,
+        int budget,
+        AutomationExecutionContext context,
+        CancellationToken cancellationToken)
+    {
+        if (sessionId == null || historyPlugin == null)
+        {
+            return;
+        }
+
+        summary ??= await _historyCompactor.CompactAsync(
+            await historyPlugin.GetSeededHistoryAsync(sessionId),
+            headerTokens,
+            budget,
+            context.Kernel,
+            cancellationToken
+        );
+
+        if (summary == null)
+        {
+            return;
+        }
+
+        await historyPlugin.SaveHistorySummaryAsync(sessionId, summary.Summary, summary.LastMessageId);
+        await ChatActivityReporter.ReportAsync(
+            context.Kernel,
+            sessionId,
+            Guid.NewGuid().ToString("N"),
+            ChatActivityTitles.HistorySummarized,
+            null,
+            ChatActivityReporter.StatusSuccess,
+            null,
+            null
+        );
     }
 
     private static ChatMessageContent CreateTaskUserMessage(string taskPrompt, AutomationExecutionContext context)

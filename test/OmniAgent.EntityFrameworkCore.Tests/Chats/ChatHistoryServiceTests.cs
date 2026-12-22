@@ -41,6 +41,7 @@ public class ChatHistoryServiceTests : OmniAgentEntityFrameworkCoreTestBase
         await AddMessageAsync(session.Id, "third");
 
         await History.SaveSummaryAsync(session.Id, session.AgentId, "two messages", second.Id);
+        await History.SaveSummaryAsync(session.Id, session.AgentId, "the same messages again", second.Id);
         await History.SaveSummaryAsync(session.Id, session.AgentId, "one message", first.Id);
         await History.SaveSummaryAsync(session.Id, Guid.NewGuid(), "from a stranger", second.Id);
 

@@ -238,6 +238,43 @@ public class AutomationStepExecutorTests
         result.Success.ShouldBeTrue(result.ErrorMessage);
         await webChat.Received(1).SendTypingIndicatorAsync("session-1");
         webChat.Received(1).AddToSeededHistory("session-1", "question", "done");
+        await webChat.DidNotReceive().SaveHistorySummaryAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Guid>());
+    }
+
+    [Fact]
+    public async Task Chat_reply_should_save_a_long_history_summary_once_when_the_run_finishes()
+    {
+        var webChat = Substitute.For<IAgentWebChatPlugin, IAgentKernelPlugin>();
+        webChat.GetSeededHistoryAsync("session-1").Returns(
+            [.. Enumerable.Range(0, 9).Select(x => new ChatHistoryEntry(Guid.NewGuid(), $"User: {x};".PadRight(400, '.')))]
+        );
+        var chat = new CapturingChatCompletionService();
+        var builder = Kernel.CreateBuilder();
+        builder.Services.AddSingleton<IChatCompletionService>(chat);
+        var kernel = builder.Build();
+        kernel.Data["Plugins"] = new List<IAgentKernelPlugin> { (IAgentKernelPlugin) webChat };
+        var context = CreateContext(kernel, Guid.NewGuid());
+        context.Agent = new AgentDto { Name = "Bot", ModelConfig = new AgentModelConfigDto { MaxInputTokens = 1000 } };
+        context.GlobalContext["EventName"] = "ChatMessageReceived";
+        context.GlobalContext["EventData"] = new Dictionary<string, string?>
+        {
+            ["SessionId"] = "session-1",
+            ["MessageText"] = "question"
+        };
+
+        var result = await CreateExecutor().ExecuteAIAssistedStepAsync(
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Chat",
+                ExecutionType = AutomationStepExecutionType.AIAssisted
+            },
+            context
+        );
+
+        result.Success.ShouldBeTrue(result.ErrorMessage);
+        await webChat.Received(1).SaveHistorySummaryAsync("session-1", Arg.Any<string>(), Arg.Any<Guid>());
+        chat.Requests.ShouldBe(2);
     }
 
     private Task<CapturingChatCompletionService> ExecuteAttachmentAsync(
