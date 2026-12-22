@@ -652,23 +652,9 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
     public async Task Dispatch_should_fail_a_run_when_a_completed_step_pushes_it_over_budget()
     {
         var run = await QueueRunAsync(Step(1), Step(2));
-        var first = run.Steps.Single(x => x.Order == 1);
-        var agentRunRepository = ServiceProvider.GetRequiredService<IRepository<AgentRun, Guid>>();
 
         await SetRunAsync(run.Id, x => x.MaxTokens = 10);
-        await WithUnitOfWorkAsync(
-            () => agentRunRepository.InsertAsync(
-                new AgentRun(first.AgentRunId)
-                {
-                    AgentId = first.TargetAgentId!.Value,
-                    AutomationId = run.AutomationId,
-                    AutomationName = run.AutomationName,
-                    TokensUsed = 11,
-                    Status = AgentRunStatus.Completed
-                },
-                autoSave: true
-            )
-        );
+        await ReportTokensOfFirstStepAsync(run, 11, AgentRunStatus.Completed);
 
         await DispatchOnceAsync();
 
@@ -676,5 +662,62 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         stored.Status.ShouldBe(AutomationRunStatus.Failed);
         stored.ErrorMessage.ShouldNotBeNull().ShouldContain("token limit");
         stored.Steps.Single(x => x.Order == 2).Status.ShouldBe(AutomationStepStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task Failed_step_usage_should_count_against_the_budget()
+    {
+        var run = await QueueRunAsync(Step(1, AutomationStepErrorPolicy.Continue), Step(2));
+        Dispatcher.Handler = _ => Task.FromResult(Failed());
+
+        await SetRunAsync(run.Id, x => x.MaxTokens = 10);
+        await ReportTokensOfFirstStepAsync(run, 11, AgentRunStatus.Failed);
+
+        await DispatchOnceAsync();
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.ShouldHaveSingleItem().Step.Order.ShouldBe(1);
+
+        var stored = await GetRunAsync(run.Id);
+        stored.TokensUsed.ShouldBe(11);
+        stored.Status.ShouldBe(AutomationRunStatus.Failed);
+        stored.ErrorMessage.ShouldNotBeNull().ShouldContain("token limit");
+    }
+
+    [Fact]
+    public async Task Compensation_should_run_when_the_failed_step_spent_the_budget()
+    {
+        var run = await QueueRunAsync(Step(1, AutomationStepErrorPolicy.Compensate, compensateOrder: 2), Step(2));
+        Dispatcher.Handler = input => Task.FromResult(input.Step.Order == 1 ? Failed() : Completed());
+
+        await SetRunAsync(run.Id, x => x.MaxTokens = 10);
+        await ReportTokensOfFirstStepAsync(run, 11, AgentRunStatus.Failed);
+
+        await DispatchOnceAsync();
+        await DispatchOnceAsync();
+
+        var stored = await GetRunAsync(run.Id);
+        stored.Status.ShouldBe(AutomationRunStatus.Failed);
+        stored.ErrorMessage.ShouldBe("boom");
+        stored.Steps.Single(x => x.Order == 2).Status.ShouldBe(AutomationStepStatus.Completed);
+    }
+
+    private Task ReportTokensOfFirstStepAsync(AutomationRun run, long tokens, AgentRunStatus status)
+    {
+        var first = run.Steps.Single(x => x.Order == 1);
+
+        return WithUnitOfWorkAsync(
+            () => ServiceProvider.GetRequiredService<IRepository<AgentRun, Guid>>().InsertAsync(
+                new AgentRun(first.AgentRunId)
+                {
+                    AgentId = first.TargetAgentId!.Value,
+                    AutomationId = run.AutomationId,
+                    AutomationName = run.AutomationName,
+                    TokensUsed = tokens,
+                    Status = status
+                },
+                autoSave: true
+            )
+        );
     }
 }

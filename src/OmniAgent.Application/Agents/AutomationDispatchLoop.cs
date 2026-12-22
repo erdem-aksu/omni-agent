@@ -288,7 +288,8 @@ public class AutomationDispatchLoop : ITransientDependency
                 continue;
             }
 
-            if (GetBudgetExceededReason(run) is { } budgetError)
+            // The compensation undoes a failed step, so it still runs when that step spent the budget.
+            if (!readySteps.Any(x => x.IsCompensation) && GetBudgetExceededReason(run) is { } budgetError)
             {
                 FailRun(run, budgetError, now);
                 continue;
@@ -450,13 +451,13 @@ public class AutomationDispatchLoop : ITransientDependency
                 FinishStep(step, result.StepResult?.Skipped == true ? AutomationStepStatus.Skipped : AutomationStepStatus.Completed, result.StepResult?.Result, now);
                 await AccumulateBudgetAsync(run, step);
 
-                if (GetBudgetExceededReason(run) is { } budgetError)
-                {
-                    FailRun(run, budgetError, now);
-                }
-                else if (step.IsCompensation)
+                if (step.IsCompensation)
                 {
                     FailRun(run, run.ErrorMessage, now);
+                }
+                else if (GetBudgetExceededReason(run) is { } budgetError)
+                {
+                    FailRun(run, budgetError, now);
                 }
                 else if (step.Step.LoopEndOrder is { } loopEndOrder)
                 {
@@ -475,6 +476,7 @@ public class AutomationDispatchLoop : ITransientDependency
             default:
                 step.SideEffectCompleted = result.StepResult?.SideEffectCompleted == true;
                 FinishStep(step, AutomationStepStatus.Failed, result.ErrorMessage ?? result.StepResult?.ErrorMessage, now);
+                await AccumulateBudgetAsync(run, step);
 
                 if (step.Step.LoopEndOrder is { } failedLoopEnd)
                 {
