@@ -27,8 +27,6 @@ public class AgentHub : AbpHub
 {
     private const int MaxEventNameLength = 100;
 
-    private const string ChatMessageEventName = "ChatMessageReceived";
-
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private readonly AgentChatService _chatService;
@@ -201,19 +199,6 @@ public class AgentHub : AbpHub
         return await WaitForEventResponsesAsync(runs);
     }
 
-    public async Task CancelChatRun(string sessionId)
-    {
-        var info = _connectionManager.GetUserAndAgentId(Context.ConnectionId);
-
-        if (info?.AgentId is not { } agentId || !Guid.TryParse(sessionId, out var sessionGuid))
-        {
-            return;
-        }
-
-        await LazyServiceProvider.LazyGetRequiredService<IAutomationRunCanceller>()
-            .CancelChatSessionRunsAsync(sessionGuid, agentId);
-    }
-
     public async Task PublishAgentEvent(string eventName, Dictionary<string, string?> eventData)
     {
         if (_connectionManager.GetUserAndAgentId(Context.ConnectionId)?.UserId == null || !IsPublishableEventName(eventName))
@@ -248,33 +233,6 @@ public class AgentHub : AbpHub
             return [];
         }
 
-        // A chat message is handled by its own run: the chat session is the trigger and no automation
-        // has to exist for the agent to reply.
-        if (!includeAllUserAgents && eventName == ChatMessageEventName)
-        {
-            if (!Guid.TryParse(eventData.GetValueOrDefault("SessionId"), out var chatSessionId))
-            {
-                return [];
-            }
-
-            var chatRun = await TryStartChatRunAsync(info.Value.AgentId, info.Value.UserId.Value, chatSessionId, eventData);
-
-            if (chatRun == null)
-            {
-                await _chatService.SendChatResponseToUserAsync(
-                    info.Value.AgentId,
-                    Localizer["ChatRunStartFailed"],
-                    chatSessionId.ToString()
-                );
-
-                return [];
-            }
-
-            LazyServiceProvider.LazyGetRequiredService<AutomationDispatchSignal>().Notify();
-
-            return [chatRun];
-        }
-
         return await LazyServiceProvider.LazyGetRequiredService<IAutomationEventDispatcher>().StartAsync(
             info.Value.AgentId,
             info.Value.UserId.Value,
@@ -282,40 +240,6 @@ public class AgentHub : AbpHub
             eventData,
             includeAllUserAgents
         );
-    }
-
-    private async Task<AutomationRun?> TryStartChatRunAsync(
-        Guid agentId,
-        Guid userId,
-        Guid chatSessionId,
-        Dictionary<string, string?> eventData)
-    {
-        try
-        {
-            if (Guid.TryParse(eventData.GetValueOrDefault("AttachmentData"), out var attachmentMessageId)
-                && await LazyServiceProvider.LazyGetRequiredService<ChatHistoryService>()
-                    .GetAttachmentAsync(chatSessionId, agentId, attachmentMessageId) is { } dataUrl)
-            {
-                eventData["AttachmentData"] = dataUrl;
-            }
-
-            return await LazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>()
-                .StartChatAsync(
-                    new ChatRunStartInput
-                    {
-                        AgentId = agentId,
-                        OwnerUserId = userId,
-                        ChatSessionId = chatSessionId,
-                        EventData = eventData
-                    }
-                );
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Starting a chat run for agent {AgentId} failed", agentId);
-
-            return null;
-        }
     }
 
     private async Task<List<Dictionary<string, object?>>> WaitForEventResponsesAsync(List<AutomationRun> runs)
@@ -403,8 +327,7 @@ public class AgentHub : AbpHub
             }
 
             activity.AgentId = info.Value.AgentId;
-            _activityRegistry.Report(activity);
-            await _chatService.NotifyActivityAsync(activity);
+            await _chatService.ReportActivityAsync(activity);
         }
         catch
         {

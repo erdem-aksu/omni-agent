@@ -3,9 +3,13 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
 using OmniAgent.Chats;
 using OmniAgent.Hubs;
+using OmniAgent.Localization;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.EventBus.Distributed;
 
@@ -20,17 +24,29 @@ public class AgentChatService : ISingletonDependency
     private readonly AgentConnectionManager _connectionManager;
     private readonly IDistributedEventBus _eventBus;
     private readonly AgentChatStreamBatcher _streamBatcher;
+    private readonly AgentActivityRegistry _activityRegistry;
+    private readonly AutomationDispatchSignal _dispatchSignal;
+    private readonly IServiceScopeFactory _serviceScopeFactory;
+    private readonly ILogger<AgentChatService> _logger;
 
     public AgentChatService(
         IHubContext<AgentHub> hubContext,
         AgentConnectionManager connectionManager,
         IDistributedEventBus eventBus,
-        AgentChatStreamBatcher streamBatcher)
+        AgentChatStreamBatcher streamBatcher,
+        AgentActivityRegistry activityRegistry,
+        AutomationDispatchSignal dispatchSignal,
+        IServiceScopeFactory serviceScopeFactory,
+        ILogger<AgentChatService> logger)
     {
         _hubContext = hubContext;
         _connectionManager = connectionManager;
         _eventBus = eventBus;
         _streamBatcher = streamBatcher;
+        _activityRegistry = activityRegistry;
+        _dispatchSignal = dispatchSignal;
+        _serviceScopeFactory = serviceScopeFactory;
+        _logger = logger;
     }
 
     public bool IsAgentOnline(Guid agentId) => _connectionManager.GetConnectionId(agentId) != null;
@@ -51,39 +67,89 @@ public class AgentChatService : ISingletonDependency
             return;
         }
 
-        var client = _hubContext.Clients.Client(connectionId);
-
         // An empty history is sent too, so that the agent drops what it was seeded with before.
         if (history != null)
         {
-            await client.SendAsync("SeedChatHistory", sessionId.ToString(), JsonSerializer.Serialize(history));
+            await _hubContext.Clients.Client(connectionId)
+                .SendAsync("SeedChatHistory", sessionId.ToString(), JsonSerializer.Serialize(history));
         }
 
         if (attachment != null)
         {
-            // The agent echoes this value back over the size-limited hub, so it gets the message id and the hub loads the content.
-            await client.SendAsync(
-                "ReceiveChatAttachment",
-                attachment.MessageId.ToString(),
-                attachment.FileName,
-                attachment.ContentType,
-                sessionId.ToString()
-            );
+            message = attachment.ContentType == nameof(ChatMessageContentType.Image)
+                ? $"[image: {attachment.FileName}]"
+                : $"[file: {attachment.FileName}]";
         }
-        else
+
+        using var scope = _serviceScopeFactory.CreateScope();
+
+        if (!await TryStartChatRunAsync(scope.ServiceProvider, connectionId, agentId, sessionId, message, attachment))
         {
-            await client.SendAsync("ReceiveChatMessage", message, sessionId.ToString());
+            var localizer = scope.ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
+
+            await SendChatResponseToUserAsync(agentId, localizer["ChatRunStartFailed"], sessionId.ToString());
+
+            return;
+        }
+
+        await ReportChatActivityAsync(agentId, sessionId, AgentActivityState.Chatting, message);
+        _dispatchSignal.Notify();
+    }
+
+    private async Task<bool> TryStartChatRunAsync(
+        IServiceProvider serviceProvider,
+        string connectionId,
+        Guid agentId,
+        Guid sessionId,
+        string message,
+        AgentChatAttachmentEto? attachment)
+    {
+        if (_connectionManager.GetUserAndAgentId(connectionId)?.UserId is not { } userId)
+        {
+            return false;
+        }
+
+        try
+        {
+            var eventData = new Dictionary<string, string?>
+            {
+                ["SessionId"] = sessionId.ToString(),
+                ["MessageText"] = message
+            };
+
+            if (attachment != null)
+            {
+                eventData["AttachmentData"] = await serviceProvider.GetRequiredService<ChatHistoryService>()
+                    .GetAttachmentAsync(sessionId, agentId, attachment.MessageId) ?? attachment.MessageId.ToString();
+                eventData["AttachmentName"] = attachment.FileName;
+                eventData["AttachmentContentType"] = attachment.ContentType;
+            }
+
+            return await serviceProvider.GetRequiredService<IAutomationRunStarter>()
+                .StartChatAsync(
+                    new ChatRunStartInput
+                    {
+                        AgentId = agentId,
+                        OwnerUserId = userId,
+                        ChatSessionId = sessionId,
+                        EventData = eventData
+                    }
+                ) != null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Starting a chat run for agent {AgentId} failed", agentId);
+
+            return false;
         }
     }
 
     public async Task CancelChatMessageAsync(Guid sessionId, Guid agentId)
     {
-        var connectionId = _connectionManager.GetConnectionId(agentId);
+        using var scope = _serviceScopeFactory.CreateScope();
 
-        if (connectionId != null)
-        {
-            await _hubContext.Clients.Client(connectionId).SendAsync("CancelChatMessage", sessionId.ToString());
-        }
+        await scope.ServiceProvider.GetRequiredService<IAutomationRunCanceller>()
+            .CancelChatSessionRunsAsync(sessionId, agentId);
     }
 
     public async Task ClearChatSessionAsync(Guid sessionId, Guid agentId)
@@ -119,8 +185,37 @@ public class AgentChatService : ISingletonDependency
     public Task NotifyPendingActionAsync(Guid sessionId) =>
         PublishEventAsync(AgentChatEventType.PendingAction, Guid.Empty, sessionId.ToString(), null);
 
-    public Task NotifyActivityAsync(AgentActivityDto activity) =>
-        _eventBus.PublishAsync(new AgentActivityChangedEto { Activity = activity });
+    public Task ReportActivityAsync(AgentActivityDto activity)
+    {
+        _activityRegistry.Report(activity);
+
+        return _eventBus.PublishAsync(new AgentActivityChangedEto { Activity = activity });
+    }
+
+    public async Task ReportChatActivityAsync(
+        Guid agentId,
+        Guid sessionId,
+        AgentActivityState state,
+        string? detail = null)
+    {
+        try
+        {
+            await ReportActivityAsync(
+                new AgentActivityDto
+                {
+                    AgentId = agentId,
+                    State = state,
+                    Title = state == AgentActivityState.Chatting ? "Chat" : null,
+                    Detail = detail,
+                    ChatSessionId = sessionId
+                }
+            );
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to report the chat activity of agent {AgentId}", agentId);
+        }
+    }
 
     public Task SendChatResponseToUserAsync(Guid agentId, string response, string sessionId) =>
         PublishEventAsync(AgentChatEventType.ChatResponse, agentId, sessionId, response);

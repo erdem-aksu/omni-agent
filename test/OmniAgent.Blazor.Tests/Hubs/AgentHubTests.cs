@@ -11,7 +11,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Connections.Features;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Chats;
@@ -111,115 +113,6 @@ public class AgentHubTests
         await _hub.OnDisconnectedAsync(null);
 
         _connectionManager.GetConnectionId(agentId).ShouldBe(ConnectionId);
-    }
-
-    [Fact]
-    public async Task A_chat_event_should_start_a_chat_run_instead_of_dispatching_automations()
-    {
-        var agentId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var sessionId = Guid.NewGuid();
-        var runStarter = Substitute.For<IAutomationRunStarter>();
-        var eventDispatcher = Substitute.For<IAutomationEventDispatcher>();
-        runStarter.StartChatAsync(Arg.Any<ChatRunStartInput>()).Returns(new AutomationRun(Guid.NewGuid()));
-        _lazyServiceProvider.LazyGetRequiredService<AutomationDispatchSignal>().Returns(new AutomationDispatchSignal());
-
-        _connectionManager.AddConnection(ConnectionId, agentId, userId);
-        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>().Returns(runStarter);
-        _lazyServiceProvider.LazyGetRequiredService<IAutomationEventDispatcher>().Returns(eventDispatcher);
-
-        await _hub.SendEventTriggeredAutomations(
-            "ChatMessageReceived",
-            new Dictionary<string, string?> { ["SessionId"] = sessionId.ToString(), ["MessageText"] = "hi" }
-        );
-
-        await runStarter.Received(1).StartChatAsync(
-            Arg.Is<ChatRunStartInput>(
-                x => x.AgentId == agentId
-                     && x.OwnerUserId == userId
-                     && x.ChatSessionId == sessionId
-                     && x.EventData["MessageText"] == "hi"
-            )
-        );
-
-        await eventDispatcher.DidNotReceiveWithAnyArgs().StartAsync(default, default, default!, default!, default);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_chat_attachment_should_be_loaded_from_its_message(bool exists)
-    {
-        var agentId = Guid.NewGuid();
-        var sessionId = Guid.NewGuid();
-        var messageId = Guid.NewGuid();
-        var dataUrl = exists ? "data:image/png;base64,AQID" : null;
-        var runStarter = Substitute.For<IAutomationRunStarter>();
-        var historyService = Substitute.For<ChatHistoryService>(null, null, null, null);
-        runStarter.StartChatAsync(Arg.Any<ChatRunStartInput>()).Returns(new AutomationRun(Guid.NewGuid()));
-        historyService.GetAttachmentAsync(sessionId, agentId, messageId).Returns(dataUrl);
-
-        _connectionManager.AddConnection(ConnectionId, agentId, Guid.NewGuid());
-        _lazyServiceProvider.LazyGetRequiredService<AutomationDispatchSignal>().Returns(new AutomationDispatchSignal());
-        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>().Returns(runStarter);
-        _lazyServiceProvider.LazyGetRequiredService<ChatHistoryService>().Returns(historyService);
-
-        await _hub.SendEventTriggeredAutomations(
-            "ChatMessageReceived",
-            new Dictionary<string, string?> { ["SessionId"] = sessionId.ToString(), ["AttachmentData"] = messageId.ToString() }
-        );
-
-        await runStarter.Received(1).StartChatAsync(
-            Arg.Is<ChatRunStartInput>(x => x.EventData["AttachmentData"] == (dataUrl ?? messageId.ToString()))
-        );
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_chat_run_that_cannot_be_started_should_answer_the_session_with_an_error(bool throws)
-    {
-        var agentId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var sessionId = Guid.NewGuid();
-        var runStarter = Substitute.For<IAutomationRunStarter>();
-
-        if (throws)
-        {
-            runStarter.StartChatAsync(Arg.Any<ChatRunStartInput>())
-                .Returns(Task.FromException<AutomationRun?>(new IOException("database is down")));
-        }
-
-        _connectionManager.AddConnection(ConnectionId, agentId, userId);
-        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>().Returns(runStarter);
-        var eventBus = Substitute.For<IDistributedEventBus>();
-        var hub = new AgentHub(
-            new AgentChatService(Substitute.For<IHubContext<AgentHub>>(), _connectionManager, eventBus, new AgentChatStreamBatcher(eventBus)),
-            _connectionManager,
-            new AgentActivityRegistry(),
-            null!
-        )
-        {
-            Context = _context,
-            Clients = _clients,
-            LazyServiceProvider = _lazyServiceProvider
-        };
-
-        await hub.SendEventTriggeredAutomations(
-            "ChatMessageReceived",
-            new Dictionary<string, string?> { ["SessionId"] = sessionId.ToString(), ["MessageText"] = "hi" }
-        );
-
-        await eventBus.Received(1).PublishAsync(
-            Arg.Is<AgentChatEventEto>(
-                x => x.Type == AgentChatEventType.ChatResponse
-                     && x.AgentId == agentId
-                     && x.SessionId == sessionId.ToString()
-                     && x.Content == "ChatRunStartFailed"
-            ),
-            Arg.Any<bool>(),
-            Arg.Any<bool>()
-        );
     }
 
     [Fact]
@@ -569,7 +462,16 @@ public class AgentHubTests
         var presenceStore = Substitute.For<IAgentPresenceStore>();
         _lazyServiceProvider.LazyGetRequiredService<IAgentPresenceStore>().Returns(presenceStore);
         var hub = new AgentHub(
-            new AgentChatService(Substitute.For<IHubContext<AgentHub>>(), _connectionManager, eventBus, new AgentChatStreamBatcher(eventBus)),
+            new AgentChatService(
+                Substitute.For<IHubContext<AgentHub>>(),
+                _connectionManager,
+                eventBus,
+                new AgentChatStreamBatcher(eventBus),
+                new AgentActivityRegistry(),
+                new AutomationDispatchSignal(),
+                Substitute.For<IServiceScopeFactory>(),
+                Substitute.For<ILogger<AgentChatService>>()
+            ),
             _connectionManager,
             new AgentActivityRegistry(),
             null!

@@ -4,13 +4,16 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Localization;
+using OmniAgent.Services;
 using Shouldly;
 using Volo.Abp;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.EventBus.Distributed;
 using Xunit;
 
 namespace OmniAgent.Hubs;
@@ -23,6 +26,7 @@ public class AgentHubAutomationStepDispatcherTests
     private readonly IAutomationTargetAccessChecker _accessChecker = Substitute.For<IAutomationTargetAccessChecker>();
     private readonly IRepository<Agent, Guid> _agentRepository = Substitute.For<IRepository<Agent, Guid>>();
     private readonly ISingleClientProxy _proxy = Substitute.For<ISingleClientProxy>();
+    private readonly IDistributedEventBus _eventBus = Substitute.For<IDistributedEventBus>();
     private readonly AgentHubAutomationStepDispatcher _dispatcher;
     private readonly Agent _target = new(Guid.NewGuid()) { Name = "Target", UserId = Guid.NewGuid() };
 
@@ -38,6 +42,16 @@ public class AgentHubAutomationStepDispatcherTests
             _connectionManager,
             _accessChecker,
             _agentRepository,
+            new AgentChatService(
+                hubContext,
+                _connectionManager,
+                _eventBus,
+                new AgentChatStreamBatcher(_eventBus),
+                new AgentActivityRegistry(),
+                new AutomationDispatchSignal(),
+                Substitute.For<IServiceScopeFactory>(),
+                Substitute.For<ILogger<AgentChatService>>()
+            ),
             new TestStringLocalizer<OmniAgentResource>(),
             Substitute.For<ILogger<AgentHubAutomationStepDispatcher>>()
         );
@@ -79,6 +93,38 @@ public class AgentHubAutomationStepDispatcherTests
 
         result.Status.ShouldBe(AutomationStepDispatchStatus.Completed);
         result.StepResult.ShouldBeSameAs(expected);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispatch_of_a_chat_step_should_report_chatting_until_the_step_is_finished(bool busy)
+    {
+        _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
+        var dispatch = CreateDispatch();
+        dispatch.ChatSessionId = Guid.NewGuid();
+        var states = new List<AgentActivityState>();
+        await _eventBus.PublishAsync(
+            Arg.Do<AgentActivityChangedEto>(
+                x =>
+                {
+                    x.Activity.ChatSessionId.ShouldBe(dispatch.ChatSessionId);
+                    states.Add(x.Activity.State);
+                }
+            ),
+            Arg.Any<bool>(),
+            Arg.Any<bool>()
+        );
+        _proxy.InvokeCoreAsync<AgentStepDispatchResultDto>(
+                "ExecuteStep",
+                Arg.Any<object?[]>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(new AgentStepDispatchResultDto { RunId = dispatch.RunId, Success = !busy, Busy = busy });
+
+        await _dispatcher.DispatchAsync(Guid.NewGuid(), dispatch);
+
+        states.ShouldBe(busy ? [AgentActivityState.Chatting] : [AgentActivityState.Chatting, AgentActivityState.Idle]);
     }
 
     [Fact]

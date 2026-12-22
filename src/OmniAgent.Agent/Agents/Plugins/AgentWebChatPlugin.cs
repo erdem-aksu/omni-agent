@@ -17,9 +17,6 @@ namespace OmniAgent.Agents.Plugins;
 public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEventSourcePlugin
 {
     private HubConnection? _hubConnection;
-    private CancellationTokenSource? _cancelSource;
-    private readonly SemaphoreSlim _messageSemaphore = new(10);
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> _sessionCancellations = new();
 
     private readonly ConcurrentDictionary<string, List<ChatHistoryEntry>> _seededHistories = new();
 
@@ -271,41 +268,6 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
         return !string.IsNullOrWhiteSpace(current) && Guid.TryParse(current, out _) ? current : sessionId ?? string.Empty;
     }
 
-    private async Task ReportActivityAsync(AgentActivityState state, string? title, string? detail, string? sessionId)
-    {
-        sessionId = ResolveSessionId(sessionId);
-
-        if (_hubConnection is not { State: HubConnectionState.Connected })
-        {
-            return;
-        }
-
-        try
-        {
-            if (!Kernel.Data.TryGetValue("AgentId", out var agentIdObj) || agentIdObj is not Guid agentId)
-            {
-                return;
-            }
-
-            var payload = JsonSerializer.Serialize(new AgentActivityDto
-            {
-                AgentId = agentId,
-                State = state,
-                Title = title,
-                Detail = detail,
-                ChatSessionId = Guid.TryParse(sessionId, out var parsedSessionId) ? parsedSessionId : null,
-                SinceUtc = DateTime.UtcNow,
-                LastSeenUtc = DateTime.UtcNow
-            });
-
-            await _hubConnection.SendAsync("ReportAgentActivity", payload);
-        }
-        catch
-        {
-            // ignore
-        }
-    }
-
     public Task StartListeningAsync(IAgentEventPublisher eventPublisher, CancellationToken cancellationToken)
     {
         if (eventPublisher is AgentHubEventPublisher agentHubPublisher)
@@ -317,48 +279,6 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
         {
             return Task.CompletedTask;
         }
-
-        _cancelSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
-        _hubConnection.On<string, string>(
-            "ReceiveChatMessage",
-            async (message, sessionId) =>
-            {
-                if (string.IsNullOrWhiteSpace(message))
-                {
-                    return;
-                }
-
-                await PublishChatMessageAsync(eventPublisher, sessionId, message, null);
-            }
-        );
-
-        _hubConnection.On<string, string, string, string>(
-            "ReceiveChatAttachment",
-            async (dataUrl, fileName, contentType, sessionId) =>
-            {
-                if (string.IsNullOrWhiteSpace(dataUrl))
-                {
-                    return;
-                }
-
-                var messageText = contentType == nameof(ChatMessageContentType.Image)
-                    ? $"[image: {fileName}]"
-                    : $"[file: {fileName}]";
-
-                await PublishChatMessageAsync(
-                    eventPublisher,
-                    sessionId,
-                    messageText,
-                    new Dictionary<string, string?>
-                    {
-                        { "AttachmentData", dataUrl },
-                        { "AttachmentName", fileName },
-                        { "AttachmentContentType", contentType }
-                    }
-                );
-            }
-        );
 
         _hubConnection.On<string>(
             "ClearChatSession",
@@ -415,96 +335,7 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
             }
         );
 
-        _hubConnection.On<string>(
-            "CancelChatMessage",
-            async sessionId =>
-            {
-                try
-                {
-                    if (_hubConnection is { State: HubConnectionState.Connected })
-                    {
-                        await _hubConnection.SendAsync("CancelChatRun", sessionId);
-                    }
-                }
-                finally
-                {
-                    if (_sessionCancellations.TryGetValue(sessionId, out var sessionCancellation))
-                    {
-                        sessionCancellation.Cancel();
-                    }
-                }
-            }
-        );
         return Task.CompletedTask;
-    }
-
-    internal async Task PublishChatMessageAsync(
-        IAgentEventPublisher eventPublisher,
-        string sessionId,
-        string messageText,
-        Dictionary<string, string?>? attachmentData)
-    {
-        var eventData = new Dictionary<string, string?>
-        {
-            { "SessionId", sessionId },
-            { "MessageText", messageText }
-        };
-
-        if (attachmentData != null)
-        {
-            foreach (var (key, value) in attachmentData)
-            {
-                eventData[key] = value;
-            }
-        }
-
-        // Waiting for a run holds a hub invocation, so past the limit the run is only started; the server queues it.
-        if (!await _messageSemaphore.WaitAsync(0, _cancelSource!.Token))
-        {
-            await eventPublisher.PublishEventAsync("ChatMessageReceived", eventData, _cancelSource.Token);
-            return;
-        }
-
-        var sessionCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancelSource.Token);
-        _sessionCancellations[sessionId] = sessionCancellation;
-
-        await ReportActivityAsync(AgentActivityState.Chatting, "Chat", messageText, sessionId);
-
-        _ = Task.Run(
-            async () =>
-            {
-                try
-                {
-                    await eventPublisher.PublishEventWithResponseAsync("ChatMessageReceived", eventData, sessionCancellation.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    // ignore
-                }
-                finally
-                {
-                    if (_sessionCancellations.TryGetValue(sessionId, out var currentCancellation)
-                        && currentCancellation == sessionCancellation)
-                    {
-                        _sessionCancellations.TryRemove(KeyValuePair.Create(sessionId, sessionCancellation));
-                    }
-
-                    sessionCancellation.Dispose();
-
-                    await ReportActivityAsync(AgentActivityState.Idle, null, null, sessionId);
-
-                    try
-                    {
-                        _messageSemaphore.Release();
-                    }
-                    catch
-                    {
-                        // ignore
-                    }
-                }
-            },
-            _cancelSource.Token
-        );
     }
 
     private IAgentChatHistoryPlugin? GetChatHistoryPlugin()
@@ -519,22 +350,10 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
         return null;
     }
 
-    public async Task StopListeningAsync(CancellationToken cancellationToken)
+    public Task StopListeningAsync(CancellationToken cancellationToken)
     {
-        foreach (var sessionCancellation in _sessionCancellations.Values)
-        {
-            sessionCancellation.Cancel();
-            sessionCancellation.Dispose();
-        }
-
-        _sessionCancellations.Clear();
-
-        if (_cancelSource != null)
-        {
-            await _cancelSource.CancelAsync();
-        }
-
         _hubConnection = null;
-        _messageSemaphore.Dispose();
+
+        return Task.CompletedTask;
     }
 }

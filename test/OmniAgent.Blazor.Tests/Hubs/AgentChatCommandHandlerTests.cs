@@ -1,13 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Chats;
+using OmniAgent.Localization;
 using OmniAgent.Services;
+using Shouldly;
 using Volo.Abp.EventBus.Distributed;
 using Xunit;
 
@@ -20,25 +26,48 @@ public class AgentChatCommandHandlerTests
     private readonly AgentConnectionManager _connectionManager = new();
     private readonly ISingleClientProxy _agentProxy = Substitute.For<ISingleClientProxy>();
     private readonly IDistributedEventBus _eventBus = Substitute.For<IDistributedEventBus>();
+    private readonly IAutomationRunStarter _runStarter = Substitute.For<IAutomationRunStarter>();
+    private readonly IAutomationRunCanceller _runCanceller = Substitute.For<IAutomationRunCanceller>();
+    private readonly ChatHistoryService _historyService = Substitute.For<ChatHistoryService>(null, null, null, null);
+    private readonly AgentActivityRegistry _activityRegistry = new();
+    private readonly AutomationDispatchSignal _dispatchSignal = new();
     private readonly AgentChatCommandHandler _handler;
     private readonly Guid _agentId = Guid.NewGuid();
+    private readonly Guid _userId = Guid.NewGuid();
 
     public AgentChatCommandHandlerTests()
     {
         var hubContext = Substitute.For<IHubContext<AgentHub>>();
         hubContext.Clients.Returns(new SingleAgentHubClients(_agentProxy));
+        _runStarter.StartChatAsync(Arg.Any<ChatRunStartInput>()).Returns(new AutomationRun(Guid.NewGuid()));
+
+        var services = new ServiceCollection()
+            .AddSingleton(_runStarter)
+            .AddSingleton(_runCanceller)
+            .AddSingleton(_historyService)
+            .AddSingleton<IStringLocalizer<OmniAgentResource>>(new TestStringLocalizer<OmniAgentResource>());
 
         _handler = new AgentChatCommandHandler(
-            new AgentChatService(hubContext, _connectionManager, _eventBus, new AgentChatStreamBatcher(Substitute.For<IDistributedEventBus>())),
-            Substitute.For<ChatHistoryService>(null, null, null, null)
+            new AgentChatService(
+                hubContext,
+                _connectionManager,
+                _eventBus,
+                new AgentChatStreamBatcher(Substitute.For<IDistributedEventBus>()),
+                _activityRegistry,
+                _dispatchSignal,
+                services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+                Substitute.For<ILogger<AgentChatService>>()
+            ),
+            _historyService
         );
-        _connectionManager.AddConnection(ConnectionId, _agentId, Guid.NewGuid());
+        _connectionManager.AddConnection(ConnectionId, _agentId, _userId);
     }
 
     [Fact]
-    public async Task A_session_message_should_be_sent_to_the_agent_connection()
+    public async Task A_session_message_should_start_a_run_after_the_history_is_seeded()
     {
         var sessionId = Guid.NewGuid();
+        _historyService.GetAsync(sessionId, null).Returns([new ChatHistoryEntry(Guid.NewGuid(), "User: earlier")]);
 
         await _handler.HandleEventAsync(
             new AgentChatCommandEto
@@ -50,18 +79,87 @@ public class AgentChatCommandHandlerTests
             }
         );
 
-        await _agentProxy.Received(1).SendCoreAsync(
-            "ReceiveChatMessage",
-            Arg.Is<object?[]>(arguments => arguments.Length == 2 && (string) arguments[0]! == "hello" && (string) arguments[1]! == sessionId.ToString()),
-            Arg.Any<CancellationToken>()
+        Received.InOrder(
+            () =>
+            {
+                _agentProxy.SendCoreAsync("SeedChatHistory", Arg.Any<object?[]>(), Arg.Any<CancellationToken>());
+                _runStarter.StartChatAsync(
+                    Arg.Is<ChatRunStartInput>(
+                        x => x.AgentId == _agentId
+                             && x.OwnerUserId == _userId
+                             && x.ChatSessionId == sessionId
+                             && x.EventData["SessionId"] == sessionId.ToString()
+                             && x.EventData["MessageText"] == "hello"
+                    )
+                );
+            }
         );
+        _agentProxy.ReceivedCalls().Count().ShouldBe(1);
+        _activityRegistry.Get(_agentId).ShouldNotBeNull().State.ShouldBe(AgentActivityState.Chatting);
+        (await _dispatchSignal.WaitAsync(TimeSpan.Zero, CancellationToken.None)).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_that_cannot_be_started_should_answer_the_session_with_an_error(bool throws)
+    {
+        var sessionId = Guid.NewGuid();
+        _runStarter.StartChatAsync(Arg.Any<ChatRunStartInput>()).Returns(
+            throws
+                ? Task.FromException<AutomationRun?>(new IOException("database is down"))
+                : Task.FromResult<AutomationRun?>(null)
+        );
+
+        await _handler.HandleEventAsync(
+            new AgentChatCommandEto
+            {
+                Type = AgentChatCommandType.SendSessionMessage,
+                AgentId = _agentId,
+                SessionId = sessionId,
+                Message = "hello"
+            }
+        );
+
+        await _eventBus.Received(1).PublishAsync(
+            Arg.Is<AgentChatEventEto>(
+                x => x.Type == AgentChatEventType.ChatResponse
+                     && x.AgentId == _agentId
+                     && x.SessionId == sessionId.ToString()
+                     && x.Content == "ChatRunStartFailed"
+            ),
+            Arg.Any<bool>(),
+            Arg.Any<bool>()
+        );
+        _activityRegistry.Get(_agentId).ShouldBeNull();
     }
 
     [Fact]
-    public async Task An_attachment_should_be_sent_to_the_agent_as_a_message_id()
+    public async Task A_cancel_command_should_cancel_the_runs_of_the_session()
+    {
+        var sessionId = Guid.NewGuid();
+
+        await _handler.HandleEventAsync(
+            new AgentChatCommandEto
+            {
+                Type = AgentChatCommandType.CancelMessage,
+                AgentId = _agentId,
+                SessionId = sessionId
+            }
+        );
+
+        await _runCanceller.Received(1).CancelChatSessionRunsAsync(sessionId, _agentId, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_attachment_should_be_loaded_from_its_message(bool exists)
     {
         var sessionId = Guid.NewGuid();
         var messageId = Guid.NewGuid();
+        var dataUrl = exists ? "data:image/png;base64,AQID" : null;
+        _historyService.GetAttachmentAsync(sessionId, _agentId, messageId).Returns(dataUrl);
 
         await _handler.HandleEventAsync(
             new AgentChatCommandEto
@@ -73,12 +171,13 @@ public class AgentChatCommandHandlerTests
             }
         );
 
-        await _agentProxy.Received(1).SendCoreAsync(
-            "ReceiveChatAttachment",
-            Arg.Is<object?[]>(
-                arguments => arguments.SequenceEqual(new object?[] { messageId.ToString(), "picture.png", "Image", sessionId.ToString() })
-            ),
-            Arg.Any<CancellationToken>()
+        await _runStarter.Received(1).StartChatAsync(
+            Arg.Is<ChatRunStartInput>(
+                x => x.EventData["MessageText"] == "[image: picture.png]"
+                     && x.EventData["AttachmentData"] == (dataUrl ?? messageId.ToString())
+                     && x.EventData["AttachmentName"] == "picture.png"
+                     && x.EventData["AttachmentContentType"] == "Image"
+            )
         );
     }
 

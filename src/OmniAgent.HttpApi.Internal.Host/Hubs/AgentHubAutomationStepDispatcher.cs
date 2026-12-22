@@ -9,6 +9,7 @@ using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
 using OmniAgent.Localization;
+using OmniAgent.Services;
 using Volo.Abp;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Entities;
@@ -22,6 +23,7 @@ public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITran
     private readonly AgentConnectionManager _connectionManager;
     private readonly IAutomationTargetAccessChecker _targetAccessChecker;
     private readonly IRepository<Agent, Guid> _agentRepository;
+    private readonly AgentChatService _chatService;
     private readonly IStringLocalizer<OmniAgentResource> _localizer;
     private readonly ILogger<AgentHubAutomationStepDispatcher> _logger;
 
@@ -30,6 +32,7 @@ public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITran
         AgentConnectionManager connectionManager,
         IAutomationTargetAccessChecker targetAccessChecker,
         IRepository<Agent, Guid> agentRepository,
+        AgentChatService chatService,
         IStringLocalizer<OmniAgentResource> localizer,
         ILogger<AgentHubAutomationStepDispatcher> logger)
     {
@@ -37,6 +40,7 @@ public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITran
         _connectionManager = connectionManager;
         _targetAccessChecker = targetAccessChecker;
         _agentRepository = agentRepository;
+        _chatService = chatService;
         _localizer = localizer;
         _logger = logger;
     }
@@ -69,6 +73,35 @@ public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITran
             return AutomationStepDispatchResult.TargetOffline();
         }
 
+        if (input.ChatSessionId is not { } chatSessionId)
+        {
+            return await ExecuteStepAsync(target, connectionId, input, cancellationToken);
+        }
+
+        await _chatService.ReportChatActivityAsync(
+            target.Id,
+            chatSessionId,
+            AgentActivityState.Chatting,
+            input.TriggerEventData.GetValueOrDefault("MessageText")
+        );
+
+        var result = await ExecuteStepAsync(target, connectionId, input, cancellationToken);
+
+        // A busy or lost agent gets the step again, so the chat is still waiting for its reply.
+        if (result.Status is not (AutomationStepDispatchStatus.Busy or AutomationStepDispatchStatus.TargetOffline))
+        {
+            await _chatService.ReportChatActivityAsync(target.Id, chatSessionId, AgentActivityState.Idle);
+        }
+
+        return result;
+    }
+
+    private async Task<AutomationStepDispatchResult> ExecuteStepAsync(
+        Agent target,
+        string connectionId,
+        AgentStepDispatchDto input,
+        CancellationToken cancellationToken)
+    {
         var timeout = TimeSpan.FromSeconds(Math.Clamp(input.TimeoutSeconds, 1, AgentRunLimits.MaxStepTimeoutSeconds));
 
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
