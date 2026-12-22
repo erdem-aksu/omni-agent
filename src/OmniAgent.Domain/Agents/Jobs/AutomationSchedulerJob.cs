@@ -92,7 +92,7 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
 
             await (await _automationRepository.GetQueryableAsync())
                 .Where(x => x.Id == automation.Id && x.NextExecution == null)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.NextExecution, (DateTime?) value));
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.NextExecution, value));
         }
 
         await unitOfWork.CompleteAsync();

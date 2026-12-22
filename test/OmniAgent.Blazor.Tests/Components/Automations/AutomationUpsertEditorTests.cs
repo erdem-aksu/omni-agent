@@ -37,19 +37,19 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
 
     public AutomationUpsertEditorTests()
     {
-        ((IServiceCollection) Services).AddSingleton<IAbpLazyServiceProvider>(sp => new AbpLazyServiceProvider(sp));
-        ((IServiceCollection) Services).AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        ((IServiceCollection) Services).AddSingleton<IStringLocalizer<OmniAgentResource>>(new TestStringLocalizer<OmniAgentResource>());
-        ((IServiceCollection) Services).AddSingleton<IUserExceptionInformer>(_userExceptionInformer);
+        Services.AddSingleton<IAbpLazyServiceProvider>(sp => new AbpLazyServiceProvider(sp));
+        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        Services.AddSingleton<IStringLocalizer<OmniAgentResource>>(new TestStringLocalizer<OmniAgentResource>());
+        Services.AddSingleton<IUserExceptionInformer>(_userExceptionInformer);
 
         var mapper = Substitute.For<IObjectMapper>();
         _agent = new AgentUpsertDto { Id = _agentId, Name = "Parent" };
         mapper.Map<AgentDto, AgentUpsertDto>(Arg.Any<AgentDto>()).Returns(_agent);
-        ((IServiceCollection) Services).AddSingleton(mapper);
+        Services.AddSingleton(mapper);
 
         var runService = Substitute.For<IAgentRunAppService>();
         runService.GetPagedListAsync(Arg.Any<AgentRunListRequestDto>()).Returns(new PagedListDto<AgentRunDto>());
-        ((IServiceCollection) Services).AddSingleton(runService);
+        Services.AddSingleton(runService);
 
         var automationService = Substitute.For<IAutomationAppService>();
         _edit = new AutomationUpsertDto
@@ -81,26 +81,26 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
         automationService.GetDelegationTargetAgentsAsync()
             .Returns([new NameValueDto<Guid>("Target agent", _targetAgentId)]);
         automationService.GetRunsAsync(Arg.Any<AutomationRunListRequestDto>()).Returns(new PagedListDto<AutomationRunDto>());
-        ((IServiceCollection) Services).AddSingleton(automationService);
+        Services.AddSingleton(automationService);
 
         var agentService = Substitute.For<IAgentAppService>();
         agentService.GetAsync(_agentId)
             .Returns(new AgentDto { Id = _agentId, Name = "Parent", ModelConfig = new AgentModelConfigDto() });
-        ((IServiceCollection) Services).AddSingleton(agentService);
+        Services.AddSingleton(agentService);
 
         var modelService = Substitute.For<IAgentModelAppService>();
         modelService.AvailableFunctionsAsync(Arg.Any<AgentAvailableFunctionsRequestDto>()).Returns([]);
-        ((IServiceCollection) Services).AddSingleton(modelService);
+        Services.AddSingleton(modelService);
 
         var tokenProvider = Substitute.For<IAgentPromptTokenProvider>();
         tokenProvider.GetListOfAllowedTokensForAutomation().Returns([]);
-        ((IServiceCollection) Services).AddSingleton(tokenProvider);
+        Services.AddSingleton(tokenProvider);
 
-        ((IServiceCollection) Services).AddSingleton(Substitute.For<IValidator<AutomationUpsertDto>>());
+        Services.AddSingleton(Substitute.For<IValidator<AutomationUpsertDto>>());
         var pluginOptions = new AgentPluginOptions();
         pluginOptions.DefinitionProviders.Add<AgentWebChatPluginDefinitionProvider>();
         pluginOptions.DefinitionProviders.Add<AgentMessagingPluginDefinitionProvider>();
-        ((IServiceCollection) Services).AddSingleton(
+        Services.AddSingleton(
             new AgentPluginManager(
                 Options.Create(pluginOptions),
                 new ServiceCollection()

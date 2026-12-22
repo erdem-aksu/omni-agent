@@ -665,11 +665,11 @@ public class AgentKernelBuilder : ITransientDependency
 
                 if (mcpTools.Count == 0)
                 {
-                    await mcpClient!.DisposeAsync();
+                    await mcpClient.DisposeAsync();
                     continue;
                 }
 
-                mcpClients.Add(mcpClient!);
+                mcpClients.Add(mcpClient);
 
                 var mcpFunctions = new List<KernelFunction>();
 

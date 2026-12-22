@@ -12,7 +12,6 @@ using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Identity;
 using Volo.Abp.Security.Claims;
-using Volo.Abp.Users;
 using Xunit;
 
 namespace OmniAgent.Sharing;

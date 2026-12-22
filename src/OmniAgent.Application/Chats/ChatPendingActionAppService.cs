@@ -277,7 +277,7 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         var agentId = GetRequiredGuid(parameters, "agentId");
         var name = GetRequiredString(parameters, "name");
         var description = GetOptionalString(parameters, "description") ?? name;
-        var automationType = ParseEnum<AutomationType>(GetOptionalString(parameters, "automationType"), AutomationType.Manual);
+        var automationType = ParseEnum(GetOptionalString(parameters, "automationType"), AutomationType.Manual);
         var cron = GetOptionalString(parameters, "cron");
         var triggerEventName = GetOptionalString(parameters, "triggerEventName");
 
@@ -292,7 +292,7 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         }
         else
         {
-            var stepMode = ParseEnum<StepExecutionMode>(GetOptionalString(parameters, "stepMode"), StepExecutionMode.Sequential);
+            var stepMode = ParseEnum(GetOptionalString(parameters, "stepMode"), StepExecutionMode.Sequential);
             var generated = await _agentAutomationAppService.GenerateStepsWithAiAsync(new AutomationGenerateStepsDto
             {
                 Id = agent.Id,
@@ -339,7 +339,7 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
                     Cron = automationType == AutomationType.Scheduled ? cron : null,
                     TriggerEventName = automationType == AutomationType.EventTriggered ? triggerEventName : null,
                     IsActive = GetBool(parameters, "isActive", true),
-                    StepMode = ParseEnum<StepExecutionMode>(GetOptionalString(parameters, "stepMode"), StepExecutionMode.Sequential),
+                    StepMode = ParseEnum(GetOptionalString(parameters, "stepMode"), StepExecutionMode.Sequential),
                     Steps = steps
                 }
             }

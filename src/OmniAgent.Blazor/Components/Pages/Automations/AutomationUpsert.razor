@@ -443,7 +443,7 @@
                                                             <MudSelect T="Guid?" Value="@GetDelegateTargetAgentId(step)" ValueChanged="@(agentId => SetDelegateTargetAgentId(step, agentId))" Variant="Variant.Outlined" Margin="Margin.Dense">
                                                                 @foreach (var target in DelegationTargets)
                                                                 {
-                                                                    <MudSelectItem T="Guid?" Value="@((Guid?)target.Value)">@target.Name</MudSelectItem>
+                                                                    <MudSelectItem T="Guid?" Value="@target.Value">@target.Name</MudSelectItem>
                                                                 }
                                                             </MudSelect>
                                                             @if (GetDelegateTargetAgentId(step) is { } selectedTarget && DelegationTargets.All(x => x.Value != selectedTarget))
@@ -706,7 +706,7 @@
                                                             <MudSelect T="int?" @bind-Value="step.CompensateStepOrder" Variant="Variant.Outlined" Margin="Margin.Dense">
                                                                 @foreach (var candidate in EditingEntity.Steps.Where(s => s.Order != step.Order).OrderBy(s => s.Order))
                                                                 {
-                                                                    <MudSelectItem T="int?" Value="@((int?) candidate.Order)">@GetStepTitle(candidate)</MudSelectItem>
+                                                                    <MudSelectItem T="int?" Value="@candidate.Order">@GetStepTitle(candidate)</MudSelectItem>
                                                                 }
                                                             </MudSelect>
                                                             <p class="mt-1 block text-xs text-muted">@L["CompensateStepHelp"]</p>
@@ -723,7 +723,7 @@
                                                             <MudSelect T="int?" Value="@step.LoopEndOrder" ValueChanged="@(order => SetLoopEnd(step, order))" Variant="Variant.Outlined" Margin="Margin.Dense">
                                                                 @foreach (var candidate in EditingEntity.Steps.Where(s => s.Order > step.Order).OrderBy(s => s.Order))
                                                                 {
-                                                                    <MudSelectItem T="int?" Value="@((int?) candidate.Order)">@GetStepTitle(candidate)</MudSelectItem>
+                                                                    <MudSelectItem T="int?" Value="@candidate.Order">@GetStepTitle(candidate)</MudSelectItem>
                                                                 }
                                                             </MudSelect>
                                                             <p class="mt-1 block text-xs text-muted">@L["StepLoopEndStepHelp"]</p>

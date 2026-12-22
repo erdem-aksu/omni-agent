@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using OmniAgent.Agents.Plugins;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
 using Shouldly;

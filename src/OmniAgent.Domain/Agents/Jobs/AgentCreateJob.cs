@@ -6,8 +6,6 @@ using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 using Microsoft.Extensions.Configuration;
-using OmniAgent.Data;
-using OmniAgent.Extensions;
 using OmniAgent.Nodes;
 using OmniAgent.Settings;
 using Volo.Abp;
@@ -76,7 +74,7 @@ public class AgentCreateJob : IAgentCreateJob, ITransientDependency
             return;
         }
 
-        if (agent.Node.Kind == Nodes.NodeKind.LocalWorker)
+        if (agent.Node.Kind == NodeKind.LocalWorker)
         {
             if (args.ShouldStart)
             {

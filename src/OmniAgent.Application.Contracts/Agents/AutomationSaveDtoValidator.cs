@@ -1,4 +1,3 @@
-using FluentValidation;
 using OmniAgent.Validation;
 using Volo.Abp.DependencyInjection;
 

@@ -774,7 +774,7 @@ public partial class AutomationUpsert
             ? L["AnEvent"]
             : GetTriggerEventDisplayName(EditingEntity.TriggerEventName);
 
-    private Task<IEnumerable<string>> SearchTriggerEvents(string? value, System.Threading.CancellationToken token)
+    private Task<IEnumerable<string>> SearchTriggerEvents(string? value, CancellationToken token)
     {
         // First entry is the synthetic "Custom" placeholder; skip it.
         if (string.IsNullOrWhiteSpace(value))
@@ -808,7 +808,7 @@ public partial class AutomationUpsert
     private AgentFunctionDto? GetSelectedStepAction(AutomationStepUpsertDto step) =>
         GetAvailableFunctions(step).FirstOrDefault(f => f.FullyQualifiedName == step.Action);
 
-    private Task<IEnumerable<AgentFunctionDto>> SearchStepActions(AutomationStepUpsertDto step, string? value, System.Threading.CancellationToken token)
+    private Task<IEnumerable<AgentFunctionDto>> SearchStepActions(AutomationStepUpsertDto step, string? value, CancellationToken token)
     {
         var functions = GetAvailableFunctions(step);
 

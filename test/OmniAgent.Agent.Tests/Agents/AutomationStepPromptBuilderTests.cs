@@ -91,8 +91,8 @@ public class AutomationStepPromptBuilderTests
 
         var prompt = _builder.CreateTaskPrompt(new AutomationStepDto { Order = 1, Name = "Step" }, context);
 
-        var start = prompt.IndexOf("<untrusted_event_data>", System.StringComparison.Ordinal);
-        var end = prompt.IndexOf("</untrusted_event_data>", System.StringComparison.Ordinal);
+        var start = prompt.IndexOf("<untrusted_event_data>", StringComparison.Ordinal);
+        var end = prompt.IndexOf("</untrusted_event_data>", StringComparison.Ordinal);
         start.ShouldBeGreaterThan(-1);
         end.ShouldBeGreaterThan(start);
         prompt.Substring(start, end - start).ShouldContain("UserContext.Body: hello");

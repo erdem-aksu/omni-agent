@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Blazor.Components.Pages.Automations;
-using Shouldly;
 using Xunit;
 
 namespace OmniAgent.Blazor.Components.Pages.Agents;
@@ -32,7 +31,7 @@ public class AutomationsTabTests : AutomationComponentTestBase
                     0
                 )
             );
-        ((IServiceCollection) Services).AddSingleton(service);
+        Services.AddSingleton(service);
 
         var cut = Render<AutomationsTab>(parameters => parameters.Add(x => x.Agent, new AgentUpsertDto { Id = agentId }));
 

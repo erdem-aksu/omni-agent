@@ -41,7 +41,7 @@ public class ObjectMapperBootTests : OmniAgentApplicationTestBase<OmniAgentAppli
             {
                 Name = "boot-agent",
                 User = new Volo.Abp.Identity.IdentityUser(System.Guid.NewGuid(), "boot-user", "boot@test.com"),
-                Node = new OmniAgent.Nodes.Node { Name = "boot-server" },
+                Node = new Node { Name = "boot-server" },
                 ModelConfig = new AgentModelConfig { Type = "OpenAI", Model = "boot-model" },
                 Plugins = new List<AgentPlugin> { new(), new() }
             }

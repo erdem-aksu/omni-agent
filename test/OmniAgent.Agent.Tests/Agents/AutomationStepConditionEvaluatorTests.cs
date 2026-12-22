@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using OmniAgent.Agent.Agents;
 using OmniAgent.Agents.Execution;
 using Shouldly;
 using Xunit;

@@ -58,7 +58,7 @@ public class StarterRecipesTests
             var recipe = JsonSerializer.Deserialize<AutomationRecipeDto>(File.ReadAllText(file), options);
 
             recipe.ShouldNotBeNull();
-            recipe!.Format.ShouldBe(AutomationRecipeDto.RecipeFormat);
+            recipe.Format.ShouldBe(AutomationRecipeDto.RecipeFormat);
             recipe.Version.ShouldBeLessThanOrEqualTo(AutomationRecipeDto.SupportedVersion);
             recipe.Agent.Name.ShouldNotBeNullOrWhiteSpace();
             recipe.Agent.Automations.ShouldNotBeEmpty();

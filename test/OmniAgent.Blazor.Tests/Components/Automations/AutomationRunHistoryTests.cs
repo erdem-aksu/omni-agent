@@ -22,8 +22,8 @@ public class AutomationRunHistoryTests : AutomationComponentTestBase
 
     public AutomationRunHistoryTests()
     {
-        ((IServiceCollection) Services).AddSingleton(_automationService);
-        ((IServiceCollection) Services).AddSingleton(_dialogService);
+        Services.AddSingleton(_automationService);
+        Services.AddSingleton(_dialogService);
     }
 
     [Fact]

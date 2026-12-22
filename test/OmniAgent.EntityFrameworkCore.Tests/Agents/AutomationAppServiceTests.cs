@@ -173,7 +173,7 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
                 (await runRepository.WithDetailsAsync(x => x.Steps)).Where(x => x.AutomationId == id)
             )).Single();
             run.TriggerType.ShouldBe(AutomationType.Manual);
-            run.TriggerParameters.ShouldBe(new System.Collections.Generic.Dictionary<string, string?> { ["UserName"] = "bob" });
+            run.TriggerParameters.ShouldBe(new Dictionary<string, string?> { ["UserName"] = "bob" });
             run.Steps.ShouldHaveSingleItem().TargetAgentId.ShouldBe(agent.Id);
             run.Status.ShouldBe(AutomationRunStatus.Pending);
         });
