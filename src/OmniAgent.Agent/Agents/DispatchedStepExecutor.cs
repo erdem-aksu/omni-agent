@@ -62,7 +62,10 @@ public class DispatchedStepExecutor : ITransientDependency
                     return AgentStepDispatchResultDto.CreateBusy(dispatch.RunId, "The agent is under resource pressure; the step will be retried.");
                 }
 
-                if (!_capacity.TryAcquire())
+                // A chat reply never waits for the automation capacity, so it is not counted against it.
+                var usesCapacity = dispatch.ChatSessionId == null;
+
+                if (usesCapacity && !_capacity.TryAcquire())
                 {
                     return AgentStepDispatchResultDto.CreateBusy(dispatch.RunId, "The agent is busy; the step will be retried.");
                 }
@@ -73,7 +76,10 @@ public class DispatchedStepExecutor : ITransientDependency
                 }
                 finally
                 {
-                    _capacity.Release();
+                    if (usesCapacity)
+                    {
+                        _capacity.Release();
+                    }
                 }
             }
         );

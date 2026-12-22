@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using OmniAgent.Settings;
 using Shouldly;
 using Volo.Abp.EventBus.Distributed;
+using Volo.Abp.SettingManagement;
 using Xunit;
 
 namespace OmniAgent.Agents;
@@ -186,6 +189,75 @@ public class ChatRunTests : AutomationRunTestBase
         reported.SessionId.ShouldBe(sessionId.ToString());
         reported.Content.ShouldNotBeNullOrWhiteSpace();
     }
+
+    [Fact]
+    public async Task A_chat_message_should_run_while_the_automation_capacity_is_used_up()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var sessionId = Guid.NewGuid();
+        await SetCapacityAsync(1);
+        var occupying = await StartRunAsync(await CreateAutomationAsync(agents[0].Id, null, null, Step(1)));
+        await SetStepDispatchedAsync(occupying!.Steps.Single().Id);
+        var waiting = await StartRunAsync(await CreateAutomationAsync(agents[0].Id, null, null, Step(1)));
+
+        await ServiceProvider.GetRequiredService<IAutomationRunStarter>()
+            .StartChatAsync(CreateChatInput(agents[0].Id, sessionId));
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.ShouldHaveSingleItem().ChatSessionId.ShouldBe(sessionId);
+        (await GetRunAsync(waiting!.Id)).Status.ShouldBe(AutomationRunStatus.Pending);
+    }
+
+    [Fact]
+    public async Task A_chat_run_in_flight_should_not_use_up_the_automation_capacity()
+    {
+        var agents = await CreateAgentsAsync(1);
+        await SetCapacityAsync(1);
+        var chat = await ServiceProvider.GetRequiredService<IAutomationRunStarter>()
+            .StartChatAsync(CreateChatInput(agents[0].Id, Guid.NewGuid()));
+        await SetStepDispatchedAsync(chat!.Steps.Single().Id);
+        await StartRunAsync(await CreateAutomationAsync(agents[0].Id, null, null, Step(1)));
+
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.ShouldHaveSingleItem().ChatSessionId.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_backlog_of_automation_steps_should_not_push_a_chat_message_out_of_the_batch()
+    {
+        var agents = await CreateAgentsAsync(1);
+
+        for (var index = 0; index < AutomationRunLimits.DispatchBatchSize; index++)
+        {
+            await StartRunAsync(await CreateAutomationAsync(agents[0].Id, null, null, Step(1)));
+        }
+
+        var sessionId = Guid.NewGuid();
+        await ServiceProvider.GetRequiredService<IAutomationRunStarter>()
+            .StartChatAsync(CreateChatInput(agents[0].Id, sessionId));
+
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.Select(x => x.ChatSessionId).ShouldContain(sessionId);
+    }
+
+    private Task SetCapacityAsync(int capacity) =>
+        WithUnitOfWorkAsync(
+            () => ServiceProvider.GetRequiredService<ISettingManager>()
+                .SetGlobalAsync(OmniAgentSettings.Agent.MaxConcurrentAutomations, capacity.ToString())
+        );
+
+    private Task SetStepDispatchedAsync(Guid stepId) =>
+        SetStepAsync(
+            stepId,
+            x =>
+            {
+                x.Status = AutomationStepStatus.Dispatched;
+                x.StartTime = DateTime.UtcNow;
+                x.NextAttemptTime = DateTime.UtcNow.AddMinutes(5);
+            }
+        );
 
     private static ChatRunStartInput CreateChatInput(Guid agentId, Guid sessionId) =>
         new()

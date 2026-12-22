@@ -252,7 +252,8 @@ public class AutomationDispatchLoop : ITransientDependency
                                 && (x.Status == AutomationRunStatus.Pending || x.Status == AutomationRunStatus.Running || x.Status == AutomationRunStatus.Waiting)
                                 && x.Steps.Any(s => s.TargetAgentId == step.TargetAgentId)
                        ))
-             orderby step.NextAttemptTime, step.AutomationRunId
+             // Chat steps are claimed first, so a backlog of automation steps cannot push them out of the batch.
+             orderby run.ChatSessionId == null, step.NextAttemptTime, step.AutomationRunId
              select step.AutomationRunId)
             .Take(AutomationRunLimits.DispatchBatchSize)
             .NotCacheable(),
@@ -289,15 +290,16 @@ public class AutomationDispatchLoop : ITransientDependency
             .Select(x => x.TargetAgentId!.Value)
             .Distinct()
             .ToList();
+        // Chat steps do not use up automation capacity.
         var runningCounts = (await _asyncExecuter.ToListAsync(
-            (await _automationStepRunRepository.GetQueryableAsync())
-            .Where(
-                x => x.TargetAgentId.HasValue
-                     && agentIds.Contains(x.TargetAgentId.Value)
-                     && (x.Status == AutomationStepStatus.Dispatched || x.Status == AutomationStepStatus.Running)
-            )
-            .GroupBy(x => x.TargetAgentId)
-            .Select(g => new { AgentId = g.Key, Count = g.Count() }),
+            (from step in await _automationStepRunRepository.GetQueryableAsync()
+             join run in allRuns on step.AutomationRunId equals run.Id
+             where run.ChatSessionId == null
+                   && step.TargetAgentId.HasValue
+                   && agentIds.Contains(step.TargetAgentId.Value)
+                   && (step.Status == AutomationStepStatus.Dispatched || step.Status == AutomationStepStatus.Running)
+             group step by step.TargetAgentId into g
+             select new { AgentId = g.Key, Count = g.Count() }),
             cancellationToken
         )).Where(x => x.AgentId.HasValue).ToDictionary(x => x.AgentId!.Value, x => x.Count);
 
@@ -360,12 +362,15 @@ public class AutomationDispatchLoop : ITransientDependency
                     break;
                 }
 
-                var used = runningCounts.GetValueOrDefault(targetAgentId)
-                           + claimed.Count(x => x.Step.TargetAgentId == targetAgentId);
-
-                if (used >= capacity)
+                if (run.ChatSessionId == null)
                 {
-                    break;
+                    var used = runningCounts.GetValueOrDefault(targetAgentId)
+                               + claimed.Count(x => x.Run.ChatSessionId == null && x.Step.TargetAgentId == targetAgentId);
+
+                    if (used >= capacity)
+                    {
+                        break;
+                    }
                 }
 
                 var claimedCount = await (await _automationStepRunRepository.GetQueryableAsync())

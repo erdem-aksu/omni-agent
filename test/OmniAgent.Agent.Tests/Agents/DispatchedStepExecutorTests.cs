@@ -28,6 +28,7 @@ public class DispatchedStepExecutorTests
     private readonly List<AgentRunDto> _reports = [];
     private readonly AgentRunCancellationRegistry _runCancellations = new();
     private readonly IAgentRunAppService _runAppService = Substitute.For<IAgentRunAppService>();
+    private readonly AgentStepCapacityGuard _capacity = new(new ConfigurationBuilder().Build());
     private readonly DispatchedStepExecutor _executor;
 
     public DispatchedStepExecutorTests()
@@ -65,7 +66,7 @@ public class DispatchedStepExecutorTests
             _runAppService,
             _runCancellations,
             new AgentStepRunRegistry(),
-            new AgentStepCapacityGuard(new ConfigurationBuilder().Build()),
+            _capacity,
             new AgentResourceGuard(
                 new ConfigurationBuilder()
                     .AddInMemoryCollection(
@@ -359,6 +360,39 @@ public class DispatchedStepExecutorTests
 
         result.Success.ShouldBeFalse();
         result.Status.ShouldBe(AgentRunStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task Dispatch_should_return_busy_for_an_automation_step_when_the_capacity_is_used_up()
+    {
+        var kernel = CreateKernel(Tool("Echo", () => Record("done")));
+        UseUpCapacity();
+
+        var result = await _executor.ExecuteAsync(CreateDispatch(Step(1, "Echo")), kernel, CreateAgent(), CancellationToken.None);
+
+        result.Busy.ShouldBeTrue();
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Dispatch_should_run_a_chat_step_while_the_capacity_is_used_up()
+    {
+        var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
+        var dispatch = CreateDispatch(Step(1, "Echo", ("text", "hello")));
+        dispatch.ChatSessionId = Guid.NewGuid();
+        UseUpCapacity();
+
+        var result = await _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);
+
+        result.Success.ShouldBeTrue();
+        _calls.ShouldBe(["hello"]);
+    }
+
+    private void UseUpCapacity()
+    {
+        while (_capacity.TryAcquire())
+        {
+        }
     }
 
     private AgentDto CreateAgent() =>
