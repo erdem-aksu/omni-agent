@@ -280,6 +280,33 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreSh
     }
 
     [Fact]
+    public async Task Built_in_message_run_should_carry_the_message_event_and_template()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync(agentMessaging: true);
+                var input = (await Resolver.GetEventRunInputsAsync(scenario.Target.Id, "AgentMessageReceived")).ShouldHaveSingleItem();
+
+                using (SignIn(scenario.Owner))
+                {
+                    input.TriggerType = AutomationType.EventTriggered;
+                    input.TriggerEventName = "AgentMessageReceived";
+                    input.TriggerEventData = new Dictionary<string, string?> { ["TaskText"] = "hello" };
+
+                    var run = await GetRequiredService<IAutomationRunStarter>().StartAsync(input);
+
+                    run.ShouldNotBeNull();
+                    run.AutomationId.ShouldBeNull();
+                    run.TriggerEventName.ShouldBe("AgentMessageReceived");
+                    run.TemplateKey.ShouldBe("agent-message");
+                    run.Steps.ShouldHaveSingleItem().TargetAgentId.ShouldBe(scenario.Target.Id);
+                }
+            }
+        );
+    }
+
+    [Fact]
     public async Task Delegation_target_list_should_include_agents_with_agent_messaging()
     {
         Scenario scenario = null!;

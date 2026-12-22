@@ -14,8 +14,10 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using OmniAgent.Agents;
+using OmniAgent.Agents.Plugins;
 using OmniAgent.Localization;
 using OmniAgent.Services;
 using OmniAgent.Permissions;
@@ -26,6 +28,7 @@ using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Linq;
+using Volo.Abp.Security.Encryption;
 using Volo.Abp.Uow;
 using Xunit;
 
@@ -170,6 +173,44 @@ public class AgentHubTests
         var response = await _hub.DelegateAgentTask(null, "agent", "do it", null, false, 30, null, null, null);
 
         ReadError(response).ShouldBe("Not authorized for this request.");
+    }
+
+    [Fact]
+    public async Task Task_delegation_with_an_unknown_event_should_fall_back_to_agent_task_received()
+    {
+        var userId = Guid.NewGuid();
+        var callerAgentId = Guid.NewGuid();
+        var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = userId };
+        _connectionManager.AddConnection("target-connection", target.Id, userId);
+        _lazyServiceProvider.LazyGetRequiredService<AgentPluginManager>().Returns(
+            new AgentPluginManager(
+                Options.Create(new AgentPluginOptions()),
+                new ServiceCollection().BuildServiceProvider(),
+                Substitute.For<IStringEncryptionService>()
+            )
+        );
+
+        var management = Substitute.For<IChatAgentManagementAppService>();
+        management.ResolveAgentIdAsync(userId, target.Name).Returns(target.Id);
+        _lazyServiceProvider.LazyGetRequiredService<IChatAgentManagementAppService>().Returns(management);
+
+        var taskService = Substitute.For<IAgentTaskAppService>();
+        taskService.CreateAsync(Arg.Any<CreateAgentTaskDto>()).Returns(
+            new AgentTaskDto
+            {
+                Id = Guid.NewGuid(),
+                OwnerUserId = userId,
+                FromAgentId = callerAgentId,
+                ToAgentId = target.Id,
+                ToAgentName = target.Name,
+                TaskText = "do it"
+            }
+        );
+        _lazyServiceProvider.LazyGetRequiredService<IAgentTaskAppService>().Returns(taskService);
+
+        await CreateHub((userId, callerAgentId)).DelegateAgentTask(null, target.Name, "do it", null, false, 30, null, null, "UnknownEvent");
+
+        await _delegationTargetResolver.Received(1).GetEventRunInputsAsync(target.Id, "AgentTaskReceived");
     }
 
     [Fact]
