@@ -101,7 +101,6 @@ public class ChatAgentManagementAppService : OmniAgentAppService, IChatAgentMana
                 Description = Truncate(automation.Description, 300),
                 Type = automation.Type,
                 IsActive = automation.IsActive,
-                IsSystem = automation.IsSystem,
                 Status = automation.Status,
                 Cron = automation.Cron,
                 TriggerEventName = automation.TriggerEventName,

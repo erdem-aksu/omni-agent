@@ -20,7 +20,6 @@
         <VirtualizedAutocomplete T="NameValueDto<Guid>" Value="@_selectedAgent" ValueChanged="@OnAgentFilterChanged" ItemsProvider="@LoadAgentsAsync" ToStringFunc="@(item => item?.Name ?? string.Empty)" Placeholder="@L["TargetAgent"]" Clearable="true"/>
     </div>
     <div class="flex flex-wrap items-center gap-2 md:ml-auto">
-        <MudCheckBox T="bool" Value="@Filter.IncludeSystem" ValueChanged="@OnShowSystemChanged" Color="Color.Primary" Size="Size.Small" Label="@L["ShowSystemAutomations"]"/>
         @if (CanViewAllUsers)
         {
             <MudCheckBox T="bool" Value="@Filter.IncludeAllUsers" ValueChanged="@OnAllUsersChanged" Color="Color.Primary" Size="Size.Small" Label="@L["ShowAllUsers"]"/>
@@ -98,11 +97,7 @@
                             <i class="material-icons text-sm leading-none">format_list_numbered</i>
                             @L["StepCountFormat", item.StepCount]
                         </span>
-                        @if (item.IsSystem)
-                        {
-                            <span class="oa-badge oa-badge-light">@L["SystemAutomation"]</span>
-                        }
-                        @if (item is { Type: AutomationType.Manual, IsActive: true, IsSystem: false })
+                        @if (item is { Type: AutomationType.Manual, IsActive: true })
                         {
                             <span class="relative z-10 ml-auto" @onclick:stopPropagation="true">
                                 <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@(() => TriggerManualAutomationAsync(item))">@L["Run"]</MudButton>

@@ -155,14 +155,6 @@ public partial class AutomationList
         return LoadAsync(0);
     }
 
-    private Task OnShowSystemChanged(bool value)
-    {
-        Filter.IncludeSystem = value;
-        Filter.TargetAgentId = null;
-        _selectedAgent = null;
-        return LoadAsync(0);
-    }
-
     private Task OnAllUsersChanged(bool value)
     {
         Filter.IncludeAllUsers = value;

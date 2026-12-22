@@ -63,8 +63,6 @@ public class Automation : FullAuditedAggregateRoot<Guid>
     [DisableAuditing]
     public string? ApiKey { get; set; }
 
-    public bool IsSystem { get; set; }
-
     [NotMapped]
     public bool IsBuiltIn { get; set; }
 

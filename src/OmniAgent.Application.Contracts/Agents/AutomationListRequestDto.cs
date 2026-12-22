@@ -12,6 +12,4 @@ public class AutomationListRequestDto : PagedListRequestDto
     public bool HasExecution { get; set; }
 
     public bool IncludeAllUsers { get; set; }
-
-    public bool IncludeSystem { get; set; }
 }

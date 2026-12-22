@@ -17,8 +17,6 @@ public class ManagedAutomationSummaryDto
 
     public bool IsActive { get; set; }
 
-    public bool IsSystem { get; set; }
-
     public AutomationStatus Status { get; set; }
 
     public string? Cron { get; set; }

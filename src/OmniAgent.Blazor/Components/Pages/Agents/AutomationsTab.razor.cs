@@ -59,7 +59,6 @@ public partial class AutomationsTab
                 new AutomationListRequestDto
                 {
                     TargetAgentId = Agent.Id.Value,
-                    IncludeSystem = true,
                     PageSize = PagedListRequestDto.MaxPageSize
                 }
             )).Items.ToList();

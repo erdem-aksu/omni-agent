@@ -28,17 +28,13 @@
 <CascadingValue Value="@_editContext">
     <PageHeader Icon="bolt" Title="@(IsNew ? L["NewAutomation"] : EditingEntity.Name)" BackHref="/automations" BackText="@L["Automations"]">
         <TitleSuffix>
-            @if (IsSystem)
-            {
-                <span class="oa-badge oa-badge-light">@L["SystemAutomation"]</span>
-            }
             @if (IsDirty)
             {
                 <span class="oa-badge oa-badge-warning">@L["UnsavedChanges"]</span>
             }
         </TitleSuffix>
         <ChildContent>
-            @if (!IsNew && !IsSystem)
+            @if (!IsNew)
             {
                 <MudButton Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="@DeleteAsync">@L["Delete"]</MudButton>
             }

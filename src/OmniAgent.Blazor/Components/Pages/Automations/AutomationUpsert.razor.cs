@@ -66,8 +66,6 @@ public partial class AutomationUpsert
 
     private Guid? DefaultTargetAgentId { get; set; }
 
-    private bool IsSystem { get; set; }
-
     private bool IsLoading { get; set; } = true;
 
     private bool IsSaving { get; set; }
@@ -155,7 +153,6 @@ public partial class AutomationUpsert
                 var edit = await AutomationAppService.GetForEditAsync(Id.Value);
 
                 EditingEntity = edit.Automation;
-                IsSystem = edit.IsSystem;
 
                 foreach (var agentId in EditingEntity.Steps
                              .Where(x => x.TargetAgentId.HasValue)
@@ -183,7 +180,6 @@ public partial class AutomationUpsert
                     IsActive = true,
                     MaxRetries = 3
                 };
-                IsSystem = false;
 
                 var agents = await AutomationAppService.GetTargetAgentSelectListAsync(new GridPagedResultRequestDto { Top = 1 });
                 HasTargetAgents = agents.Total > 0;
@@ -603,7 +599,7 @@ public partial class AutomationUpsert
 
     private async Task DeleteAsync()
     {
-        if (IsNew || IsSystem || !await Message.Confirm(L["DeleteConfirmationMessage", EditingEntity.Name]))
+        if (IsNew || !await Message.Confirm(L["DeleteConfirmationMessage", EditingEntity.Name]))
         {
             return;
         }

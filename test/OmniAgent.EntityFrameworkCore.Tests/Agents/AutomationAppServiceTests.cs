@@ -101,7 +101,6 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             var created = await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Daily hello"));
 
             created.Automation.Id.ShouldNotBeNull();
-            created.IsSystem.ShouldBeFalse();
 
             var loaded = await AutomationService.GetForEditAsync(created.Automation.Id!.Value);
             loaded.Automation.Name.ShouldBe("Daily hello");
@@ -408,66 +407,33 @@ public class AutomationAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
-    public async Task Delete_Should_Remove_Automation_But_Reject_System_Automation()
+    public async Task Delete_Should_Remove_Automation()
     {
         await WithUnitOfWorkAsync(async () =>
         {
             var agent = await CreateAgentAsync();
             var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
 
-            var normal = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Removable"))).Automation.Id!.Value;
+            var removable = (await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Removable"))).Automation.Id!.Value;
 
-            var system = new Automation
-            {
-                UserId = CurrentUserId,
-                Name = "Chat",
-                Description = "Replies to chat.",
-                Type = AutomationType.EventTriggered,
-                TriggerEventName = "ChatMessageReceived",
-                IsSystem = true,
-                Steps = [new AutomationStep { Order = 1, Name = "Reply", TargetAgentId = agent.Id }]
-            };
-            await automationRepository.InsertAsync(system, autoSave: true);
-
-            await Should.ThrowAsync<UserFriendlyException>(async () => await AutomationService.DeleteAsync(system.Id));
-            (await automationRepository.AnyAsync(x => x.Id == system.Id)).ShouldBeTrue();
-
-            await AutomationService.DeleteAsync(normal);
-            (await automationRepository.AnyAsync(x => x.Id == normal)).ShouldBeFalse();
+            await AutomationService.DeleteAsync(removable);
+            (await automationRepository.AnyAsync(x => x.Id == removable)).ShouldBeFalse();
         });
     }
 
     [Fact]
-    public async Task GetList_Should_Hide_System_Automations_Unless_Requested()
+    public async Task GetList_Should_Return_Target_Agents_And_Step_Count()
     {
         await WithUnitOfWorkAsync(async () =>
         {
             var agent = await CreateAgentAsync();
-            var automationRepository = ServiceProvider.GetRequiredService<IRepository<Automation, Guid>>();
 
             await AutomationService.SaveAsync(NewSaveDto(agent.Id, "Visible"));
-            await automationRepository.InsertAsync(
-                new Automation
-                {
-                    UserId = CurrentUserId,
-                    Name = "Chat",
-                    Description = "Replies to chat.",
-                    Type = AutomationType.EventTriggered,
-                    TriggerEventName = "ChatMessageReceived",
-                    IsSystem = true,
-                    Steps = [new AutomationStep { Order = 1, Name = "Reply", TargetAgentId = agent.Id }]
-                },
-                autoSave: true
-            );
 
             var visible = (await AutomationService.GetPagedListAsync(new AutomationListRequestDto { TargetAgentId = agent.Id })).Items;
             visible.Select(x => x.Name).ShouldBe(["Visible"]);
             visible[0].TargetAgents.ShouldHaveSingleItem().Id.ShouldBe(agent.Id);
             visible[0].StepCount.ShouldBe(1);
-
-            var all = await AutomationService.GetPagedListAsync(new AutomationListRequestDto { TargetAgentId = agent.Id, IncludeSystem = true });
-            all.TotalCount.ShouldBe(2);
-            all.Items.ShouldContain(x => x.IsSystem && x.Name == "Chat");
         });
     }
 

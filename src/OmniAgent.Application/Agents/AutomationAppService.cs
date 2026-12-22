@@ -73,7 +73,6 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
         var query = (await _agentAutomationRepository.GetQueryableAsync())
             .Where(x => includeAllUsers || x.UserId == userId)
-            .WhereIf(!input.IncludeSystem, x => !x.IsSystem)
             .WhereIf(input.HasExecution, x => x.LastExecution != null)
             .WhereIf(
                 !string.IsNullOrEmpty(search),
@@ -140,7 +139,6 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                         Description = x.Description,
                         Type = x.Type,
                         IsActive = x.IsActive,
-                        IsSystem = x.IsSystem,
                         Status = x.Status,
                         Cron = x.Cron,
                         TriggerEventName = x.TriggerEventName,
@@ -296,11 +294,6 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
     public async Task DeleteAsync(Guid id)
     {
         var automation = await GetAccessibleAutomationAsync(id, forWrite: true);
-
-        if (automation.IsSystem)
-        {
-            throw new UserFriendlyException(L["SystemAutomationCannotBeDeleted"]);
-        }
 
         await _agentAutomationRepository.DeleteAsync(automation);
     }
@@ -735,7 +728,6 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
     private AutomationEditDto ToEditDto(Automation automation) => new()
     {
-        IsSystem = automation.IsSystem,
         Automation = ObjectMapper.Map<Automation, AutomationUpsertDto>(automation)
     };
 
