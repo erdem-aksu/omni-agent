@@ -28,7 +28,25 @@ public class AgentActivityRegistry : ISingletonDependency
         Updated?.Invoke(activity);
     }
 
-    public void Remove(Guid agentId) => _activities.TryRemove(agentId, out _);
+    public void Remove(Guid agentId)
+    {
+        if (!_activities.TryRemove(agentId, out _))
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+
+        Updated?.Invoke(
+            new AgentActivityDto
+            {
+                AgentId = agentId,
+                State = AgentActivityState.Idle,
+                LastSeenUtc = now,
+                SinceUtc = now
+            }
+        );
+    }
 
     public AgentActivityDto? Get(Guid agentId)
     {
@@ -39,7 +57,7 @@ public class AgentActivityRegistry : ISingletonDependency
 
         if (DateTime.UtcNow - activity.LastSeenUtc > StaleAfter)
         {
-            _activities.TryRemove(agentId, out _);
+            Remove(agentId);
 
             return null;
         }

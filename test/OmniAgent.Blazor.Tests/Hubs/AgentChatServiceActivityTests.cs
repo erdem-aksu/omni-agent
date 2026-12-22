@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,6 +95,49 @@ public class AgentChatServiceActivityTests
         await _chatService.ReportAgentActivityAsync(CreateHeartbeat(AgentActivityState.Listening));
 
         _activityRegistry.Get(_agentId).ShouldNotBeNull().State.ShouldBe(AgentActivityState.Listening);
+    }
+
+    [Fact]
+    public async Task The_run_that_reported_chatting_should_clear_it_when_it_finishes()
+    {
+        var sessionId = Guid.NewGuid();
+        await _chatService.ReportChatActivityAsync(_agentId, sessionId, AgentActivityState.Chatting, "hello");
+
+        await _chatService.ReportChatActivityAsync(_agentId, sessionId, AgentActivityState.Idle);
+
+        _activityRegistry.Get(_agentId).ShouldNotBeNull().State.ShouldBe(AgentActivityState.Idle);
+    }
+
+    [Fact]
+    public void A_stale_activity_should_expire_and_report_idle()
+    {
+        _activityRegistry.Report(
+            new AgentActivityDto
+            {
+                AgentId = _agentId,
+                State = AgentActivityState.Chatting,
+                LastSeenUtc = DateTime.UtcNow.AddSeconds(-100)
+            }
+        );
+        var updates = new List<AgentActivityDto>();
+        _activityRegistry.Updated += updates.Add;
+
+        _activityRegistry.Get(_agentId).ShouldBeNull();
+
+        updates.ShouldHaveSingleItem().State.ShouldBe(AgentActivityState.Idle);
+    }
+
+    [Fact]
+    public void Removing_an_activity_should_report_idle()
+    {
+        _activityRegistry.Report(new AgentActivityDto { AgentId = _agentId, State = AgentActivityState.Chatting });
+        var updates = new List<AgentActivityDto>();
+        _activityRegistry.Updated += updates.Add;
+
+        _activityRegistry.Remove(_agentId);
+
+        updates.ShouldHaveSingleItem().State.ShouldBe(AgentActivityState.Idle);
+        _activityRegistry.Get(_agentId).ShouldBeNull();
     }
 
     private AgentActivityDto CreateHeartbeat(AgentActivityState state) =>

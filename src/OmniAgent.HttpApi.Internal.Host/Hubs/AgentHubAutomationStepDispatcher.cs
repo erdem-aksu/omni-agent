@@ -87,8 +87,8 @@ public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITran
 
         var result = await ExecuteStepAsync(target, connectionId, input, cancellationToken);
 
-        // A busy or lost agent gets the step again, so the chat is still waiting for its reply.
-        if (result.Status is not (AutomationStepDispatchStatus.Busy or AutomationStepDispatchStatus.TargetOffline))
+        // A busy agent is still working on another run, but every other outcome ends this chat's turn.
+        if (result.Status != AutomationStepDispatchStatus.Busy)
         {
             await _chatService.ReportChatActivityAsync(target.Id, chatSessionId, AgentActivityState.Idle);
         }

@@ -128,6 +128,65 @@ public class AgentHubAutomationStepDispatcherTests
     }
 
     [Fact]
+    public async Task Dispatch_of_a_chat_step_should_report_idle_when_the_agent_connection_is_lost()
+    {
+        _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
+        var dispatch = CreateDispatch();
+        dispatch.ChatSessionId = Guid.NewGuid();
+        var states = new List<AgentActivityState>();
+        await _eventBus.PublishAsync(
+            Arg.Do<AgentActivityChangedEto>(x => states.Add(x.Activity.State)),
+            Arg.Any<bool>(),
+            Arg.Any<bool>()
+        );
+        _proxy.InvokeCoreAsync<AgentStepDispatchResultDto>(
+                "ExecuteStep",
+                Arg.Any<object?[]>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(Task.FromException<AgentStepDispatchResultDto>(new IOException("connection lost")));
+
+        var result = await _dispatcher.DispatchAsync(Guid.NewGuid(), dispatch);
+
+        result.Status.ShouldBe(AutomationStepDispatchStatus.TargetOffline);
+        states.ShouldBe([AgentActivityState.Chatting, AgentActivityState.Idle]);
+    }
+
+    [Fact]
+    public async Task Dispatch_of_a_chat_step_should_report_idle_when_the_host_stops()
+    {
+        _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
+        using var stopping = new CancellationTokenSource();
+        var dispatch = CreateDispatch();
+        dispatch.ChatSessionId = Guid.NewGuid();
+        var states = new List<AgentActivityState>();
+        await _eventBus.PublishAsync(
+            Arg.Do<AgentActivityChangedEto>(x => states.Add(x.Activity.State)),
+            Arg.Any<bool>(),
+            Arg.Any<bool>()
+        );
+        _proxy.InvokeCoreAsync<AgentStepDispatchResultDto>(
+                "ExecuteStep",
+                Arg.Any<object?[]>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(
+                async call =>
+                {
+                    await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+
+                    return new AgentStepDispatchResultDto();
+                }
+            );
+
+        var invocation = _dispatcher.DispatchAsync(Guid.NewGuid(), dispatch, stopping.Token);
+        await stopping.CancelAsync();
+        await invocation;
+
+        states.ShouldBe([AgentActivityState.Chatting, AgentActivityState.Idle]);
+    }
+
+    [Fact]
     public async Task Dispatch_should_cancel_the_target_run_when_the_invocation_fails()
     {
         _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
