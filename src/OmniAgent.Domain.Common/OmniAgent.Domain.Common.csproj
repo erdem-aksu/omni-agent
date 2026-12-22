@@ -25,6 +25,8 @@
     <PackageReference Include="RestSharp.Serializers.NewtonsoftJson" />
     <PackageReference Include="MessagePack" />
     <PackageReference Include="HtmlAgilityPack" />
+    <PackageReference Include="DocumentFormat.OpenXml" />
+    <PackageReference Include="PdfPig" />
     <PackageReference Include="SlackNet" />
     <PackageReference Include="Anthropic.SDK" />
     <PackageReference Include="Microsoft.Extensions.AI" />

@@ -26,8 +26,6 @@
     <PackageReference Include="Serilog.Sinks.PeriodicBatching" />
     <PackageReference Include="RestSharp" />
     <PackageReference Include="RestSharp.Serializers.NewtonsoftJson" />
-    <PackageReference Include="DocumentFormat.OpenXml" />
-    <PackageReference Include="PdfPig" />
   </ItemGroup>
 
   <ItemGroup>

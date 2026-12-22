@@ -17,6 +17,10 @@ using OmniAgent.Agents.Plugins.Providers;
 using OmniAgent.Chats;
 using OmniAgent.SemanticKernel;
 using Shouldly;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
 using Volo.Abp.Security.Encryption;
 using Xunit;
 
@@ -134,6 +138,21 @@ public class AutomationStepExecutorTests
 
         var userMessage = chat.History!.First(x => x.Role == AuthorRole.User);
         var attachmentText = userMessage.Items.OfType<TextContent>().Single(x => x.Text!.Contains("hello from a file"));
+        attachmentText.Text!.ShouldContain("untrusted external content");
+    }
+
+    [Fact]
+    public async Task Pdf_attachment_should_reach_the_model_as_untrusted_text()
+    {
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        var page = builder.AddPage(PageSize.A4);
+        page.AddText("hello from a pdf", 12, new PdfPoint(50, 700), font);
+
+        var chat = await ExecuteAttachmentAsync("application/pdf", "File", builder.Build());
+
+        var userMessage = chat.History!.First(x => x.Role == AuthorRole.User);
+        var attachmentText = userMessage.Items.OfType<TextContent>().Single(x => x.Text!.Contains("hello from a pdf"));
         attachmentText.Text!.ShouldContain("untrusted external content");
     }
 
