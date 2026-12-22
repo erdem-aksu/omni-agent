@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using OmniAgent.Data;
 using OmniAgent.Permissions;
-using OmniAgent.Settings;
 using OmniAgent.Sharing;
 using Volo.Abp;
 using Volo.Abp.Auditing;
@@ -13,7 +12,6 @@ using Volo.Abp.Authorization;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.EventBus.Distributed;
-using Volo.Abp.Settings;
 using Volo.Abp.Users;
 
 namespace OmniAgent.Agents;
@@ -230,9 +228,7 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
             await _automationRunRepository.UpdateAsync(run, autoSave: true);
         }
 
-        return automation != null && input.Status is AgentRunStatus.Failed or AgentRunStatus.TimedOut or AgentRunStatus.BudgetExceeded
-            ? await PauseOnConsecutiveFailuresAsync(automation)
-            : new AgentRunReportResultDto();
+        return new AgentRunReportResultDto();
     }
 
     [Authorize(OmniAgentPermissions.AgentApp.Default)]
@@ -255,44 +251,6 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
     {
         await LazyServiceProvider.LazyGetRequiredService<IAgentDelegationTargetResolver>()
             .ResolveTargetAsync(automation.UserId, callerAgentId);
-    }
-
-    private async Task<AgentRunReportResultDto> PauseOnConsecutiveFailuresAsync(Automation automation)
-    {
-        var threshold = automation.MaxConsecutiveFailures
-                        ?? await SettingProvider.GetAsync<int>(OmniAgentSettings.Agent.Automation.MaxConsecutiveFailures);
-
-        if (threshold <= 0)
-        {
-            return new AgentRunReportResultDto();
-        }
-
-        var recent = await AsyncExecuter.ToListAsync(
-            (await _automationRunRepository.GetQueryableAsync())
-            .Where(
-                x => x.AutomationId == automation.Id
-                     && x.Status != AgentRunStatus.Running
-                     && x.Status != AgentRunStatus.Cancelled
-            )
-            .OrderByDescending(x => x.StartTime)
-            .Take(threshold)
-            .Select(x => x.Status)
-        );
-
-        var failures = recent.TakeWhile(x => x != AgentRunStatus.Completed).Count();
-
-        if (failures < threshold)
-        {
-            return new AgentRunReportResultDto { ConsecutiveFailures = failures };
-        }
-
-        if (automation.IsActive)
-        {
-            automation.IsActive = false;
-            await _automationRepository.UpdateAsync(automation, autoSave: true);
-        }
-
-        return new AgentRunReportResultDto { AutomationPaused = true, ConsecutiveFailures = failures };
     }
 
     private void MarkCancelled(AgentRun run)

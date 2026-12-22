@@ -87,45 +87,6 @@ public class AgentRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
-    public async Task Consecutive_Failures_Should_Pause_The_Automation()
-    {
-        var (agentId, automationId) = await SeedAsync(maxConsecutiveFailures: 2);
-
-        var first = await ReportAsync(agentId, NewRun(automationId, AgentRunStatus.Failed, 1));
-        first.AutomationPaused.ShouldBeFalse();
-        first.ConsecutiveFailures.ShouldBe(1);
-
-        var second = await ReportAsync(agentId, NewRun(automationId, AgentRunStatus.BudgetExceeded, 2));
-        second.AutomationPaused.ShouldBeTrue();
-
-        (await WithUnitOfWorkAsync(() => Automations.GetAsync(automationId))).IsActive.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task A_Completed_Run_Should_Reset_The_Failure_Count()
-    {
-        var (agentId, automationId) = await SeedAsync(maxConsecutiveFailures: 2);
-
-        await ReportAsync(agentId, NewRun(automationId, AgentRunStatus.Failed, 1));
-        await ReportAsync(agentId, NewRun(automationId, AgentRunStatus.Completed, 2));
-        var result = await ReportAsync(agentId, NewRun(automationId, AgentRunStatus.Failed, 3));
-
-        result.AutomationPaused.ShouldBeFalse();
-        (await WithUnitOfWorkAsync(() => Automations.GetAsync(automationId))).IsActive.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task Cancelled_Runs_Should_Not_Count_As_Failures()
-    {
-        var (agentId, automationId) = await SeedAsync(maxConsecutiveFailures: 1);
-
-        var result = await ReportAsync(agentId, NewRun(automationId, AgentRunStatus.Cancelled, 1));
-
-        result.AutomationPaused.ShouldBeFalse();
-        (await WithUnitOfWorkAsync(() => Automations.GetAsync(automationId))).IsActive.ShouldBeTrue();
-    }
-
-    [Fact]
     public async Task Cancel_Should_Mark_A_Running_Run_As_Cancelled()
     {
         var (agentId, automationId) = await SeedAsync();
@@ -280,10 +241,9 @@ public class AgentRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     private Task<AgentRunReportResultDto> ReportAsync(Guid agentId, AgentRunDto run) =>
         AsAgentAsync(agentId, () => RunService.ReportRunForClientAsync(run));
 
-    private Task<(Guid AgentId, Guid AutomationId)> SeedAsync(int? maxConsecutiveFailures = null) =>
-        WithUnitOfWorkAsync(() => SeedCoreAsync(maxConsecutiveFailures));
+    private Task<(Guid AgentId, Guid AutomationId)> SeedAsync() => WithUnitOfWorkAsync(SeedCoreAsync);
 
-    private async Task<(Guid AgentId, Guid AutomationId)> SeedCoreAsync(int? maxConsecutiveFailures)
+    private async Task<(Guid AgentId, Guid AutomationId)> SeedCoreAsync()
     {
         var userRepository = ServiceProvider.GetRequiredService<IRepository<IdentityUser, Guid>>();
 
@@ -318,7 +278,6 @@ public class AgentRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
             UserId = CurrentUserId,
             Name = "Nightly",
             Description = "Runs",
-            MaxConsecutiveFailures = maxConsecutiveFailures,
             Steps = [new AutomationStep { Order = 1, Name = "Run", TargetAgentId = agent.Id }]
         };
 

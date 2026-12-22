@@ -157,7 +157,7 @@ public class AutomationDispatchLoop : ITransientDependency
             await CancelStepsAsync(run.Id, error, now, cancellationToken);
         }
 
-        var automationIds = expired.Select(x => x.AutomationId).Distinct().ToList();
+        var automationIds = expired.Select(x => x.AutomationId).OfType<Guid>().Distinct().ToList();
 
         if (automationIds.Count > 0)
         {
@@ -167,6 +167,8 @@ public class AutomationDispatchLoop : ITransientDependency
                     setters => setters.SetProperty(x => x.Status, AutomationStatus.Failed),
                     cancellationToken
                 );
+
+            await PauseOnConsecutiveFailuresAsync(automationIds, cancellationToken);
         }
 
         await unitOfWork.CompleteAsync();
@@ -382,6 +384,19 @@ public class AutomationDispatchLoop : ITransientDependency
                 );
         }
 
+        var failedAutomationIds = runs
+            .Where(x => x.Status == AutomationRunStatus.Failed)
+            .Select(x => x.AutomationId)
+            .OfType<Guid>()
+            .Distinct()
+            .ToList();
+
+        if (failedAutomationIds.Count > 0)
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await PauseOnConsecutiveFailuresAsync(failedAutomationIds, cancellationToken);
+        }
+
         await unitOfWork.CompleteAsync();
 
         return claimed;
@@ -507,7 +522,60 @@ public class AutomationDispatchLoop : ITransientDependency
 
         await _automationRunRepository.UpdateAsync(run, autoSave: false);
 
+        if (automation != null && run.Status == AutomationRunStatus.Failed)
+        {
+            await unitOfWork.SaveChangesAsync();
+            await PauseOnConsecutiveFailuresAsync([automation.Id]);
+        }
+
         await unitOfWork.CompleteAsync();
+    }
+
+    private async Task PauseOnConsecutiveFailuresAsync(
+        IReadOnlyCollection<Guid> automationIds,
+        CancellationToken cancellationToken = default)
+    {
+        var automations = await _asyncExecuter.ToListAsync(
+            (await _automationRepository.GetQueryableAsync())
+            .Where(x => automationIds.Contains(x.Id) && x.IsActive)
+            .Select(x => new { x.Id, x.MaxConsecutiveFailures }),
+            cancellationToken
+        );
+
+        foreach (var automation in automations)
+        {
+            var threshold = automation.MaxConsecutiveFailures
+                            ?? await _settingProvider.GetAsync<int>(OmniAgentSettings.Agent.Automation.MaxConsecutiveFailures);
+
+            if (threshold <= 0)
+            {
+                continue;
+            }
+
+            var recent = await _asyncExecuter.ToListAsync(
+                (await _automationRunRepository.GetQueryableAsync())
+                .Where(
+                    x => x.AutomationId == automation.Id
+                         && (x.Status == AutomationRunStatus.Completed || x.Status == AutomationRunStatus.Failed)
+                )
+                .OrderByDescending(x => x.StartTime)
+                .Take(threshold)
+                .Select(x => x.Status)
+                .NotCacheable(),
+                cancellationToken
+            );
+
+            if (recent.Count < threshold || recent.Contains(AutomationRunStatus.Completed))
+            {
+                continue;
+            }
+
+            await (await _automationRepository.GetQueryableAsync())
+                .Where(x => x.Id == automation.Id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsActive, false), cancellationToken);
+
+            _logger.LogWarning("Paused automation {AutomationId} after {FailureCount} failed runs in a row", automation.Id, threshold);
+        }
     }
 
     private void FailStepForAccess(AutomationRun run, AutomationStepRun step, string error, DateTime now)

@@ -702,6 +702,118 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
         stored.Steps.Single(x => x.Order == 2).Status.ShouldBe(AutomationStepStatus.Completed);
     }
 
+    [Fact]
+    public async Task Failed_steps_of_one_run_should_count_as_one_failure()
+    {
+        var automation = await CreateFailureLimitedAutomationAsync(
+            2,
+            Step(1, AutomationStepErrorPolicy.Continue),
+            Step(2, AutomationStepErrorPolicy.Continue)
+        );
+        Dispatcher.Handler = _ => Task.FromResult(Failed());
+
+        await RunToEndAsync(automation);
+        (await IsActiveAsync(automation.Id)).ShouldBeTrue();
+
+        await RunToEndAsync(automation);
+        (await IsActiveAsync(automation.Id)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_completed_step_should_not_reset_the_failed_run_count()
+    {
+        var automation = await CreateFailureLimitedAutomationAsync(2, Step(1), Step(2));
+        Dispatcher.Handler = input => Task.FromResult(input.Step.Order == 1 ? Completed() : Failed());
+
+        await RunToEndAsync(automation);
+        await RunToEndAsync(automation);
+
+        (await IsActiveAsync(automation.Id)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_completed_run_should_reset_the_failed_run_count()
+    {
+        var automation = await CreateFailureLimitedAutomationAsync(2, Step(1));
+
+        foreach (var result in new[] { Failed(), Completed(), Failed() })
+        {
+            Dispatcher.Handler = _ => Task.FromResult(result);
+            await RunToEndAsync(automation);
+        }
+
+        (await IsActiveAsync(automation.Id)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Cancelled_runs_should_not_count_as_failures()
+    {
+        var automation = await CreateFailureLimitedAutomationAsync(2, Step(1));
+        Dispatcher.Handler = _ => Task.FromResult(Failed());
+
+        await RunToEndAsync(automation);
+        await CancelRunAsync((await StartRunAsync(automation))!.Id);
+        (await IsActiveAsync(automation.Id)).ShouldBeTrue();
+
+        await RunToEndAsync(automation);
+        (await IsActiveAsync(automation.Id)).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_run_that_fails_before_dispatch_should_count_as_a_failure(bool expired)
+    {
+        var automation = await CreateFailureLimitedAutomationAsync(1, Step(1));
+        var run = (await StartRunAsync(automation))!;
+
+        await SetRunAsync(
+            run.Id,
+            x =>
+            {
+                if (expired)
+                {
+                    x.DeadlineUtc = DateTime.UtcNow.AddMinutes(-1);
+                }
+                else
+                {
+                    x.MaxTokens = 10;
+                    x.TokensUsed = 11;
+                }
+            }
+        );
+
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.ShouldBeEmpty();
+        (await IsActiveAsync(automation.Id)).ShouldBeFalse();
+    }
+
+    private async Task<Automation> CreateFailureLimitedAutomationAsync(int maxConsecutiveFailures, params AutomationStep[] steps)
+    {
+        var agents = await CreateAgentsAsync(1);
+        var automation = await CreateAutomationAsync(agents[0].Id, null, null, steps);
+
+        automation.MaxConsecutiveFailures = maxConsecutiveFailures;
+
+        return await WithUnitOfWorkAsync(() => Automations.UpdateAsync(automation, autoSave: true));
+    }
+
+    private async Task RunToEndAsync(Automation automation)
+    {
+        var run = (await StartRunAsync(automation))!;
+
+        for (var attempt = 0; attempt < 10 && !(await GetRunAsync(run.Id)).IsTerminal(); attempt++)
+        {
+            await DispatchOnceAsync();
+        }
+
+        (await GetRunAsync(run.Id)).IsTerminal().ShouldBeTrue();
+    }
+
+    private async Task<bool> IsActiveAsync(Guid automationId) =>
+        (await WithUnitOfWorkAsync(() => Automations.GetAsync(automationId))).IsActive;
+
     private Task ReportTokensOfFirstStepAsync(AutomationRun run, long tokens, AgentRunStatus status)
     {
         var first = run.Steps.Single(x => x.Order == 1);
