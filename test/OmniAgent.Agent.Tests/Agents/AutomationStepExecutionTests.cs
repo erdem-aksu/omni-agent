@@ -88,6 +88,40 @@ public class AutomationStepExecutionTests
     }
 
     [Fact]
+    public async Task Failed_ai_condition_should_be_retried_before_failing_the_step()
+    {
+        var attempts = 0;
+        var builder = Kernel.CreateBuilder();
+        builder.Services.AddSingleton<IChatCompletionService>(
+            new FlakyChatCompletionService(
+                () =>
+                {
+                    if (++attempts == 1)
+                    {
+                        throw new InvalidOperationException("condition service failed");
+                    }
+
+                    return "true";
+                }
+            )
+        );
+        var kernel = builder.Build();
+        kernel.ImportPluginFromFunctions("Local", [Tool("Echo", () => Record("ran"))]);
+        var step = Step(1, "Echo");
+        step.IsConditionAIAssisted = true;
+        step.Condition = "the previous step succeeded";
+        var automation = CreateAutomation(step);
+        automation.MaxRetries = 1;
+        var context = CreateContext(kernel, automation);
+
+        var result = await _engine.ExecuteStepAsync(context, automation.Steps[0]);
+
+        result.Success.ShouldBeTrue();
+        attempts.ShouldBe(2);
+        _calls.ShouldBe(["ran"]);
+    }
+
+    [Fact]
     public async Task Unmet_condition_should_skip_the_step()
     {
         var kernel = CreateKernel(Tool("Echo", () => Record("ran")));
@@ -240,6 +274,25 @@ public class AutomationStepExecutionTests
         kernel.FunctionInvocationFilters.Add(new AgentRunRecorderFilter());
 
         return kernel;
+    }
+
+    private sealed class FlakyChatCompletionService(Func<string> respond) : IChatCompletionService
+    {
+        public IReadOnlyDictionary<string, object?> Attributes { get; } = new Dictionary<string, object?>();
+
+        public Task<IReadOnlyList<ChatMessageContent>> GetChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ChatMessageContent>>([new(AuthorRole.Assistant, respond())]);
+
+        public IAsyncEnumerable<StreamingChatMessageContent> GetStreamingChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class ScriptedChatCompletionService(Queue<string> responses)

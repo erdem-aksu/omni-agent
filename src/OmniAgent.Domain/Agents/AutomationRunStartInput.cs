@@ -30,5 +30,11 @@ public class AutomationRunStartInput
     /// </summary>
     public bool CommitImmediately { get; set; } = true;
 
+    /// <summary>
+    /// Keeps trigger event values at full length when the event data is the model input itself,
+    /// as for chat messages and attachments. Model context limits are enforced separately.
+    /// </summary>
+    public bool PreserveTriggerEventData { get; set; }
+
     public List<AutomationStepResumeData> ResumedSteps { get; set; } = [];
 }

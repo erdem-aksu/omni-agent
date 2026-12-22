@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.Extensions.Localization;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.SemanticKernel;
@@ -10,20 +11,20 @@ namespace OmniAgent.Agents.Planning;
 
 public static class AutomationPlanValidator
 {
-    public static void Validate(Kernel kernel, IEnumerable<AutomationStepDto> steps)
+    public static void Validate(Kernel kernel, IEnumerable<AutomationStepDto> steps, IStringLocalizer localizer)
     {
         foreach (var step in steps)
         {
             if (!step.IsConditionAIAssisted && !AutomationConditionExpression.IsValid(step.Condition))
             {
-                throw new UserFriendlyException($"Step {step.Order} '{step.Name}' has an invalid condition");
+                throw new UserFriendlyException(localizer["AutomationPlanStepInvalidCondition", step.Order, step.Name]);
             }
 
             if (string.IsNullOrWhiteSpace(step.Action))
             {
                 if (step.ExecutionType == AutomationStepExecutionType.Direct && !step.LoopEndOrder.HasValue)
                 {
-                    throw new UserFriendlyException($"Step {step.Order} '{step.Name}' is a direct step without an action");
+                    throw new UserFriendlyException(localizer["AutomationPlanStepMissingAction", step.Order, step.Name]);
                 }
 
                 continue;
@@ -31,7 +32,7 @@ public static class AutomationPlanValidator
 
             if (!kernel.TryGetAction(step.Action, out var function))
             {
-                throw new UserFriendlyException($"Step {step.Order} '{step.Name}' uses action '{step.Action}', which is not one of the agent's tools");
+                throw new UserFriendlyException(localizer["AutomationPlanStepUnknownAction", step.Order, step.Name, step.Action]);
             }
 
             if (step.ExecutionType != AutomationStepExecutionType.Direct || !function.RequiresApprovalByDefault())
@@ -42,7 +43,7 @@ public static class AutomationPlanValidator
             if (UsesEventData(step) && !ToolApprovalFilter.IsApprovalRequired(kernel, function))
             {
                 throw new UserFriendlyException(
-                    $"Step {step.Order} '{step.Name}' passes event data straight to '{step.Action}' without an approval"
+                    localizer["AutomationPlanStepEventDataWithoutApproval", step.Order, step.Name, step.Action]
                 );
             }
 

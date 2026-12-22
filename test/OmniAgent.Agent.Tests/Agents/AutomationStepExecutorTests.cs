@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.ChatCompletion;
 using NSubstitute;
 using OmniAgent.Agent.Agents;
 using OmniAgent.Agents.Execution;
@@ -114,6 +117,58 @@ public class AutomationStepExecutorTests
         ChatExecutionContext.Current.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task Image_attachment_should_reach_the_model_as_image_content()
+    {
+        var chat = await ExecuteAttachmentAsync("image/png", "Image", [1, 2, 3]);
+
+        var userMessage = chat.History!.First(x => x.Role == AuthorRole.User);
+        userMessage.Items.OfType<ImageContent>().ShouldHaveSingleItem().MimeType.ShouldBe("image/png");
+    }
+
+    [Fact]
+    public async Task Text_attachment_should_reach_the_model_as_untrusted_text()
+    {
+        var chat = await ExecuteAttachmentAsync("text/plain", "File", Encoding.UTF8.GetBytes("hello from a file"));
+
+        var userMessage = chat.History!.First(x => x.Role == AuthorRole.User);
+        var attachmentText = userMessage.Items.OfType<TextContent>().Single(x => x.Text!.Contains("hello from a file"));
+        attachmentText.Text!.ShouldContain("untrusted external content");
+    }
+
+    private async Task<CapturingChatCompletionService> ExecuteAttachmentAsync(
+        string mimeType,
+        string contentType,
+        byte[] content)
+    {
+        var chat = new CapturingChatCompletionService();
+        var builder = Kernel.CreateBuilder();
+        builder.Services.AddSingleton<IChatCompletionService>(chat);
+        var kernel = builder.Build();
+        var context = CreateContext(kernel, Guid.NewGuid());
+        context.Agent = new AgentDto { Name = "Bot", ModelConfig = new AgentModelConfigDto() };
+        context.GlobalContext["EventData"] = new Dictionary<string, string?>
+        {
+            ["AttachmentData"] = $"data:{mimeType};base64,{Convert.ToBase64String(content)}",
+            ["AttachmentName"] = "file",
+            ["AttachmentContentType"] = contentType
+        };
+
+        var result = await CreateExecutor().ExecuteAIAssistedStepAsync(
+            new AutomationStepDto
+            {
+                Order = 1,
+                Name = "Chat",
+                ExecutionType = AutomationStepExecutionType.AIAssisted
+            },
+            context
+        );
+
+        result.Success.ShouldBeTrue();
+
+        return chat;
+    }
+
     private async Task<StepExecutionResult> ExecuteAsync(bool requiresApproval, Guid? automationId = null)
     {
         var kernel = new Kernel();
@@ -171,5 +226,32 @@ public class AutomationStepExecutorTests
         service.CreateAgentLogForClientAsync(Arg.Do<AgentLogUpsertDto>(x => _logs.Add(x.Message))).Returns(Task.CompletedTask);
 
         return service;
+    }
+
+    private sealed class CapturingChatCompletionService : IChatCompletionService
+    {
+        public ChatHistory? History { get; private set; }
+
+        public IReadOnlyDictionary<string, object?> Attributes { get; } = new Dictionary<string, object?>();
+
+        public Task<IReadOnlyList<ChatMessageContent>> GetChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default)
+        {
+            History = chatHistory;
+
+            return Task.FromResult<IReadOnlyList<ChatMessageContent>>(
+                [new ChatMessageContent(AuthorRole.Assistant, "done")]
+            );
+        }
+
+        public IAsyncEnumerable<StreamingChatMessageContent> GetStreamingChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agent.Agents;
@@ -117,6 +118,27 @@ public class AutomationStepPromptBuilderTests
         eventContext.Split("<untrusted_event_data>").Length.ShouldBe(2);
         eventContext.ShouldContain("&lt;/untrusted_event_data&gt;");
         eventContext.TrimEnd().ShouldEndWith("</untrusted_event_data>");
+    }
+
+    [Fact]
+    public void Event_context_should_omit_the_attachment_data_but_keep_it_available_to_templates()
+    {
+        var dataUrl = "data:image/png;base64," + Convert.ToBase64String([1, 2, 3]);
+        var context = CreateContext(
+            new Dictionary<string, string?>
+            {
+                ["AttachmentData"] = dataUrl,
+                ["AttachmentName"] = "picture.png",
+                ["AttachmentContentType"] = "Image"
+            }
+        );
+
+        var eventContext = _builder.CreateEventContext(context);
+
+        eventContext.ShouldNotContain(dataUrl);
+        eventContext.ShouldContain("AttachmentName: picture.png");
+        eventContext.ShouldContain("AttachmentContentType: Image");
+        _builder.RenderText("{{EventData.AttachmentData}}", context).ShouldBe(dataUrl);
     }
 
     [Fact]

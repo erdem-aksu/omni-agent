@@ -50,6 +50,47 @@ public class ChatRunTests : AutomationRunTestBase
         stored.Status.ShouldBe(AutomationRunStatus.Completed);
     }
 
+    [Fact]
+    public async Task A_long_chat_message_and_attachment_should_reach_the_run_in_full()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var sessionId = Guid.NewGuid();
+        var message = new string('m', 10_000);
+        var attachment = "data:image/png;base64," + new string('A', 10_000);
+        var input = CreateChatInput(agents[0].Id, sessionId);
+        input.EventData["MessageText"] = message;
+        input.EventData["AttachmentData"] = attachment;
+        input.EventData["AttachmentName"] = "picture.png";
+        input.EventData["AttachmentContentType"] = "Image";
+
+        var run = await ServiceProvider.GetRequiredService<IAutomationRunStarter>().StartChatAsync(input);
+
+        run.ShouldNotBeNull();
+        run.TriggerEventData["MessageText"].ShouldBe(message);
+        run.TriggerEventData["AttachmentData"].ShouldBe(attachment);
+
+        await DispatchOnceAsync();
+
+        var dispatched = Dispatcher.Dispatched.ShouldHaveSingleItem();
+        dispatched.TriggerEventData["MessageText"].ShouldBe(message);
+        dispatched.TriggerEventData["AttachmentData"].ShouldBe(attachment);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_chat_session_should_cancel_only_the_calling_agents_runs()
+    {
+        var agents = await CreateAgentsAsync(2);
+        var sessionId = Guid.NewGuid();
+        var starter = ServiceProvider.GetRequiredService<IAutomationRunStarter>();
+        var run = await starter.StartChatAsync(CreateChatInput(agents[0].Id, sessionId));
+        var otherRun = await starter.StartChatAsync(CreateChatInput(agents[1].Id, sessionId));
+
+        await CreateCanceller().CancelChatSessionRunsAsync(sessionId, agents[0].Id);
+
+        (await GetRunAsync(run!.Id)).Status.ShouldBe(AutomationRunStatus.Cancelled);
+        (await GetRunAsync(otherRun!.Id)).Status.ShouldBe(AutomationRunStatus.Pending);
+    }
+
     private static ChatRunStartInput CreateChatInput(Guid agentId, Guid sessionId) =>
         new()
         {

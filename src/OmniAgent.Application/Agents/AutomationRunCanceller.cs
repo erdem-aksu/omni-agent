@@ -58,6 +58,37 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
         }
     }
 
+    public async Task CancelChatSessionRunsAsync(
+        Guid chatSessionId,
+        Guid agentId,
+        CancellationToken cancellationToken = default)
+    {
+        List<Guid> runIds;
+
+        using (var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true))
+        {
+            runIds = await _asyncExecuter.ToListAsync(
+                (await _automationRunRepository.GetQueryableAsync())
+                .Where(
+                    x => x.ChatSessionId == chatSessionId
+                         && x.Steps.Any(s => s.TargetAgentId == agentId)
+                         && (x.Status == AutomationRunStatus.Pending
+                             || x.Status == AutomationRunStatus.Running
+                             || x.Status == AutomationRunStatus.Waiting)
+                )
+                .Select(x => x.Id),
+                cancellationToken
+            );
+
+            await unitOfWork.CompleteAsync();
+        }
+
+        foreach (var runId in runIds)
+        {
+            await CancelRunAsync(runId, cancellationToken);
+        }
+    }
+
     public async Task CancelRunAsync(Guid automationRunId, CancellationToken cancellationToken = default)
     {
         await using var stateLock = await _distributedLock.AcquireRunStateAsync(cancellationToken);

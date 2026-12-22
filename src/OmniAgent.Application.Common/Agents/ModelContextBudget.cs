@@ -7,6 +7,8 @@ namespace OmniAgent.Agents;
 
 public static class ModelContextBudget
 {
+    private const int ImageTokensEstimate = 1000;
+
     public static int GetEffectiveInputBudget(AgentModelConfigDto config)
     {
         var budget = config.MaxInputTokens > 0 ? config.MaxInputTokens : int.MaxValue;
@@ -64,10 +66,12 @@ public static class ModelContextBudget
 
             foreach (var item in message.Items)
             {
-                if (item is not TextContent)
+                tokens += item switch
                 {
-                    tokens += EstimateTokens(item.ToString());
-                }
+                    TextContent text => ReferenceEquals(text.Text, message.Content) ? 0 : EstimateTokens(text.Text),
+                    ImageContent => ImageTokensEstimate,
+                    _ => EstimateTokens(item.ToString())
+                };
             }
         }
 

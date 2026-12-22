@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Data;
+using OmniAgent.Localization;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.EventBus.Distributed;
@@ -22,6 +24,7 @@ public class AgentTaskCompletionJob : IAgentTaskCompletionJob, ITransientDepende
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly IDistributedEventBus _eventBus;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
+    private readonly IStringLocalizer<OmniAgentResource> _localizer;
     private readonly IClock _clock;
     private readonly ILogger<AgentTaskCompletionJob> _logger;
 
@@ -31,6 +34,7 @@ public class AgentTaskCompletionJob : IAgentTaskCompletionJob, ITransientDepende
         IRepository<Agent, Guid> agentRepository,
         IDistributedEventBus eventBus,
         IUnitOfWorkManager unitOfWorkManager,
+        IStringLocalizer<OmniAgentResource> localizer,
         IClock clock,
         ILogger<AgentTaskCompletionJob> logger)
     {
@@ -39,6 +43,7 @@ public class AgentTaskCompletionJob : IAgentTaskCompletionJob, ITransientDepende
         _agentRepository = agentRepository;
         _eventBus = eventBus;
         _unitOfWorkManager = unitOfWorkManager;
+        _localizer = localizer;
         _clock = clock;
         _logger = logger;
     }
@@ -97,7 +102,7 @@ public class AgentTaskCompletionJob : IAgentTaskCompletionJob, ITransientDepende
                 return;
             }
 
-            if (await TryCompleteAsync(task, false, null, "No automation run was started for this task.", now))
+            if (await TryCompleteAsync(task, false, null, _localizer["AgentTaskNoAutomationRun"], now))
             {
                 await unitOfWork.CompleteAsync();
             }
@@ -112,7 +117,7 @@ public class AgentTaskCompletionJob : IAgentTaskCompletionJob, ITransientDepende
 
         var success = runs.All(x => x.Status == AutomationRunStatus.Completed);
         var result = AutomationRunResults.Join(runs);
-        var error = success ? null : AutomationRunResults.FirstError(runs) ?? "The delegated run did not complete.";
+        var error = success ? null : AutomationRunResults.FirstError(runs) ?? _localizer["AgentTaskRunDidNotComplete"];
 
         var toAgentName = task.ChatSessionId.HasValue
             ? (await _agentRepository.FindAsync(task.ToAgentId))?.Name ?? string.Empty

@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents.Planning;
 using OmniAgent.Agents.Plugins;
+using OmniAgent.Localization;
 using OmniAgent.SemanticKernel;
 using Shouldly;
 using Volo.Abp;
@@ -12,13 +13,14 @@ namespace OmniAgent.Agents;
 
 public class AutomationPlanValidatorTests
 {
+    private static readonly TestStringLocalizer<OmniAgentResource> Localizer = new();
     [Fact]
     public void Unknown_action_should_be_rejected()
     {
         var kernel = CreateKernel(requiresApprovalByDefault: false, approvalConfigured: false);
 
         Should.Throw<UserFriendlyException>(
-            () => AutomationPlanValidator.Validate(kernel, [CreateStep("Local-Missing", AutomationStepExecutionType.Direct)])
+            () => AutomationPlanValidator.Validate(kernel, [CreateStep("Local-Missing", AutomationStepExecutionType.Direct)], Localizer)
         );
     }
 
@@ -28,7 +30,7 @@ public class AutomationPlanValidatorTests
         var kernel = CreateKernel(requiresApprovalByDefault: false, approvalConfigured: false);
 
         Should.Throw<UserFriendlyException>(
-            () => AutomationPlanValidator.Validate(kernel, [CreateStep("Missing", AutomationStepExecutionType.AIAssisted)])
+            () => AutomationPlanValidator.Validate(kernel, [CreateStep("Missing", AutomationStepExecutionType.AIAssisted)], Localizer)
         );
     }
 
@@ -38,9 +40,9 @@ public class AutomationPlanValidatorTests
         var kernel = CreateKernel(requiresApprovalByDefault: false, approvalConfigured: false);
 
         Should.Throw<UserFriendlyException>(
-            () => AutomationPlanValidator.Validate(kernel, [CreateStep(null, AutomationStepExecutionType.Direct)])
+            () => AutomationPlanValidator.Validate(kernel, [CreateStep(null, AutomationStepExecutionType.Direct)], Localizer)
         );
-        AutomationPlanValidator.Validate(kernel, [CreateStep(null, AutomationStepExecutionType.AIAssisted)]);
+        AutomationPlanValidator.Validate(kernel, [CreateStep(null, AutomationStepExecutionType.AIAssisted)], Localizer);
     }
 
     [Theory]
@@ -51,7 +53,7 @@ public class AutomationPlanValidatorTests
         var kernel = CreateKernel(requiresApprovalByDefault: false, approvalConfigured: false);
         var step = CreateStep(action, AutomationStepExecutionType.Direct, eventDataTemplate: true);
 
-        AutomationPlanValidator.Validate(kernel, [step]);
+        AutomationPlanValidator.Validate(kernel, [step], Localizer);
 
         step.Description.ShouldBe("Does a thing");
     }
@@ -62,7 +64,7 @@ public class AutomationPlanValidatorTests
         var kernel = CreateKernel(requiresApprovalByDefault: true, approvalConfigured: true);
         var step = CreateStep("Local-Run", AutomationStepExecutionType.Direct);
 
-        AutomationPlanValidator.Validate(kernel, [step]);
+        AutomationPlanValidator.Validate(kernel, [step], Localizer);
 
         step.Description.ShouldNotBeNull().ShouldContain("[Runs the local tool 'Local-Run' directly]");
     }
@@ -74,10 +76,10 @@ public class AutomationPlanValidatorTests
         var withoutApproval = CreateKernel(requiresApprovalByDefault: true, approvalConfigured: false);
         var step = CreateStep("Local-Run", AutomationStepExecutionType.Direct, eventDataTemplate: true);
 
-        AutomationPlanValidator.Validate(withApproval, [step]);
+        AutomationPlanValidator.Validate(withApproval, [step], Localizer);
 
         Should.Throw<UserFriendlyException>(
-            () => AutomationPlanValidator.Validate(withoutApproval, [CreateStep("Local-Run", AutomationStepExecutionType.Direct, eventDataTemplate: true)])
+            () => AutomationPlanValidator.Validate(withoutApproval, [CreateStep("Local-Run", AutomationStepExecutionType.Direct, eventDataTemplate: true)], Localizer)
         );
     }
 
@@ -86,7 +88,7 @@ public class AutomationPlanValidatorTests
     {
         var kernel = CreateKernel(requiresApprovalByDefault: true, approvalConfigured: false);
 
-        AutomationPlanValidator.Validate(kernel, [CreateStep("Local-Run", AutomationStepExecutionType.AIAssisted, eventDataTemplate: true)]);
+        AutomationPlanValidator.Validate(kernel, [CreateStep("Local-Run", AutomationStepExecutionType.AIAssisted, eventDataTemplate: true)], Localizer);
     }
 
     private static AutomationStepDto CreateStep(string? action, AutomationStepExecutionType type, bool eventDataTemplate = false) =>

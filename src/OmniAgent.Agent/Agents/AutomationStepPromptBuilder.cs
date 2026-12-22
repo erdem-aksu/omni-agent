@@ -293,6 +293,11 @@ public class AutomationStepPromptBuilder : ITransientDependency
             eventContext.AppendLine("<untrusted_event_data>");
             foreach (var kvp in eventData)
             {
+                if (kvp.Key == "AttachmentData")
+                {
+                    continue;
+                }
+
                 eventContext.AppendLine($" * {HttpUtility.HtmlEncode(kvp.Key)}: {HttpUtility.HtmlEncode(kvp.Value ?? "null")}");
             }
 

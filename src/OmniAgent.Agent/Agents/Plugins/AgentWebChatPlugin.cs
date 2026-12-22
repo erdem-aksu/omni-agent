@@ -370,14 +370,22 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
 
         _hubConnection.On<string>(
             "CancelChatMessage",
-            sessionId =>
+            async sessionId =>
             {
-                if (_sessionCancellations.TryGetValue(sessionId, out var sessionCancellation))
+                try
                 {
-                    sessionCancellation.Cancel();
+                    if (_hubConnection is { State: HubConnectionState.Connected })
+                    {
+                        await _hubConnection.SendAsync("CancelChatRun", sessionId);
+                    }
                 }
-
-                return Task.CompletedTask;
+                finally
+                {
+                    if (_sessionCancellations.TryGetValue(sessionId, out var sessionCancellation))
+                    {
+                        sessionCancellation.Cancel();
+                    }
+                }
             }
         );
         return Task.CompletedTask;

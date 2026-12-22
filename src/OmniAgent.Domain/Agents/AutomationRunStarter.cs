@@ -78,6 +78,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
                 TriggerType = AutomationType.EventTriggered,
                 TriggerEventName = ChatEventName,
                 TriggerEventData = input.EventData,
+                PreserveTriggerEventData = true,
                 ChatSessionId = input.ChatSessionId
             },
             automationId: null
@@ -194,7 +195,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
             AutomationName = automation.Name.Truncate(AgentRunLimits.MaxNameLength)!,
             TriggerType = input.TriggerType,
             TriggerEventName = input.TriggerEventName.Truncate(AgentRunLimits.MaxNameLength),
-            TriggerEventData = SanitizeTrigger(input.TriggerEventData),
+            TriggerEventData = SanitizeTrigger(input.TriggerEventData, input.PreserveTriggerEventData),
             TriggerParameters = SanitizeTrigger(input.TriggerParameters),
             StartTime = now,
             DeadlineUtc = now.AddSeconds(timeoutSeconds),
@@ -296,13 +297,17 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         return targets;
     }
 
-    private static Dictionary<string, string?> SanitizeTrigger(Dictionary<string, string?> values)
+    private static Dictionary<string, string?> SanitizeTrigger(
+        Dictionary<string, string?> values,
+        bool preserveValues = false)
     {
         var result = new Dictionary<string, string?>();
 
         foreach (var (key, value) in values.Take(AgentRunLimits.MaxTriggerEntries))
         {
-            result[key.Truncate(AgentRunLimits.MaxNameLength)!] = value.Truncate(AgentRunLimits.MaxTriggerValueLength);
+            result[key.Truncate(AgentRunLimits.MaxNameLength)!] = preserveValues
+                ? value
+                : value.Truncate(AgentRunLimits.MaxTriggerValueLength);
         }
 
         return result;

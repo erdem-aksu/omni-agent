@@ -5,10 +5,12 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Localization;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
 using OmniAgent.Agents.Plugins;
 using OmniAgent.Extensions;
+using OmniAgent.Localization;
 using OmniAgent.SemanticKernel;
 using Volo.Abp.DependencyInjection;
 using JsonSerializer = System.Text.Json.JsonSerializer;
@@ -20,15 +22,18 @@ public class AutomationPlanningService : IAutomationPlanningService, ITransientD
     private readonly AgentKernelBuilder _kernelBuilder;
     private readonly IAgentPromptTokenProvider _tokenProvider;
     private readonly AgentPluginManager _pluginManager;
+    private readonly IStringLocalizer<OmniAgentResource> _localizer;
 
     public AutomationPlanningService(
         AgentKernelBuilder kernelBuilder,
         IAgentPromptTokenProvider tokenProvider,
-        AgentPluginManager pluginManager)
+        AgentPluginManager pluginManager,
+        IStringLocalizer<OmniAgentResource> localizer)
     {
         _kernelBuilder = kernelBuilder;
         _tokenProvider = tokenProvider;
         _pluginManager = pluginManager;
+        _localizer = localizer;
     }
 
     public async Task<List<AutomationStepDto>> GenerateStepsAsync(
@@ -259,7 +264,7 @@ public class AutomationPlanningService : IAutomationPlanningService, ITransientD
             }
         }
 
-        AutomationPlanValidator.Validate(kernel, steps);
+        AutomationPlanValidator.Validate(kernel, steps, _localizer);
 
         return [.. steps.OrderBy(s => s.Order)];
     }

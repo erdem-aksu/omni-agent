@@ -52,7 +52,7 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         {
             try
             {
-                if (await _conditionEvaluator.CheckStepConditionAsync(step, context, cancellationToken))
+                if (await CheckStepConditionWithRetryAsync(step, context, cancellationToken))
                 {
                     return null;
                 }
@@ -78,6 +78,28 @@ public class AutomationExecutionEngine : IAutomationExecutionEngine, ITransientD
         }
 
         return blockedResult;
+    }
+
+    private async Task<bool> CheckStepConditionWithRetryAsync(
+        AutomationStepDto step,
+        AutomationExecutionContext context,
+        CancellationToken cancellationToken)
+    {
+        var maxRetries = Math.Max(context.Automation.MaxRetries, 0);
+
+        for (var retryCount = 0; ; retryCount++)
+        {
+            try
+            {
+                return await _conditionEvaluator.CheckStepConditionAsync(step, context, cancellationToken);
+            }
+            catch (AutomationConditionException) when (step.IsConditionAIAssisted
+                                                       && retryCount < maxRetries
+                                                       && !cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, retryCount + 1)), cancellationToken);
+            }
+        }
     }
 
     public async Task<StepExecutionResult> ExecuteStepAsync(

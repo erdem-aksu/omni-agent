@@ -201,6 +201,19 @@ public class AgentHub : AbpHub
         return await WaitForEventResponsesAsync(runs);
     }
 
+    public async Task CancelChatRun(string sessionId)
+    {
+        var info = _connectionManager.GetUserAndAgentId(Context.ConnectionId);
+
+        if (info?.AgentId is not { } agentId || !Guid.TryParse(sessionId, out var sessionGuid))
+        {
+            return;
+        }
+
+        await LazyServiceProvider.LazyGetRequiredService<IAutomationRunCanceller>()
+            .CancelChatSessionRunsAsync(sessionGuid, agentId);
+    }
+
     public async Task PublishAgentEvent(string eventName, Dictionary<string, string?> eventData)
     {
         if (_connectionManager.GetUserAndAgentId(Context.ConnectionId)?.UserId == null || !IsPublishableEventName(eventName))

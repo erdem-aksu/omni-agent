@@ -528,7 +528,7 @@ public class AutomationDispatchLoop : ITransientDependency
     {
         if (AutomationLoopState.Parse(run.LoopState) != null)
         {
-            FailRun(run, "Loops cannot be nested.", now);
+            FailRun(run, _localizer["Validation:NestedLoopsNotSupported"], now);
             return;
         }
 
@@ -705,7 +705,7 @@ public class AutomationDispatchLoop : ITransientDependency
                 step.Status = AutomationStepStatus.Skipped;
                 step.NextAttemptTime = null;
                 step.EndTime = now;
-                step.ErrorMessage = "Not all dependencies are satisfied.";
+                step.ErrorMessage = _localizer["AutomationStepDependenciesNotSatisfied"];
                 continue;
             }
 
@@ -785,11 +785,11 @@ public class AutomationDispatchLoop : ITransientDependency
         }
     }
 
-    private static string? GetBudgetExceededReason(AutomationRun run) =>
+    private string? GetBudgetExceededReason(AutomationRun run) =>
         run.MaxTokens is { } maxTokens && (run.TokensUsed ?? 0) > maxTokens
-            ? $"The token limit of {maxTokens} was exceeded."
+            ? _localizer["AutomationTokenLimitExceeded", maxTokens].Value
             : run.MaxToolCalls is { } maxToolCalls && run.ToolCallCount > maxToolCalls
-                ? $"The tool call limit of {maxToolCalls} was exceeded."
+                ? _localizer["AutomationToolCallLimitExceeded", maxToolCalls].Value
                 : null;
 
     private async Task AccumulateBudgetAsync(AutomationRun run, AutomationStepRun step)
