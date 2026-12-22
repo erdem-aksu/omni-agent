@@ -434,4 +434,123 @@ public class ChatControlCenterAppServiceTests : OmniAgentEntityFrameworkCoreTest
             automations.ShouldContain(x => x.Name == "Created via chat" && x.StepCount == 1);
         });
     }
+
+    [Fact]
+    public async Task PendingAction_UpdateAutomation_Should_Change_Fields_And_Replace_Steps()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync($"update-automation-agent-{Guid.NewGuid():N}");
+            var session = await ChatSessionAppService.CreateAsync(new CreateChatSessionDto { AgentId = agent.Id });
+            await CreateAutomationActionAsync(session.Id, agent.Id, "Automation to update", stepsCount: 2);
+            var automation = (await ManagementService.ListAutomationsAsync(CurrentUserId, agent.Name))
+                .Single(x => x.Name == "Automation to update");
+
+            var action = await PendingActionAppService.CreateAsync(CurrentUserId, new CreateChatPendingActionDto
+            {
+                ChatSessionId = session.Id,
+                RequestedByAgentId = agent.Id,
+                ActionType = ChatPendingActionTypes.UpdateAutomation,
+                Title = "Update automation",
+                ParametersJson = JsonSerializer.Serialize(new
+                {
+                    automationId = automation.Id,
+                    name = "Updated via chat",
+                    description = "Updated description",
+                    isActive = false,
+                    steps = new[]
+                    {
+                        new
+                        {
+                            order = 1,
+                            name = "Replaced step",
+                            description = "Only step left",
+                            executionType = "AIAssisted",
+                            parameters = Array.Empty<object>(),
+                            dependencies = Array.Empty<int>()
+                        }
+                    }
+                })
+            });
+
+            var executed = await PendingActionAppService.ExecuteAsync(CurrentUserId, action.Id);
+
+            executed.ErrorMessage.ShouldBeNull();
+            executed.Status.ShouldBe(ChatPendingActionStatus.Executed);
+
+            var updated = (await ManagementService.ListAutomationsAsync(CurrentUserId, agent.Name))
+                .Single(x => x.Id == automation.Id);
+            updated.Name.ShouldBe("Updated via chat");
+            updated.IsActive.ShouldBeFalse();
+            updated.StepCount.ShouldBe(1);
+        });
+    }
+
+    [Fact]
+    public async Task PendingAction_DeleteAutomation_Should_Remove_Automation()
+    {
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var agent = await CreateAgentAsync($"delete-automation-agent-{Guid.NewGuid():N}");
+            var session = await ChatSessionAppService.CreateAsync(new CreateChatSessionDto { AgentId = agent.Id });
+            await CreateAutomationActionAsync(session.Id, agent.Id, "Automation to delete", stepsCount: 1);
+            var automation = (await ManagementService.ListAutomationsAsync(CurrentUserId, agent.Name))
+                .Single(x => x.Name == "Automation to delete");
+
+            var action = await PendingActionAppService.CreateAsync(CurrentUserId, new CreateChatPendingActionDto
+            {
+                ChatSessionId = session.Id,
+                RequestedByAgentId = agent.Id,
+                ActionType = ChatPendingActionTypes.DeleteAutomation,
+                Title = "Delete automation",
+                ParametersJson = JsonSerializer.Serialize(new { automationId = automation.Id })
+            });
+
+            var executed = await PendingActionAppService.ExecuteAsync(CurrentUserId, action.Id);
+
+            executed.ErrorMessage.ShouldBeNull();
+            executed.Status.ShouldBe(ChatPendingActionStatus.Executed);
+
+            var automations = await ManagementService.ListAutomationsAsync(CurrentUserId, agent.Name);
+            automations.ShouldNotContain(x => x.Id == automation.Id);
+        });
+    }
+
+    private async Task<ChatPendingActionDto> CreateAutomationActionAsync(Guid sessionId, Guid agentId, string name, int stepsCount)
+    {
+        var steps = Enumerable.Range(1, stepsCount)
+            .Select(
+                order => new
+                {
+                    order,
+                    name = $"Step {order}",
+                    description = $"Description {order}",
+                    executionType = "AIAssisted",
+                    parameters = Array.Empty<object>(),
+                    dependencies = Array.Empty<int>()
+                }
+            )
+            .ToArray();
+
+        var action = await PendingActionAppService.CreateAsync(CurrentUserId, new CreateChatPendingActionDto
+        {
+            ChatSessionId = sessionId,
+            RequestedByAgentId = agentId,
+            ActionType = ChatPendingActionTypes.CreateAutomation,
+            Title = "Create automation",
+            ParametersJson = JsonSerializer.Serialize(new
+            {
+                agentId,
+                name,
+                description = name,
+                automationType = "Manual",
+                steps
+            })
+        });
+
+        var executed = await PendingActionAppService.ExecuteAsync(CurrentUserId, action.Id);
+        executed.Status.ShouldBe(ChatPendingActionStatus.Executed);
+
+        return executed;
+    }
 }

@@ -36,7 +36,7 @@ public class AgentOmniManagerPlugin : BaseAgentPlugin, IAgentOmniManagerPlugin, 
         ExecuteQueryAsync("GetAgent", JsonSerializer.Serialize(new { agentReference }));
 
     [KernelFunction("ListAutomations")]
-    [Description("Lists automations (optionally for one agent) with type, active state, trigger event, schedule and last/next execution.")]
+    [Description("Lists automations (optionally for one agent) with type, active state, trigger event, schedule and last/next execution. Use the returned automation ids for UpdateAutomation and DeleteAutomation.")]
     public Task<string> ListAutomationsAsync(string? agentReference = null) =>
         ExecuteQueryAsync("ListAutomations", JsonSerializer.Serialize(new { agentReference }));
 
@@ -52,7 +52,7 @@ public class AgentOmniManagerPlugin : BaseAgentPlugin, IAgentOmniManagerPlugin, 
 
     [KernelFunction("ProposeAction")]
     [HasSideEffects]
-    [Description("Proposes a management action for the user to confirm with a card in chat. It does NOT execute anything. Action types: StartAgent {agentId}, StopAgent {agentId}, UpgradeAgent {agentId}, DeleteAgent {agentId}, TriggerManualAutomation {automationId, parameters:[{name,value}]}, SetAutomationActive {agentId, automationId, isActive}, SetPluginEnabled {agentId, pluginName, isEnabled}, CreateAutomation {agentId, name, description, automationType (Manual|Scheduled|EventTriggered|Api), cron, triggerEventName, steps:[{order,name,description,action,executionType (Direct|AIAssisted),parameters:[{name,value}],dependencies}]}, CreateAgent {name, description, providerId, model, endpoint, chatSystemPrompt, plugins:[{pluginName,isEnabled,configuration}], automations:[...]}. Never include secrets (API keys, passwords, tokens) in parameters. After proposing, tell the user a confirmation card is waiting in chat and do not claim the action is done.")]
+    [Description("Proposes a management action for the user to confirm with a card in chat. It does NOT execute anything. Action types: StartAgent {agentId}, StopAgent {agentId}, UpgradeAgent {agentId}, DeleteAgent {agentId}, TriggerManualAutomation {automationId, parameters:[{name,value}]}, SetAutomationActive {agentId, automationId, isActive}, SetPluginEnabled {agentId, pluginName, isEnabled}, CreateAutomation {agentId, name, description, automationType (Manual|Scheduled|EventTriggered|Api), cron, triggerEventName, steps:[{order,name,description,action,executionType (Direct|AIAssisted),parameters:[{name,value}],dependencies}]}, UpdateAutomation {automationId, name?, description?, isActive?, cron?, triggerEventName?, steps? (replaces the step list when given, same shape as CreateAutomation)}, DeleteAutomation {automationId}, CreateAgent {name, description, providerId, model, endpoint, chatSystemPrompt, plugins:[{pluginName,isEnabled,configuration}], automations:[...]}. Never include secrets (API keys, passwords, tokens) in parameters. After proposing, tell the user a confirmation card is waiting in chat and do not claim the action is done.")]
     public async Task<string> ProposeActionAsync(string actionType, string title, string parametersJson)
     {
         if (_hubBridge == null)

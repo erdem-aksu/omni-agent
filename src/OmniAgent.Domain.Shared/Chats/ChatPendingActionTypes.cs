@@ -20,6 +20,10 @@ public static class ChatPendingActionTypes
 
     public const string CreateAutomation = "CreateAutomation";
 
+    public const string UpdateAutomation = "UpdateAutomation";
+
+    public const string DeleteAutomation = "DeleteAutomation";
+
     public const string CreateAgent = "CreateAgent";
 
     public static readonly IReadOnlyList<string> All =
@@ -32,9 +36,11 @@ public static class ChatPendingActionTypes
         SetAutomationActive,
         SetPluginEnabled,
         CreateAutomation,
+        UpdateAutomation,
+        DeleteAutomation,
         CreateAgent
     ];
 
     public static bool IsDangerous(string? actionType) =>
-        actionType == DeleteAgent || actionType == CreateAgent;
+        actionType == DeleteAgent || actionType == DeleteAutomation || actionType == CreateAgent;
 }

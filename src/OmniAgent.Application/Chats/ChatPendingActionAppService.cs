@@ -173,6 +173,8 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         ChatPendingActionTypes.SetAutomationActive => await SetAutomationActiveAsync(parameters),
         ChatPendingActionTypes.SetPluginEnabled => await SetPluginEnabledAsync(parameters),
         ChatPendingActionTypes.CreateAutomation => await CreateAutomationAsync(parameters),
+        ChatPendingActionTypes.UpdateAutomation => await UpdateAutomationAsync(parameters),
+        ChatPendingActionTypes.DeleteAutomation => await DeleteAutomationAsync(parameters),
         ChatPendingActionTypes.CreateAgent => await CreateAgentAsync(parameters),
         _ => throw new UserFriendlyException(L["ChatPendingActionUnknownType", actionType])
     };
@@ -344,6 +346,69 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
         );
 
         return L["ChatPendingActionAutomationCreated", name, agent.Name];
+    }
+
+    private async Task<string> UpdateAutomationAsync(JsonElement parameters)
+    {
+        var automationId = GetRequiredGuid(parameters, "automationId");
+        var automation = await _agentAutomationAppService.GetForEditAsync(automationId);
+
+        if (parameters.TryGetProperty("name", out _))
+        {
+            automation.Name = GetRequiredString(parameters, "name");
+        }
+
+        if (parameters.TryGetProperty("description", out _))
+        {
+            automation.Description = GetOptionalString(parameters, "description");
+        }
+
+        if (parameters.TryGetProperty("isActive", out _))
+        {
+            automation.IsActive = GetBool(parameters, "isActive", automation.IsActive);
+        }
+
+        if (parameters.TryGetProperty("cron", out _))
+        {
+            automation.Cron = GetOptionalString(parameters, "cron");
+        }
+
+        if (parameters.TryGetProperty("triggerEventName", out _))
+        {
+            automation.TriggerEventName = GetOptionalString(parameters, "triggerEventName");
+        }
+
+        if (parameters.TryGetProperty("steps", out var stepsElement) && stepsElement.ValueKind == JsonValueKind.Array)
+        {
+            var steps = JsonSerializer.Deserialize<List<AutomationStepUpsertDto>>(stepsElement.GetRawText(), JsonOptions) ?? [];
+            ValidateSteps(steps);
+            var targetAgentId = automation.Steps.Select(x => x.TargetAgentId).FirstOrDefault(x => x.HasValue);
+
+            if (targetAgentId.HasValue)
+            {
+                foreach (var step in steps.Where(
+                             x => x.TargetAgentId == null && AutomationStepTargetRules.RequiresTargetAgent(x.ExecutionType, x.LoopEndOrder)
+                         ))
+                {
+                    step.TargetAgentId = targetAgentId;
+                }
+            }
+
+            automation.Steps = steps;
+        }
+
+        await _agentAutomationAppService.SaveAsync(new AutomationSaveDto { Automation = automation });
+
+        return L["ChatPendingActionAutomationUpdated", automation.Name];
+    }
+
+    private async Task<string> DeleteAutomationAsync(JsonElement parameters)
+    {
+        var automationId = GetRequiredGuid(parameters, "automationId");
+        var automation = await _agentAutomationAppService.GetForEditAsync(automationId);
+        await _agentAutomationAppService.DeleteAsync(automationId);
+
+        return L["ChatPendingActionAutomationDeleted", automation.Name];
     }
 
     private async Task<string> CreateAgentAsync(JsonElement parameters)
