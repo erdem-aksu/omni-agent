@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.SemanticKernel;
-using OmniAgent.Agent.Agents;
 using OmniAgent.Agents.Execution;
 using OmniAgent.SemanticKernel;
 using Shouldly;

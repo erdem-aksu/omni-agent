@@ -16,7 +16,6 @@ using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using OmniAgent.Agents;
-using OmniAgent.Chats;
 using OmniAgent.Localization;
 using OmniAgent.Services;
 using OmniAgent.Permissions;
