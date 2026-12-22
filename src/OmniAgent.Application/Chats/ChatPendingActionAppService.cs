@@ -103,13 +103,15 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
     {
         var actions = await _pendingActionRepository.GetListAsync(
             x => x.ChatSessionId == chatSessionId && x.OwnerUserId == userId);
+        var recent = actions.OrderByDescending(x => x.CreationTime).Take(20).ToList();
+        var agentNames = await GetAgentNamesAsync(recent.Select(x => x.RequestedByAgentId));
 
         var result = new List<ChatPendingActionDto>();
 
-        foreach (var action in actions.OrderByDescending(x => x.CreationTime).Take(20))
+        foreach (var action in recent)
         {
             await ExpireIfNeededAsync(action);
-            result.Add(await MapToDtoAsync(action));
+            result.Add(MapToDto(action, agentNames.GetValueOrDefault(action.RequestedByAgentId)));
         }
 
         return result;
@@ -607,12 +609,31 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
     {
         var agent = await _agentRepository.FirstOrDefaultAsync(x => x.Id == entity.RequestedByAgentId);
 
+        return MapToDto(entity, agent?.Name);
+    }
+
+    private async Task<Dictionary<Guid, string>> GetAgentNamesAsync(IEnumerable<Guid> agentIds)
+    {
+        var ids = agentIds.Distinct().ToList();
+
+        if (ids.Count == 0)
+        {
+            return new();
+        }
+
+        var agents = await _agentRepository.GetListAsync(x => ids.Contains(x.Id));
+
+        return agents.ToDictionary(x => x.Id, x => x.Name);
+    }
+
+    private static ChatPendingActionDto MapToDto(ChatPendingAction entity, string? agentName)
+    {
         return new ChatPendingActionDto
         {
             Id = entity.Id,
             ChatSessionId = entity.ChatSessionId,
             RequestedByAgentId = entity.RequestedByAgentId,
-            RequestedByAgentName = agent?.Name,
+            RequestedByAgentName = agentName,
             OwnerUserId = entity.OwnerUserId,
             ActionType = entity.ActionType,
             Title = entity.Title,
