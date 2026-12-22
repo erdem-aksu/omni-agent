@@ -322,6 +322,7 @@
     "ChatSelectParticipants": "Participant Agents",
     "ChatSessionAgentNotParticipant": "The selected agent is not part of this conversation.",
     "ChatSynthesisEnabled": "Synthesis",
+    "ChatSynthesisNotDelivered": "The final answer could not be prepared because the coordinator agent {0} could not be reached. Please ask again later.",
     "ChatSynthesizeWithCoordinator": "Let the coordinator synthesize participant answers",
     "ChatSystemPrompt": "System Prompt",
     "ChatToolAwaitingApproval": "Waiting for approval",

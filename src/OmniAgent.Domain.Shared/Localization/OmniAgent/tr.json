@@ -322,6 +322,7 @@
     "ChatSelectParticipants": "Katılımcı Ajanlar",
     "ChatSessionAgentNotParticipant": "Seçili ajan bu görüşmenin parçası değil.",
     "ChatSynthesisEnabled": "Sentez",
+    "ChatSynthesisNotDelivered": "Koordinatör ajana ({0}) ulaşılamadığı için nihai yanıt hazırlanamadı. Lütfen daha sonra tekrar sorun.",
     "ChatSynthesizeWithCoordinator": "Katılımcı yanıtlarını koordinatörün sentezlemesine izin ver",
     "ChatSystemPrompt": "Sistem Promptu",
     "ChatToolAwaitingApproval": "Onay bekleniyor",

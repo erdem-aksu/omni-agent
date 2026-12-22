@@ -880,12 +880,16 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
             if (await ChatService.SendChatMessageToSessionAsync(sessionId, state.CoordinatorAgentId, synthesisPrompt))
             {
                 SetTyping(sessionId, state.CoordinatorAgentId);
+                return;
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // ignore
+            Logger.LogError(ex, "Failed to request the chat synthesis for session {SessionId}", sessionId);
         }
+
+        await AppendSystemMessageAsync(sessionId, L["ChatSynthesisNotDelivered", GetAgentName(state.CoordinatorAgentId)]);
+        StateHasChanged();
     }
 
     private async Task MarkDeliveredUiAsync(Guid messageId)
