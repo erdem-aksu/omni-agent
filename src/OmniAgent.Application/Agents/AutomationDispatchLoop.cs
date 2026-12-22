@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
+using OmniAgent.Chats;
 using OmniAgent.Data;
 using OmniAgent.Emailing;
 using OmniAgent.Localization;
@@ -656,7 +657,7 @@ public class AutomationDispatchLoop : ITransientDependency
                     Type = AgentChatEventType.ChatResponse,
                     AgentId = agentId.Value,
                     SessionId = chatSessionId.Value.ToString(),
-                    Content = _localizer["ChatRunStartFailed"]
+                    Content = ChatMessageKeys.RunStartFailed
                 },
                 onUnitOfWorkComplete: false
             );

@@ -3,8 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Localization;
-using OmniAgent.Localization;
+using OmniAgent.Chats;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.DistributedLocking;
 using Volo.Abp.Domain.Repositories;
@@ -26,7 +25,6 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
     private readonly IAbpDistributedLock _distributedLock;
     private readonly IClock _clock;
     private readonly IDistributedEventBus _eventBus;
-    private readonly IStringLocalizer<OmniAgentResource> _localizer;
 
     public AutomationRunCanceller(
         IRepository<AutomationRun, Guid> automationRunRepository,
@@ -37,8 +35,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
         IUnitOfWorkManager unitOfWorkManager,
         IAbpDistributedLock distributedLock,
         IClock clock,
-        IDistributedEventBus eventBus,
-        IStringLocalizer<OmniAgentResource> localizer)
+        IDistributedEventBus eventBus)
     {
         _automationRunRepository = automationRunRepository;
         _automationStepRunRepository = automationStepRunRepository;
@@ -49,7 +46,6 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
         _distributedLock = distributedLock;
         _clock = clock;
         _eventBus = eventBus;
-        _localizer = localizer;
     }
 
     public async Task CancelByAgentRunAsync(Guid agentRunId, CancellationToken cancellationToken = default)
@@ -136,7 +132,7 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
                     Type = AgentChatEventType.ChatResponse,
                     AgentId = agentId,
                     SessionId = chatSessionId.ToString(),
-                    Content = _localizer["ChatRunAgentNotReconnected"]
+                    Content = ChatMessageKeys.AgentNotReconnected
                 },
                 onUnitOfWorkComplete: false
             );

@@ -18,6 +18,16 @@ public class ChatResponseLocalizerTests
     }
 
     [Fact]
+    public void A_not_reconnected_run_key_should_be_localized()
+    {
+        var localizer = Substitute.For<IStringLocalizer>();
+        localizer["ChatRunAgentNotReconnected"].Returns(new LocalizedString("ChatRunAgentNotReconnected", "The agent did not reconnect in time."));
+
+        ChatResponseLocalizer.Localize("ChatRunAgentNotReconnected", localizer)
+            .ShouldBe("The agent did not reconnect in time.");
+    }
+
+    [Fact]
     public void An_agent_answer_should_be_kept_as_it_is()
     {
         var localizer = Substitute.For<IStringLocalizer>();

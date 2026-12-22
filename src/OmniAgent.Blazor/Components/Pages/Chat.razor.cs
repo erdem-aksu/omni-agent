@@ -1891,19 +1891,20 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
     private UiChatMessage ToUiMessage(ChatSessionMessageDto message)
     {
+        var isAssistantText = message.Role == ChatMessageRole.Assistant
+                              && message.ContentType == ChatMessageContentType.Text;
+        var content = isAssistantText ? ChatResponseLocalizer.Localize(message.Content, L) : message.Content;
         var uiMessage = new UiChatMessage
         {
             Id = message.Id,
             AgentId = message.AgentId,
             Role = message.Role,
             ContentType = message.ContentType,
-            Content = message.Content,
+            Content = content,
             FileName = message.FileName,
             IsPending = message.Role == ChatMessageRole.User && message.DeliveredAt == null,
             Timestamp = message.CreationTime,
-            HtmlContent = message.Role == ChatMessageRole.Assistant && message.ContentType == ChatMessageContentType.Text
-                ? MarkdownHelper.ConvertToHtml(message.Content)
-                : null
+            HtmlContent = isAssistantText ? MarkdownHelper.ConvertToHtml(content) : null
         };
 
         if (message.ContentType == ChatMessageContentType.ToolActivity)

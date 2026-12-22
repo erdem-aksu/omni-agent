@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using OmniAgent.Chats;
 using OmniAgent.Settings;
 using Shouldly;
 using Volo.Abp.EventBus.Distributed;
@@ -196,7 +197,7 @@ public class ChatRunTests : AutomationRunTestBase
         reported.Type.ShouldBe(AgentChatEventType.ChatResponse);
         reported.AgentId.ShouldBe(agents[0].Id);
         reported.SessionId.ShouldBe(sessionId.ToString());
-        reported.Content.ShouldNotBeNullOrWhiteSpace();
+        reported.Content.ShouldBe(ChatMessageKeys.RunStartFailed);
     }
 
     [Fact]
@@ -230,7 +231,7 @@ public class ChatRunTests : AutomationRunTestBase
         reported.Type.ShouldBe(AgentChatEventType.ChatResponse);
         reported.AgentId.ShouldBe(agents[0].Id);
         reported.SessionId.ShouldBe(sessionId.ToString());
-        reported.Content.ShouldNotBeNullOrWhiteSpace();
+        reported.Content.ShouldBe(ChatMessageKeys.AgentNotReconnected);
     }
 
     [Fact]
