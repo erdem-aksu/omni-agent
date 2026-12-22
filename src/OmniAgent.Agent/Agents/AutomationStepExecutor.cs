@@ -2,6 +2,8 @@ using Volo.Abp.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,6 +23,7 @@ public class AutomationStepExecutor : ITransientDependency
     private const string ToolLimitInstruction =
         "You have reached the tool call limit for this turn. Do not call any more tools. "
         + "Answer the user now with what you have, and say what is left unfinished.";
+    private const string ImageUnavailableNotice = "[An image was attached but could not be viewed, because the model does not accept image input.]";
 
     private static readonly HashSet<string> ChatDeliveryFunctions = ["SendMessage", "SendStreamChunk", "SendStreamEnd"];
 
@@ -266,21 +269,27 @@ public class AutomationStepExecutor : ITransientDependency
 
                     if (isStreamingTarget)
                     {
-                        (result, var streamedNow) = await GetStreamingChatResultAsync(
-                            chatService,
+                        (result, var streamedNow) = await WithImageFallbackAsync(
                             chatHistory,
-                            requestSettings,
-                            context,
-                            streamSessionId,
-                            streamPlugin,
-                            streamed,
-                            cancellationToken
+                            () => GetStreamingChatResultAsync(
+                                chatService,
+                                chatHistory,
+                                requestSettings,
+                                context,
+                                streamSessionId,
+                                streamPlugin,
+                                streamed,
+                                cancellationToken
+                            )
                         );
                         streamed |= streamedNow;
                     }
                     else
                     {
-                        result = await chatService.GetChatMessageContentWithCleanAsync(chatHistory, requestSettings, kernel: context.Kernel, cancellationToken: cancellationToken);
+                        result = await WithImageFallbackAsync(
+                            chatHistory,
+                            () => chatService.GetChatMessageContentWithCleanAsync(chatHistory, requestSettings, kernel: context.Kernel, cancellationToken: cancellationToken)
+                        );
                     }
 
                     if (limitInstruction != null)
@@ -491,6 +500,38 @@ public class AutomationStepExecutor : ITransientDependency
     private static bool IsDocument(string mimeType) =>
         mimeType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)
         || mimeType.Equals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<T> WithImageFallbackAsync<T>(ChatHistory chatHistory, Func<Task<T>> request)
+    {
+        try
+        {
+            return await request();
+        }
+        catch (Exception ex) when (IsImageRejection(ex) && chatHistory.Any(message => message.Items.OfType<ImageContent>().Any()))
+        {
+            ReplaceImagesWithNotice(chatHistory);
+
+            return await request();
+        }
+    }
+
+    private static bool IsImageRejection(Exception exception) =>
+        exception is HttpOperationException { StatusCode: HttpStatusCode.BadRequest }
+            or HttpRequestException { StatusCode: HttpStatusCode.BadRequest };
+
+    private static void ReplaceImagesWithNotice(ChatHistory chatHistory)
+    {
+        foreach (var message in chatHistory)
+        {
+            for (var index = message.Items.Count - 1; index >= 0; index--)
+            {
+                if (message.Items[index] is ImageContent)
+                {
+                    message.Items[index] = new TextContent(ImageUnavailableNotice);
+                }
+            }
+        }
+    }
 
     private static void AddSeededHistory(ChatHistory chatHistory, IReadOnlyList<string> history)
     {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -132,6 +133,26 @@ public class AutomationStepExecutorTests
     }
 
     [Fact]
+    public async Task Image_rejected_by_the_model_should_be_replaced_with_a_notice_and_retried_once()
+    {
+        var chat = await ExecuteAttachmentAsync(
+            new Dictionary<string, string?>
+            {
+                ["MessageText"] = "what is this",
+                ["AttachmentData"] = "data:image/png;base64,AQID",
+                ["AttachmentName"] = "photo.png"
+            },
+            acceptsImages: false
+        );
+
+        chat.Requests.ShouldBe(2);
+        var userMessage = chat.History!.Last(x => x.Role == AuthorRole.User);
+        userMessage.Items.OfType<ImageContent>().ShouldBeEmpty();
+        userMessage.Items.OfType<TextContent>().ShouldContain(x => x.Text!.Contains("could not be viewed"));
+        userMessage.Content!.ShouldContain("what is this");
+    }
+
+    [Fact]
     public async Task Text_attachment_should_reach_the_model_as_untrusted_text()
     {
         var chat = await ExecuteAttachmentAsync("text/plain", "File", Encoding.UTF8.GetBytes("hello from a file"));
@@ -224,9 +245,11 @@ public class AutomationStepExecutorTests
             }
         );
 
-    private async Task<CapturingChatCompletionService> ExecuteAttachmentAsync(Dictionary<string, string?> eventData)
+    private async Task<CapturingChatCompletionService> ExecuteAttachmentAsync(
+        Dictionary<string, string?> eventData,
+        bool acceptsImages = true)
     {
-        var chat = new CapturingChatCompletionService();
+        var chat = new CapturingChatCompletionService(acceptsImages);
         var builder = Kernel.CreateBuilder();
         builder.Services.AddSingleton<IChatCompletionService>(chat);
         var kernel = builder.Build();
@@ -309,9 +332,11 @@ public class AutomationStepExecutorTests
         return service;
     }
 
-    private sealed class CapturingChatCompletionService : IChatCompletionService
+    private sealed class CapturingChatCompletionService(bool acceptsImages = true) : IChatCompletionService
     {
         public ChatHistory? History { get; private set; }
+
+        public int Requests { get; private set; }
 
         public IReadOnlyDictionary<string, object?> Attributes { get; } = new Dictionary<string, object?>();
 
@@ -321,7 +346,7 @@ public class AutomationStepExecutorTests
             Kernel? kernel = null,
             CancellationToken cancellationToken = default)
         {
-            History = chatHistory;
+            Capture(chatHistory);
 
             return Task.FromResult<IReadOnlyList<ChatMessageContent>>(
                 [new ChatMessageContent(AuthorRole.Assistant, "done")]
@@ -334,9 +359,20 @@ public class AutomationStepExecutorTests
             Kernel? kernel = null,
             CancellationToken cancellationToken = default)
         {
-            History = chatHistory;
+            Capture(chatHistory);
 
             return new[] { new StreamingChatMessageContent(AuthorRole.Assistant, "done") }.ToAsyncEnumerable();
+        }
+
+        private void Capture(ChatHistory chatHistory)
+        {
+            Requests++;
+            History = chatHistory;
+
+            if (!acceptsImages && chatHistory.Any(message => message.Items.OfType<ImageContent>().Any()))
+            {
+                throw new HttpOperationException(HttpStatusCode.BadRequest, null, "Image input is not supported.", null);
+            }
         }
     }
 }
