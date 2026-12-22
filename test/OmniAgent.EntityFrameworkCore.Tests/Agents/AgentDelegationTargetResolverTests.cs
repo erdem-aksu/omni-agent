@@ -211,15 +211,15 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreSh
             async () =>
             {
                 var scenario = await CreateScenarioAsync();
-                (await Resolver.GetEventAutomationsAsync(scenario.Target.Id, "AgentMessageReceived")).ShouldBeEmpty();
+                (await Resolver.GetEventRunInputsAsync(scenario.Target.Id, "AgentMessageReceived")).ShouldBeEmpty();
 
                 var messaging = await CreateScenarioAsync(agentMessaging: true);
-                var automation = (await Resolver.GetEventAutomationsAsync(messaging.Target.Id, "AgentMessageReceived")).ShouldHaveSingleItem();
+                var input = (await Resolver.GetEventRunInputsAsync(messaging.Target.Id, "AgentMessageReceived")).ShouldHaveSingleItem();
 
-                automation.IsBuiltIn.ShouldBeTrue();
-                automation.UserId.ShouldBe(messaging.Owner.Id);
-                automation.TriggerEventName.ShouldBe("AgentMessageReceived");
-                automation.GetTargetAgentIds().ShouldHaveSingleItem().ShouldBe(messaging.Target.Id);
+                input.Automation.ShouldBeNull();
+                input.Template.ShouldNotBeNull().Key.ShouldBe("agent-message");
+                input.OwnerUserId.ShouldBe(messaging.Owner.Id);
+                input.Template.Steps.ShouldHaveSingleItem().TargetAgentId.ShouldBe(messaging.Target.Id);
             }
         );
     }
@@ -244,10 +244,10 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreSh
                     }
                 );
 
-                var resolved = (await Resolver.GetEventAutomationsAsync(scenario.Target.Id, "AgentMessageReceived")).ShouldHaveSingleItem();
+                var resolved = (await Resolver.GetEventRunInputsAsync(scenario.Target.Id, "AgentMessageReceived")).ShouldHaveSingleItem();
 
-                resolved.Id.ShouldBe(automation.Id);
-                resolved.IsBuiltIn.ShouldBeFalse();
+                resolved.Automation.ShouldNotBeNull().Id.ShouldBe(automation.Id);
+                resolved.Template.ShouldBeNull();
             }
         );
     }
@@ -259,22 +259,19 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreSh
             async () =>
             {
                 var scenario = await CreateScenarioAsync(agentMessaging: true);
-                var automation = (await Resolver.GetEventAutomationsAsync(scenario.Target.Id, "AgentTaskReceived")).ShouldHaveSingleItem();
+                var input = (await Resolver.GetEventRunInputsAsync(scenario.Target.Id, "AgentTaskReceived")).ShouldHaveSingleItem();
 
                 using (SignIn(scenario.Owner))
                 {
-                    var run = await GetRequiredService<IAutomationRunStarter>().StartAsync(
-                        new AutomationRunStartInput
-                        {
-                            Automation = automation,
-                            TriggerType = AutomationType.EventTriggered,
-                            TriggerEventName = "AgentTaskReceived",
-                            TriggerEventData = new Dictionary<string, string?> { ["TaskText"] = "do it" }
-                        }
-                    );
+                    input.TriggerType = AutomationType.EventTriggered;
+                    input.TriggerEventName = "AgentTaskReceived";
+                    input.TriggerEventData = new Dictionary<string, string?> { ["TaskText"] = "do it" };
+
+                    var run = await GetRequiredService<IAutomationRunStarter>().StartAsync(input);
 
                     run.ShouldNotBeNull();
                     run.AutomationId.ShouldBeNull();
+                    run.TemplateKey.ShouldBe("agent-task");
                     run.AutomationName.ShouldBe("Agent task");
                     run.Steps.ShouldHaveSingleItem().TargetAgentId.ShouldBe(scenario.Target.Id);
                 }

@@ -5,7 +5,17 @@ namespace OmniAgent.Agents;
 
 public class AutomationRunStartInput
 {
-    public Automation Automation { get; set; } = null!;
+    /// <summary>
+    /// The persisted automation to run. Set either this or <see cref="Template"/>; a template wins.
+    /// </summary>
+    public Automation? Automation { get; set; }
+
+    public AutomationTemplate? Template { get; set; }
+
+    /// <summary>
+    /// The owner of a run started from a template. A persisted automation uses its own owner.
+    /// </summary>
+    public Guid OwnerUserId { get; set; }
 
     public AutomationType TriggerType { get; set; }
 

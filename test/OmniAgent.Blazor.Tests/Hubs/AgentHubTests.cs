@@ -226,7 +226,7 @@ public class AgentHubTests
     {
         var target = new Agent(Guid.NewGuid()) { Name = "Target", UserId = Guid.NewGuid() };
         _delegationTargetResolver.ResolveTargetAsync(Arg.Any<Guid>(), target.Id).Returns(target);
-        _delegationTargetResolver.GetTaskReceivedAutomationsAsync(target.Id).Returns([CreateTaskAutomation(target.Id)]);
+        _delegationTargetResolver.GetTaskReceivedRunInputsAsync(target.Id).Returns([new AutomationRunStartInput { Automation = CreateTaskAutomation(target.Id) }]);
         var hub = CreateHub((Guid.NewGuid(), Guid.NewGuid()));
 
         var response = await hub.PrepareAutomationDelegation(target.Id, 1);
@@ -241,7 +241,7 @@ public class AgentHubTests
         var automation = CreateTaskAutomation(target.Id);
         _connectionManager.AddConnection("target-connection", target.Id, target.UserId);
         _delegationTargetResolver.ResolveTargetAsync(Arg.Any<Guid>(), target.Id).Returns(target);
-        _delegationTargetResolver.GetTaskReceivedAutomationsAsync(target.Id).Returns([automation]);
+        _delegationTargetResolver.GetTaskReceivedRunInputsAsync(target.Id).Returns([new AutomationRunStartInput { Automation = automation }]);
         var hub = CreateHub((Guid.NewGuid(), Guid.NewGuid()));
 
         var response = await hub.PrepareAutomationDelegation(target.Id, 1);
@@ -503,7 +503,7 @@ public class AgentHubTests
         var automation = CreateTaskAutomation(target.Id);
         _connectionManager.AddConnection("target-connection", target.Id, target.UserId);
         _delegationTargetResolver.ResolveTargetAsync(userId, target.Id).Returns(target);
-        _delegationTargetResolver.GetTaskReceivedAutomationsAsync(target.Id).Returns([automation]);
+        _delegationTargetResolver.GetTaskReceivedRunInputsAsync(target.Id).Returns([new AutomationRunStartInput { Automation = automation }]);
 
         var runId = Guid.NewGuid();
         AutomationRunStartInput? started = null;
@@ -555,7 +555,7 @@ public class AgentHubTests
         var automation = CreateTaskAutomation(target.Id);
         _connectionManager.AddConnection("target-connection", target.Id, target.UserId);
         _delegationTargetResolver.ResolveTargetAsync(userId, target.Id).Returns(target);
-        _delegationTargetResolver.GetTaskReceivedAutomationsAsync(target.Id).Returns([automation]);
+        _delegationTargetResolver.GetTaskReceivedRunInputsAsync(target.Id).Returns([new AutomationRunStartInput { Automation = automation }]);
 
         var runId = Guid.NewGuid();
         var starter = Substitute.For<IAutomationRunStarter>();

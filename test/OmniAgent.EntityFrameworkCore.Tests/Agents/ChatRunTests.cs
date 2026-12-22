@@ -25,6 +25,8 @@ public class ChatRunTests : AutomationRunTestBase
         run.AutomationId.ShouldBeNull();
         run.ChatSessionId.ShouldBe(sessionId);
         run.CapacityPolicy.ShouldBe(RunCapacityPolicy.Exempt);
+        run.TemplateKey.ShouldBe("chat");
+        run.AutomationId.ShouldBeNull();
         run.OrderingKey.ShouldBe(sessionId.ToString());
         run.OwnerUserId.ShouldBe(CurrentUserId);
         run.TriggerEventName.ShouldBe("ChatMessageReceived");

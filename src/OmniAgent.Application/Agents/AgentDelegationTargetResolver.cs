@@ -48,10 +48,10 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
             : throw new UserFriendlyException(_localizer["DelegateTargetNotShared", target.Name]);
     }
 
-    public Task<List<Automation>> GetTaskReceivedAutomationsAsync(Guid targetAgentId) =>
-        GetEventAutomationsAsync(targetAgentId, AgentTaskReceivedEventName);
+    public Task<List<AutomationRunStartInput>> GetTaskReceivedRunInputsAsync(Guid targetAgentId) =>
+        GetEventRunInputsAsync(targetAgentId, AgentTaskReceivedEventName);
 
-    public async Task<List<Automation>> GetEventAutomationsAsync(Guid targetAgentId, string eventName)
+    public async Task<List<AutomationRunStartInput>> GetEventRunInputsAsync(Guid targetAgentId, string eventName)
     {
         var automations = (await _automationRepository.GetListAsync(
             x => x.IsActive
@@ -61,7 +61,7 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
 
         if (automations.Count > 0)
         {
-            return automations;
+            return automations.Select(x => new AutomationRunStartInput { Automation = x }).ToList();
         }
 
         var target = await _agentRepository.FindAsync(targetAgentId);
@@ -71,14 +71,16 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
             return [];
         }
 
-        return CreateBuiltInAutomation(target, eventName) is { } builtIn ? [builtIn] : [];
+        return CreateBuiltInTemplate(target, eventName) is { } template
+            ? [new AutomationRunStartInput { Template = template, OwnerUserId = target.UserId }]
+            : [];
     }
 
     public async Task<Agent> EnsureCanDelegateAsync(Guid userId, Guid targetAgentId)
     {
         var target = await ResolveTargetAsync(userId, targetAgentId);
 
-        if ((await GetTaskReceivedAutomationsAsync(targetAgentId)).Count == 0)
+        if ((await GetTaskReceivedRunInputsAsync(targetAgentId)).Count == 0)
         {
             throw new UserFriendlyException(_localizer["DelegateTargetHasNoTaskAutomation", target.Name]);
         }
@@ -102,37 +104,33 @@ public class AgentDelegationTargetResolver : IAgentDelegationTargetResolver, ITr
             x => x.AgentId == agentId && x.IsEnabled && x.PluginName == AgentMessagingPluginName
         );
 
-    // Keyed by the target so a run prepared by one call still matches when it is resolved again.
-    private static Automation? CreateBuiltInAutomation(Agent target, string eventName) => eventName switch
+    private static AutomationTemplate? CreateBuiltInTemplate(Agent target, string eventName) => eventName switch
     {
-        AgentTaskReceivedEventName => CreateBuiltInAutomation(
+        AgentTaskReceivedEventName => CreateBuiltInTemplate(
             target,
-            eventName,
+            "agent-task",
             "Agent task",
             "Carry out the task in the event data field TaskText; extra input is in ContextJson. Reply with the result only, in plain text. The agent that sent the task receives your reply as the result."
         ),
-        AgentMessageReceivedEventName => CreateBuiltInAutomation(
+        AgentMessageReceivedEventName => CreateBuiltInTemplate(
             target,
-            eventName,
+            "agent-message",
             "Agent message",
             "Read the message in the event data field TaskText, sent by the agent named in FromAgentName. If it asks for something, answer briefly in plain text."
         ),
         _ => null
     };
 
-    private static Automation CreateBuiltInAutomation(
+    private static AutomationTemplate CreateBuiltInTemplate(
         Agent target,
-        string eventName,
+        string key,
         string name,
         string stepDescription) =>
-        new(target.Id)
+        new()
         {
-            UserId = target.UserId,
+            Key = key,
             Name = name,
-            Type = AutomationType.EventTriggered,
-            TriggerEventName = eventName,
             StepMode = StepExecutionMode.Sequential,
-            IsBuiltIn = true,
             Steps =
             [
                 new AutomationStep

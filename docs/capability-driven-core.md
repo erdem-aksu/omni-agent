@@ -6,7 +6,7 @@ This note collects the direction agreed for runs, plugins and approval channels.
 
 ## Runs
 
-Today every run is an `AutomationRun` with steps, but entry points are separate: chat (`AutomationRunStarter.StartChatAsync`), agent task delegation, scheduled, manual, event and API starts. Chat and built-in agent-messaging runs use a non-persisted synthetic `Automation` (`IsBuiltIn`), and the engine infers "this is chat" from `ChatSessionId != null` (capacity and ordering).
+Today every run is an `AutomationRun` with steps, but entry points are separate: chat (`AutomationRunStarter.StartChatAsync`), agent task delegation, scheduled, manual, event and API starts. Chat and built-in agent-messaging runs start from a non-persisted `AutomationTemplate` (its key is stored on the run as `TemplateKey`), and the engine infers "this is chat" from `ChatSessionId != null` (capacity and ordering).
 
 Target:
 

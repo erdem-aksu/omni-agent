@@ -91,7 +91,7 @@ public class IntegrationControllerTests
     {
         var run = new AutomationRun(input.RunId ?? Guid.NewGuid())
         {
-            AutomationId = input.Automation.Id,
+            AutomationId = input.Automation!.Id,
             OwnerUserId = input.Automation.UserId,
             AutomationName = input.Automation.Name,
             TriggerType = input.TriggerType,
@@ -277,7 +277,7 @@ public class IntegrationControllerTests
 
         result.ShouldBeOfType<OkObjectResult>();
         var started = _startedRuns.ShouldHaveSingleItem();
-        started.Automation.Id.ShouldBe(automation.Id);
+        started.Automation!.Id.ShouldBe(automation.Id);
         started.TriggerParameters.ShouldBe(new Dictionary<string, string?> { ["UserName"] = "bob" });
     }
 

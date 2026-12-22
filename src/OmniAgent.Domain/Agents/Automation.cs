@@ -63,9 +63,6 @@ public class Automation : FullAuditedAggregateRoot<Guid>
     [DisableAuditing]
     public string? ApiKey { get; set; }
 
-    [NotMapped]
-    public bool IsBuiltIn { get; set; }
-
     public List<Guid> GetTargetAgentIds() =>
         Steps.Where(x => x.TargetAgentId.HasValue).Select(x => x.TargetAgentId!.Value).Distinct().ToList();
 

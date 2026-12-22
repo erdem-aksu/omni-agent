@@ -479,7 +479,7 @@ public class AgentHub : AbpHub
             }
 
             var (userId, callerAgentId) = resolved.Value;
-            var (target, automations, _) = await ResolveDelegationTargetAsync(userId, callerAgentId, targetAgentId, depth);
+            var (target, sources, _) = await ResolveDelegationTargetAsync(userId, callerAgentId, targetAgentId, depth);
 
             return Serialize(
                 new AutomationDelegationResult
@@ -487,16 +487,7 @@ public class AgentHub : AbpHub
                     Success = true,
                     TargetAgentId = target.Id,
                     TargetAgentName = target.Name,
-                    Runs = automations
-                        .Select(
-                            x => new AutomationDelegationRun
-                            {
-                                AutomationId = x.Id,
-                                AutomationName = x.Name,
-                                RunId = Guid.NewGuid()
-                            }
-                        )
-                        .ToList()
+                    Runs = sources.Select(x => CreateDelegationRun(x, Guid.NewGuid())).ToList()
                 }
             );
         }
@@ -526,13 +517,13 @@ public class AgentHub : AbpHub
             }
 
             var (userId, callerAgentId) = resolved.Value;
-            var (target, automations, _) = await ResolveDelegationTargetAsync(userId, callerAgentId, targetAgentId, depth);
-            var runs = ResolveDelegationRuns(automations, preparedRuns);
+            var (target, sources, _) = await ResolveDelegationTargetAsync(userId, callerAgentId, targetAgentId, depth);
+            var runs = ResolveDelegationRuns(sources, preparedRuns);
             var timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, AgentDelegationLimits.MaxTimeoutSeconds));
 
             var started = await StartDelegatedRunsAsync(
                 callerAgentId,
-                automations,
+                sources,
                 runs,
                 taskText,
                 depth,
@@ -680,7 +671,7 @@ public class AgentHub : AbpHub
         }
     }
 
-    private async Task<(Agent Target, List<Automation> Automations, string ConnectionId)> ResolveDelegationTargetAsync(
+    private async Task<(Agent Target, List<AutomationRunStartInput> Sources, string ConnectionId)> ResolveDelegationTargetAsync(
         Guid userId,
         Guid callerAgentId,
         Guid targetAgentId,
@@ -700,34 +691,43 @@ public class AgentHub : AbpHub
         var target = await resolver.ResolveTargetAsync(userId, targetAgentId);
         var connectionId = _connectionManager.GetConnectionId(targetAgentId)
                            ?? throw new UserFriendlyException(Localizer["DelegateTargetOffline", target.Name]);
-        var automations = await resolver.GetTaskReceivedAutomationsAsync(targetAgentId);
+        var sources = await resolver.GetTaskReceivedRunInputsAsync(targetAgentId);
 
-        if (automations.Count == 0)
+        if (sources.Count == 0)
         {
             throw new UserFriendlyException(Localizer["DelegateTargetHasNoTaskAutomation", target.Name]);
         }
 
-        return (target, automations, connectionId);
+        return (target, sources, connectionId);
     }
 
     private static List<AutomationDelegationRun> ResolveDelegationRuns(
-        List<Automation> automations,
+        List<AutomationRunStartInput> sources,
         List<AutomationDelegationRun> preparedRuns)
     {
         var preparedRunIds = preparedRuns
-            .GroupBy(x => x.AutomationId)
+            .GroupBy(x => (x.AutomationId, x.TemplateKey))
             .ToDictionary(x => x.Key, x => x.First().RunId);
 
-        return automations
-            .Select(
-                x => new AutomationDelegationRun
-                {
-                    AutomationId = x.Id,
-                    AutomationName = x.Name,
-                    RunId = preparedRunIds.GetValueOrDefault(x.Id, Guid.NewGuid())
-                }
-            )
+        return sources
+            .Select(x => CreateDelegationRun(x, preparedRunIds.GetValueOrDefault(GetSourceKey(x), Guid.NewGuid())))
             .ToList();
+    }
+
+    private static (Guid AutomationId, string? TemplateKey) GetSourceKey(AutomationRunStartInput source) =>
+        (source.Automation?.Id ?? Guid.Empty, source.Template?.Key);
+
+    private static AutomationDelegationRun CreateDelegationRun(AutomationRunStartInput source, Guid runId)
+    {
+        var (automationId, templateKey) = GetSourceKey(source);
+
+        return new AutomationDelegationRun
+        {
+            AutomationId = automationId,
+            TemplateKey = templateKey,
+            AutomationName = source.Template?.Name ?? source.Automation!.Name,
+            RunId = runId
+        };
     }
 
     private static List<AutomationDelegationRun> ParseDelegationRuns(string? runsJson)
@@ -797,10 +797,10 @@ public class AgentHub : AbpHub
             };
         }
 
-        var automations = await LazyServiceProvider.LazyGetRequiredService<IAgentDelegationTargetResolver>()
-            .GetEventAutomationsAsync(task.ToAgentId, validEventName);
+        var sources = await LazyServiceProvider.LazyGetRequiredService<IAgentDelegationTargetResolver>()
+            .GetEventRunInputsAsync(task.ToAgentId, validEventName);
 
-        if (automations.Count == 0)
+        if (sources.Count == 0)
         {
             var error = $"Target agent '{task.ToAgentName}' has neither the AgentMessaging plugin enabled nor an enabled automation listening for event '{validEventName}'.";
 
@@ -817,20 +817,11 @@ public class AgentHub : AbpHub
 
         await taskService.MarkRunningAsync(task.Id, task.OwnerUserId);
 
-        var delegationRuns = automations
-            .Select(
-                x => new AutomationDelegationRun
-                {
-                    AutomationId = x.Id,
-                    AutomationName = x.Name,
-                    RunId = Guid.NewGuid()
-                }
-            )
-            .ToList();
+        var delegationRuns = sources.Select(x => CreateDelegationRun(x, Guid.NewGuid())).ToList();
 
         var started = await StartDelegatedRunsAsync(
             task.FromAgentId,
-            automations,
+            sources,
             delegationRuns,
             task.TaskText,
             task.Depth,
@@ -885,7 +876,7 @@ public class AgentHub : AbpHub
 
     private async Task<List<AutomationRun>> StartDelegatedRunsAsync(
         Guid callerAgentId,
-        List<Automation> automations,
+        List<AutomationRunStartInput> sources,
         List<AutomationDelegationRun> runs,
         string taskText,
         int depth,
@@ -916,26 +907,22 @@ public class AgentHub : AbpHub
 
         foreach (var prepared in runs)
         {
-            var automation = automations.FirstOrDefault(x => x.Id == prepared.AutomationId);
+            var source = sources.FirstOrDefault(x => GetSourceKey(x) == (prepared.AutomationId, prepared.TemplateKey));
 
-            if (automation == null)
+            if (source == null)
             {
                 continue;
             }
 
-            var run = await starter.StartAsync(
-                new AutomationRunStartInput
-                {
-                    Automation = automation,
-                    TriggerType = AutomationType.EventTriggered,
-                    TriggerEventName = "AgentTaskReceived",
-                    TriggerEventData = eventData,
-                    ParentRunId = parentRunId,
-                    AgentTaskId = notifyOnComplete ? taskId : null,
-                    RunId = prepared.RunId,
-                    CapacityPolicy = RunCapacityPolicy.Counted
-                }
-            );
+            source.TriggerType = AutomationType.EventTriggered;
+            source.TriggerEventName = "AgentTaskReceived";
+            source.TriggerEventData = eventData;
+            source.ParentRunId = parentRunId;
+            source.AgentTaskId = notifyOnComplete ? taskId : null;
+            source.RunId = prepared.RunId;
+            source.CapacityPolicy = RunCapacityPolicy.Counted;
+
+            var run = await starter.StartAsync(source);
 
             if (run != null)
             {

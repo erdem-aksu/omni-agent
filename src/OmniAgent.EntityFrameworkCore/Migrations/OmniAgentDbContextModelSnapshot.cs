@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222141006_AddRunPolicy";
+    public override string LastMigrationId => "20261222153347_AddRunTemplateKey";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1518,6 +1518,10 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Status")
                     .HasColumnType("integer");
+
+                b.Property<string>("TemplateKey")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
 
                 b.Property<long?>("TokensUsed")
                     .HasColumnType("bigint");

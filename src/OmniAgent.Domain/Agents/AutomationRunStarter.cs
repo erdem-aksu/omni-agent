@@ -17,6 +17,7 @@ namespace OmniAgent.Agents;
 public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 {
     private const string ChatEventName = "ChatMessageReceived";
+    private const string ChatTemplateKey = "chat";
     private const int AgentLookupChunkSize = 1000;
 
     private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
@@ -53,10 +54,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         }
 
         using var unitOfWork = inputs.Any(x => x.CommitImmediately) ? _unitOfWorkManager.Begin(requiresNew: true) : null;
-        var results = await StartManyCoreAsync(
-            inputs,
-            inputs.Select(x => x.Automation.IsBuiltIn ? (Guid?) null : x.Automation.Id).ToList()
-        );
+        var results = await StartManyCoreAsync(inputs);
 
         if (unitOfWork != null)
         {
@@ -68,15 +66,13 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 
     public async Task<AutomationRunStartResult> TryStartAsync(AutomationRunStartInput input)
     {
-        Guid? automationId = input.Automation.IsBuiltIn ? null : input.Automation.Id;
-
         if (!input.CommitImmediately)
         {
-            return await StartCoreAsync(input, automationId);
+            return await StartCoreAsync(input);
         }
 
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
-        var result = await StartCoreAsync(input, automationId);
+        var result = await StartCoreAsync(input);
         await unitOfWork.CompleteAsync();
 
         return result;
@@ -98,7 +94,8 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         var result = await StartCoreAsync(
             new AutomationRunStartInput
             {
-                Automation = CreateChatAutomation(input, agent),
+                Template = CreateChatTemplate(agent),
+                OwnerUserId = input.OwnerUserId,
                 TriggerType = AutomationType.EventTriggered,
                 TriggerEventName = ChatEventName,
                 TriggerEventData = input.EventData,
@@ -106,8 +103,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
                 ChatSessionId = input.ChatSessionId,
                 CapacityPolicy = RunCapacityPolicy.Exempt,
                 OrderingKey = input.ChatSessionId.ToString()
-            },
-            automationId: null
+            }
         );
 
         await unitOfWork.CompleteAsync();
@@ -115,25 +111,23 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         return result.Run;
     }
 
-    private async Task<AutomationRunStartResult> StartCoreAsync(AutomationRunStartInput input, Guid? automationId) =>
-        (await StartManyCoreAsync([input], [automationId]))[0];
+    private async Task<AutomationRunStartResult> StartCoreAsync(AutomationRunStartInput input) =>
+        (await StartManyCoreAsync([input]))[0];
 
-    private async Task<List<AutomationRunStartResult>> StartManyCoreAsync(
-        IReadOnlyList<AutomationRunStartInput> inputs,
-        IReadOnlyList<Guid?> automationIds)
+    private async Task<List<AutomationRunStartResult>> StartManyCoreAsync(IReadOnlyList<AutomationRunStartInput> inputs)
     {
         var now = _clock.Now;
         var results = new AutomationRunStartResult[inputs.Count];
-        var candidates = new List<(int Index, List<AutomationStep> Steps, Dictionary<int, Guid?> Targets)>();
+        var candidates = new List<(int Index, RunPlan Plan, List<AutomationStep> Steps, Dictionary<int, Guid?> Targets)>();
 
         for (var index = 0; index < inputs.Count; index++)
         {
-            var automation = inputs[index].Automation;
-            var steps = automation.Steps.OrderBy(x => x.Order).Take(AgentRunLimits.MaxSteps).ToList();
+            var plan = RunPlan.Create(inputs[index]);
+            var steps = plan.Steps.OrderBy(x => x.Order).Take(AgentRunLimits.MaxSteps).ToList();
 
             if (steps.Count == 0)
             {
-                _logger.LogWarning("Automation {AutomationId} was not queued because it has no steps", automation.Id);
+                _logger.LogWarning("Automation {AutomationId} was not queued because it has no steps", plan.Identity);
                 results[index] = AutomationRunStartResult.Failed(AutomationRunStartFailureReason.NoSteps);
 
                 continue;
@@ -145,14 +139,14 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
             {
                 _logger.LogWarning(
                     "Automation {AutomationId} was not queued because it has no target agent for every step",
-                    automation.Id
+                    plan.Identity
                 );
                 results[index] = AutomationRunStartResult.Failed(AutomationRunStartFailureReason.MissingTargetAgent);
 
                 continue;
             }
 
-            candidates.Add((index, steps, targets));
+            candidates.Add((index, plan, steps, targets));
         }
 
         var agents = await GetAgentsAsync(
@@ -160,15 +154,13 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         );
         var runs = new List<AutomationRun>(candidates.Count);
 
-        foreach (var (index, steps, targets) in candidates)
+        foreach (var (index, plan, steps, targets) in candidates)
         {
-            var input = inputs[index];
-            var automation = input.Automation;
             var targetIds = targets.Values.OfType<Guid>().Distinct().ToList();
 
             if (targetIds.Any(x => !agents.ContainsKey(x)))
             {
-                _logger.LogWarning("Automation {AutomationId} targets an agent that no longer exists", automation.Id);
+                _logger.LogWarning("Automation {AutomationId} targets an agent that no longer exists", plan.Identity);
                 results[index] = AutomationRunStartResult.Failed(AutomationRunStartFailureReason.TargetAgentNotFound);
 
                 continue;
@@ -176,14 +168,14 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 
             try
             {
-                await _targetAccessChecker.CheckAsync(automation.UserId, targetIds);
+                await _targetAccessChecker.CheckAsync(plan.OwnerUserId, targetIds);
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(
                     ex,
                     "Automation {AutomationId} was not queued because its owner cannot run a target agent",
-                    automation.Id
+                    plan.Identity
                 );
                 results[index] = AutomationRunStartResult.Failed(
                     AutomationRunStartFailureReason.OwnerCannotAccessTargetAgent
@@ -192,7 +184,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
                 continue;
             }
 
-            var run = CreateRun(input, automation, steps, targets, agents, now, automationIds[index]);
+            var run = CreateRun(inputs[index], plan, steps, targets, agents, now);
 
             runs.Add(run);
             results[index] = AutomationRunStartResult.Started(run);
@@ -221,12 +213,11 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         return agents;
     }
 
-    private static Automation CreateChatAutomation(ChatRunStartInput input, Agent agent) =>
-        new(Guid.NewGuid())
+    private static AutomationTemplate CreateChatTemplate(Agent agent) =>
+        new()
         {
-            UserId = input.OwnerUserId,
+            Key = ChatTemplateKey,
             Name = "Chat",
-            Type = AutomationType.EventTriggered,
             StepMode = StepExecutionMode.Sequential,
             Steps =
             [
@@ -243,15 +234,14 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 
     private AutomationRun CreateRun(
         AutomationRunStartInput input,
-        Automation automation,
+        RunPlan plan,
         List<AutomationStep> steps,
         Dictionary<int, Guid?> targets,
         Dictionary<Guid, Agent> agents,
-        DateTime now,
-        Guid? automationId)
+        DateTime now)
     {
-        var timeoutSeconds = automation.Timeout.HasValue
-            ? Math.Clamp((int) automation.Timeout.Value.TotalSeconds, 1, AgentRunLimits.MaxStepTimeoutSeconds)
+        var timeoutSeconds = plan.Timeout.HasValue
+            ? Math.Clamp((int) plan.Timeout.Value.TotalSeconds, 1, AgentRunLimits.MaxStepTimeoutSeconds)
             : AutomationRunLimits.DefaultTimeoutSeconds;
 
         var resumedSteps = input.ResumedSteps
@@ -260,24 +250,25 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 
         var run = new AutomationRun(input.RunId ?? Guid.NewGuid())
         {
-            AutomationId = automationId,
+            AutomationId = plan.AutomationId,
+            TemplateKey = plan.TemplateKey,
             ChatSessionId = input.ChatSessionId,
             CapacityPolicy = input.CapacityPolicy,
             OrderingKey = input.OrderingKey,
-            OwnerUserId = automation.UserId,
+            OwnerUserId = plan.OwnerUserId,
             ParentRunId = input.ParentRunId,
             AgentTaskId = input.AgentTaskId,
-            AutomationName = automation.Name.Truncate(AgentRunLimits.MaxNameLength)!,
+            AutomationName = plan.Name.Truncate(AgentRunLimits.MaxNameLength)!,
             TriggerType = input.TriggerType,
             TriggerEventName = input.TriggerEventName.Truncate(AgentRunLimits.MaxNameLength),
             TriggerEventData = SanitizeTrigger(input.TriggerEventData, input.PreserveTriggerEventData),
             TriggerParameters = SanitizeTrigger(input.TriggerParameters),
             StartTime = now,
             DeadlineUtc = now.AddSeconds(timeoutSeconds),
-            MaxTokens = automation.MaxTokens,
-            MaxToolCalls = automation.MaxToolCalls,
-            MaxModelRequestsPerStep = automation.MaxModelRequestsPerStep,
-            IsDryRun = automation.DryRun
+            MaxTokens = plan.MaxTokens,
+            MaxToolCalls = plan.MaxToolCalls,
+            MaxModelRequestsPerStep = plan.MaxModelRequestsPerStep,
+            IsDryRun = plan.DryRun
         };
 
         var hasPendingStep = false;
@@ -311,7 +302,7 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
             else
             {
                 stepRun.Status = AutomationStepStatus.Pending;
-                stepRun.NextAttemptTime = automation.StepMode == StepExecutionMode.Parallel
+                stepRun.NextAttemptTime = plan.StepMode == StepExecutionMode.Parallel
                     ? step.Dependencies.Count == 0 ? now : DateTime.MaxValue
                     : hasPendingStep ? DateTime.MaxValue : now;
                 hasPendingStep = true;
@@ -386,5 +377,51 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         }
 
         return result;
+    }
+
+    private sealed record RunPlan(
+        Guid? AutomationId,
+        string? TemplateKey,
+        Guid OwnerUserId,
+        string Name,
+        StepExecutionMode StepMode,
+        TimeSpan? Timeout,
+        long? MaxTokens,
+        int? MaxToolCalls,
+        int? MaxModelRequestsPerStep,
+        bool DryRun,
+        List<AutomationStep> Steps)
+    {
+        public string Identity => AutomationId?.ToString() ?? TemplateKey!;
+
+        public static RunPlan Create(AutomationRunStartInput input) => input switch
+        {
+            { Template: { } template } => new RunPlan(
+                null,
+                template.Key,
+                input.OwnerUserId,
+                template.Name,
+                template.StepMode,
+                template.Timeout,
+                template.MaxTokens,
+                template.MaxToolCalls,
+                template.MaxModelRequestsPerStep,
+                false,
+                template.Steps
+            ),
+            _ => new RunPlan(
+                input.Automation!.Id,
+                null,
+                input.Automation.UserId,
+                input.Automation.Name,
+                input.Automation.StepMode,
+                input.Automation.Timeout,
+                input.Automation.MaxTokens,
+                input.Automation.MaxToolCalls,
+                input.Automation.MaxModelRequestsPerStep,
+                input.Automation.DryRun,
+                input.Automation.Steps
+            )
+        };
     }
 }

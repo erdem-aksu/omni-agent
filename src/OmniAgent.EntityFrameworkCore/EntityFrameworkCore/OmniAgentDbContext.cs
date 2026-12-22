@@ -333,6 +333,7 @@ public class OmniAgentDbContext :
                 b.ConfigureByConvention();
 
                 b.Property(e => e.AutomationName).HasMaxLength(AgentRunLimits.MaxNameLength);
+                b.Property(e => e.TemplateKey).HasMaxLength(AgentRunLimits.MaxNameLength);
                 b.Property(e => e.TriggerEventName).HasMaxLength(AgentRunLimits.MaxNameLength);
                 b.Property(e => e.ErrorMessage).HasMaxLength(AutomationRunLimits.MaxErrorLength);
                 b.Property(e => e.TriggerEventData).HasJsonConversion();

@@ -10,6 +10,11 @@ public class AutomationRun : BasicAggregateRoot<Guid>
 {
     public Guid? AutomationId { get; set; }
 
+    /// <summary>
+    /// The key of the built-in template the run was started from; null for runs of a persisted automation.
+    /// </summary>
+    public string? TemplateKey { get; set; }
+
     public Guid? ChatSessionId { get; set; }
 
     public RunCapacityPolicy CapacityPolicy { get; set; }
