@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using OmniAgent.Agents.Plugins;
 using Shouldly;
@@ -23,6 +25,18 @@ public class RemoteApprovalGateTests : IDisposable
         {
             Directory.Delete(_root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void The_approval_gate_of_the_agent_should_replace_the_local_one()
+    {
+        var services = new ServiceCollection();
+
+        services.AddType<LocalAgentApprovalGate>();
+        services.AddType<RemoteApprovalGate>();
+
+        services.Last(x => x.ServiceType == typeof(IAgentApprovalGate))
+            .ImplementationType.ShouldBe(typeof(RemoteApprovalGate));
     }
 
     [Fact]

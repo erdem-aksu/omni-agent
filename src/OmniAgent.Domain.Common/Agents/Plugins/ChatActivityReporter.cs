@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
@@ -10,6 +11,9 @@ namespace OmniAgent.Agents.Plugins;
 
 public static class ChatActivityReporter
 {
+    // These summaries are read by people, so non-ASCII letters are not escaped.
+    private static readonly JsonSerializerOptions SummaryOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     public const string StatusRunning = "running";
 
     public const string StatusSuccess = "success";
@@ -127,7 +131,7 @@ public static class ChatActivityReporter
         var values = arguments.ToDictionary(x => x.Key, x => x.Value?.ToString());
         var valueLimit = GetValueLimit(values, maxLength);
 
-        return JsonSerializer.Serialize(values.ToDictionary(x => x.Key, x => Shorten(x.Value, valueLimit)));
+        return JsonSerializer.Serialize(values.ToDictionary(x => x.Key, x => Shorten(x.Value, valueLimit)), SummaryOptions);
     }
 
     // Short values stay whole and the long ones share what is left, so no field drops out of the summary.

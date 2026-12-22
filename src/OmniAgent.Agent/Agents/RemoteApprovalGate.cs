@@ -6,7 +6,9 @@ using Volo.Abp.DependencyInjection;
 
 namespace OmniAgent.Agents;
 
+// The class name does not end with the interface name, so ABP would not register it for the interface by itself.
 [Dependency(ReplaceServices = true)]
+[ExposeServices(typeof(IAgentApprovalGate))]
 public class RemoteApprovalGate : IAgentApprovalGate, ITransientDependency
 {
     private readonly IApprovalAppService _approvalAppService;
