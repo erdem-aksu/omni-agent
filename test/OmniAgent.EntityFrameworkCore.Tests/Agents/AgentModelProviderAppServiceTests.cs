@@ -13,7 +13,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class AgentModelProviderAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private IAgentModelProviderAppService AgentModelProviderAppService =>

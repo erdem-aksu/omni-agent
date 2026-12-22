@@ -14,7 +14,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class StoredSecretEncryptionTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private const string ApiKey = "plain-automation-api-key";

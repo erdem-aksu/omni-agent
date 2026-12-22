@@ -6,7 +6,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class PluginEventNameTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private AgentPluginManager PluginManager => ServiceProvider.GetRequiredService<AgentPluginManager>();

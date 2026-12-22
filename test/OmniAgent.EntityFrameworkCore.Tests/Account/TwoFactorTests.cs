@@ -14,7 +14,6 @@ using Xunit;
 
 namespace OmniAgent.Account;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class TwoFactorTests : OmniAgentEntityFrameworkCoreTestBase
 {
     [Fact]

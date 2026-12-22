@@ -26,7 +26,6 @@ using Xunit;
 
 namespace OmniAgent.Nodes;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private INodeAppService NodeAppService => ServiceProvider.GetRequiredService<INodeAppService>();

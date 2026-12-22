@@ -10,7 +10,6 @@ using IdentityUser = Volo.Abp.Identity.IdentityUser;
 
 namespace OmniAgent.Account;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class SsoUserResolverTests : OmniAgentEntityFrameworkCoreTestBase
 {
     [Theory]

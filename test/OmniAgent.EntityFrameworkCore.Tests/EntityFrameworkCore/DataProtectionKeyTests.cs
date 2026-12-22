@@ -11,7 +11,6 @@ using Xunit;
 
 namespace OmniAgent.EntityFrameworkCore;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class DataProtectionKeyTests : OmniAgentEntityFrameworkCoreTestBase
 {
     [Fact]

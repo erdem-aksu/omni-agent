@@ -23,7 +23,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class AgentPluginNodeKindTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private IAgentAppService AgentService => ServiceProvider.GetRequiredService<IAgentAppService>();

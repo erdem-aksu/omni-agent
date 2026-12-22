@@ -1,3 +1,4 @@
+using System;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,8 @@ namespace OmniAgent.EntityFrameworkCore;
     )]
 public class OmniAgentEntityFrameworkCoreTestModule : AbpModule
 {
+    private static readonly Lazy<SqliteConnection> SchemaTemplate = new(CreateSchemaTemplate);
+
     private SqliteConnection? _sqliteConnection;
 
     public override void ConfigureServices(ServiceConfigurationContext context)
@@ -75,14 +78,25 @@ public class OmniAgentEntityFrameworkCoreTestModule : AbpModule
         var connection = new AbpUnitTestSqliteConnection("Data Source=:memory:");
         connection.Open();
 
+        lock (SchemaTemplate)
+        {
+            SchemaTemplate.Value.BackupDatabase(connection);
+        }
+
+        return connection;
+    }
+
+    private static SqliteConnection CreateSchemaTemplate()
+    {
+        var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+
         var options = new DbContextOptionsBuilder<OmniAgentDbContext>()
             .UseSqlite(connection)
             .Options;
 
-        using (var context = new OmniAgentDbContext(options))
-        {
-            context.GetService<IRelationalDatabaseCreator>().CreateTables();
-        }
+        using var context = new OmniAgentDbContext(options);
+        context.GetService<IRelationalDatabaseCreator>().CreateTables();
 
         return connection;
     }

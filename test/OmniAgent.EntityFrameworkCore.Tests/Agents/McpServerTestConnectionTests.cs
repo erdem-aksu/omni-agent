@@ -21,7 +21,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class McpServerTestConnectionTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private const string Command = "npx -y some-server";

@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Bunit;
 using FluentValidation;
@@ -190,7 +191,7 @@ public class AutomationUpsertEditorTests : AutomationComponentTestBase
         var search = cut.FindComponents<MudAutocomplete<string>>()
             .Select(x => x.Instance.SearchFunc)
             .First(x => x?.Method.Name == "SearchTriggerEvents")!;
-        var offered = (await search(null, default))!.ToList();
+        var offered = (await search(null, CancellationToken.None)!).ToList();
 
         offered.ShouldContain("AgentTaskReceived");
         offered.ShouldNotContain("ChatMessageReceived");

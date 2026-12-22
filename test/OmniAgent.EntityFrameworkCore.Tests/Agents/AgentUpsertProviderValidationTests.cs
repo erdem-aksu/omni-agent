@@ -8,7 +8,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class AgentUpsertProviderValidationTests : OmniAgentEntityFrameworkCoreTestBase
 {
     [Fact]

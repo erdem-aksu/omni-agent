@@ -23,7 +23,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class AgentMemoryAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private IAgentMemoryAppService MemoryService => ServiceProvider.GetRequiredService<IAgentMemoryAppService>();

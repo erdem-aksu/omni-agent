@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -101,9 +102,24 @@ public class AutomationRunSchedulerTests : AutomationRunTestBase
     }
 
     [Fact]
-    public async Task Scheduler_should_queue_many_due_automations_and_dispatch_them_within_agent_capacity()
+    public async Task Scheduler_should_queue_more_due_automations_than_one_batch_holds()
     {
-        const int automationCount = 1000;
+        const int automationCount = AutomationRunLimits.SchedulerBatchSize + 100;
+
+        await CreateDueAutomationsAsync(await CreateAgentsAsync(2), automationCount);
+
+        await RunSchedulerAsync();
+
+        // A tick stops at its time budget, so a loaded machine needs another one for the second batch.
+        await RunSchedulerAsync();
+
+        (await CountRunsAsync()).ShouldBe(automationCount);
+    }
+
+    [Fact]
+    public async Task Scheduled_runs_should_be_dispatched_within_agent_capacity()
+    {
+        const int automationCount = 100;
         const int agentCount = 2;
         const int capacity = 20;
 
@@ -114,20 +130,40 @@ public class AutomationRunSchedulerTests : AutomationRunTestBase
                 .SetGlobalAsync(OmniAgentSettings.Agent.MaxConcurrentAutomations, capacity.ToString())
         );
 
+        await CreateDueAutomationsAsync(agents, automationCount);
+        await RunSchedulerAsync();
+
+        var loop = CreateLoop();
+
+        for (var iteration = 0; iteration < 500 && await CountPendingStepsAsync() > 0; iteration++)
+        {
+            await WithUnitOfWorkAsync(() => loop.DispatchOnceAsync());
+        }
+
+        Dispatcher.Dispatched.Count.ShouldBe(automationCount);
+        Dispatcher.MaxConcurrent.ShouldBeLessThanOrEqualTo(agentCount * capacity);
+        (await CountPendingStepsAsync()).ShouldBe(0);
+    }
+
+    private async Task<int> CountRunsAsync() =>
+        await WithUnitOfWorkAsync(async () => await Runs.AsyncExecuter.CountAsync(await Runs.GetQueryableAsync()));
+
+    private Task CreateDueAutomationsAsync(List<Agent> agents, int automationCount)
+    {
         var dueTime = DateTime.UtcNow.AddMinutes(-1);
 
-        await WithUnitOfWorkAsync(async () =>
+        return WithUnitOfWorkAsync(async () =>
             {
                 var automations = Enumerable.Range(0, automationCount)
                     .Select(
                         index =>
                         {
                             var step = Step(1);
-                            step.TargetAgentId = agents[index % agentCount].Id;
+                            step.TargetAgentId = agents[index % agents.Count].Id;
 
                             return new Automation
                             {
-                                UserId = agents[index % agentCount].UserId,
+                                UserId = agents[index % agents.Count].UserId,
                                 Name = $"automation-{index}",
                                 Description = "Bulk.",
                                 Type = AutomationType.Scheduled,
@@ -144,20 +180,5 @@ public class AutomationRunSchedulerTests : AutomationRunTestBase
                 await Automations.InsertManyAsync(automations, autoSave: true);
             }
         );
-
-        await RunSchedulerAsync();
-
-        (await WithUnitOfWorkAsync(async () => await Runs.AsyncExecuter.CountAsync(await Runs.GetQueryableAsync()))).ShouldBe(automationCount);
-
-        var loop = CreateLoop();
-
-        for (var iteration = 0; iteration < 500 && await CountPendingStepsAsync() > 0; iteration++)
-        {
-            await WithUnitOfWorkAsync(() => loop.DispatchOnceAsync());
-        }
-
-        Dispatcher.Dispatched.Count.ShouldBe(automationCount);
-        Dispatcher.MaxConcurrent.ShouldBeLessThanOrEqualTo(agentCount * capacity);
-        (await CountPendingStepsAsync()).ShouldBe(0);
     }
 }

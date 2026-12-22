@@ -19,7 +19,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class AgentMcpSecretsTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private const string HeaderValue = "Bearer real-header-secret";

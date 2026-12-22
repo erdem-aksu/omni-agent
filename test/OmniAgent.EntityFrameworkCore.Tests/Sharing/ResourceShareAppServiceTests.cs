@@ -17,7 +17,6 @@ using Xunit;
 
 namespace OmniAgent.Sharing;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class ResourceShareAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private IResourceShareAppService ShareService => GetRequiredService<IResourceShareAppService>();

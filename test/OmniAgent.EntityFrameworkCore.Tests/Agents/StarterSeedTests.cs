@@ -11,7 +11,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class StarterSeedTests : OmniAgentEntityFrameworkCoreTestBase
 {
     [Fact]

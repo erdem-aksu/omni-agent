@@ -8,7 +8,6 @@ using Xunit;
 
 namespace OmniAgent.Sharing;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class ResourceShareTests : OmniAgentEntityFrameworkCoreTestBase
 {
     [Fact]

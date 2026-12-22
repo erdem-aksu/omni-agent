@@ -22,7 +22,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private IAgentDelegationTargetResolver Resolver => GetRequiredService<IAgentDelegationTargetResolver>();

@@ -20,7 +20,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class AgentContainerLogsTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private const string FakeLogs = "agent started\nagent failed";

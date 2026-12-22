@@ -24,7 +24,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class AgentClientIdentityTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private IAgentAppService AgentAppService => ServiceProvider.GetRequiredService<IAgentAppService>();

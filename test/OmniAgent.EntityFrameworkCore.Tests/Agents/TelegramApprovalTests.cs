@@ -26,7 +26,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class TelegramApprovalTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private const string BotToken = "1111:approval_bot_secret_approval_bot_1";

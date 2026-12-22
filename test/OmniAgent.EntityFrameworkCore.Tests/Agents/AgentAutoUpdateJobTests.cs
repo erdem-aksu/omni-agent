@@ -17,7 +17,6 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class AgentAutoUpdateJobTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private const string LatestVersion = "2.0.0";

@@ -12,7 +12,6 @@ using Xunit;
 
 namespace OmniAgent.EntityFrameworkCore;
 
-[Collection(OmniAgentTestConsts.CollectionDefinitionName)]
 public class UtcDateTimeValueConverterTests : OmniAgentEntityFrameworkCoreTestBase
 {
     private IRepository<Node, Guid> NodeRepository => ServiceProvider.GetRequiredService<IRepository<Node, Guid>>();
