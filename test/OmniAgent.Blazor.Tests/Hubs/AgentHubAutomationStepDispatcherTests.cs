@@ -91,7 +91,7 @@ public class AgentHubAutomationStepDispatcherTests
                 Arg.Any<object?[]>(),
                 Arg.Any<CancellationToken>()
             )
-            .Returns(Task.FromException<AgentStepDispatchResultDto>(new IOException("connection lost")));
+            .Returns(Task.FromException<AgentStepDispatchResultDto>(new HubException("invocation failed")));
 
         var result = await _dispatcher.DispatchAsync(Guid.NewGuid(), dispatch);
 
