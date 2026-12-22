@@ -377,18 +377,25 @@ public class AgentKnowledgeAppService : OmniAgentAppService, IAgentKnowledgeAppS
         var chunks = DocumentProcessingHelper.ChunkText(content);
         try
         {
+            var records = new List<Dictionary<string, object?>>(chunks.Count);
+
             for (var i = 0; i < chunks.Count; i++)
             {
                 var embedding = (await embeddingGenerator.GenerateAsync(chunks[i])).Vector;
 
-                var record = new Dictionary<string, object?>
-                {
-                    ["Id"] = GenerateVectorChunkKey(knowledgeId, i),
-                    ["Text"] = chunks[i],
-                    ["Embedding"] = embedding
-                };
+                records.Add(
+                    new Dictionary<string, object?>
+                    {
+                        ["Id"] = GenerateVectorChunkKey(knowledgeId, i),
+                        ["Text"] = chunks[i],
+                        ["Embedding"] = embedding
+                    }
+                );
+            }
 
-                await vectorCollection.UpsertAsync(record);
+            if (records.Count > 0)
+            {
+                await vectorCollection.UpsertAsync(records);
             }
         }
         catch (Exception e)
