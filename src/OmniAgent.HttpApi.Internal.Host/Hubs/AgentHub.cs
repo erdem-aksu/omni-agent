@@ -873,7 +873,7 @@ public class AgentHub : AbpHub
 
         if (automations.Count == 0)
         {
-            var error = $"Target agent '{task.ToAgentName}' has no enabled automation listening for event '{validEventName}'.";
+            var error = $"Target agent '{task.ToAgentName}' has neither the AgentMessaging plugin enabled nor an enabled automation listening for event '{validEventName}'.";
 
             await taskService.CompleteAsync(task.Id, task.OwnerUserId, false, null, error);
 

@@ -565,8 +565,6 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
 
         await CurrentUnitOfWork!.SaveChangesAsync();
 
-        await EnsureDefaultAutomationsAsync(entity);
-
         entity.Node = await _nodeRepository.GetAsync(entity.NodeId);
 
         EnsurePluginsSupportedByNode(input.Plugins, entity.Node.Kind);
@@ -879,82 +877,6 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 destination.Headers = headers;
             },
             source => ObjectMapper.Map<AgentMcpServerUpsertDto, AgentMcpServer>(source)
-        );
-    }
-
-    private async Task EnsureDefaultAutomationsAsync(Agent entity)
-    {
-        await EnsureDefaultEventAutomationAsync(
-            entity,
-            "AgentMessaging",
-            "AgentTaskReceived",
-            "DefaultAgentTaskAutomation",
-            "Carry out the task in the event data field TaskText; extra input is in ContextJson. Reply with the result only, in plain text. The agent that sent the task receives your reply as the result."
-        );
-        await EnsureDefaultEventAutomationAsync(
-            entity,
-            "AgentMessaging",
-            "AgentMessageReceived",
-            "DefaultAgentMessageAutomation",
-            "Read the message in the event data field TaskText, sent by the agent named in FromAgentName. If it asks for something, answer briefly in plain text."
-        );
-    }
-
-    private async Task EnsureDefaultEventAutomationAsync(
-        Agent entity,
-        string pluginName,
-        string eventName,
-        string localizationKeyPrefix,
-        string stepDescription)
-    {
-        var pluginEnabled = entity.Plugins.Any(
-            x => x.IsEnabled && string.Equals(x.PluginName, pluginName, StringComparison.OrdinalIgnoreCase)
-        );
-
-        if (!pluginEnabled)
-        {
-            return;
-        }
-
-        var agentAutomations = (await _automationRepository.GetListAsync())
-            .Where(x => x.Steps.Any(s => s.TargetAgentId == entity.Id))
-            .ToList();
-
-        var hasAutomation = agentAutomations.Any(
-            x => x.Type == AutomationType.EventTriggered &&
-                 string.Equals(x.TriggerEventName, eventName, StringComparison.OrdinalIgnoreCase)
-        );
-
-        if (hasAutomation)
-        {
-            return;
-        }
-
-        await _automationRepository.InsertAsync(
-            new Automation(GuidGenerator.Create())
-            {
-                UserId = entity.UserId,
-                Name = L[$"{localizationKeyPrefix}Name"],
-                Description = L[$"{localizationKeyPrefix}Description"],
-                Type = AutomationType.EventTriggered,
-                TriggerEventName = eventName,
-                IsActive = true,
-                IsSystem = true,
-                Status = AutomationStatus.Pending,
-                StepMode = StepExecutionMode.Sequential,
-                Steps =
-                [
-                    new AutomationStep
-                    {
-                        Order = 1,
-                        TargetAgentId = entity.Id,
-                        Name = L[$"{localizationKeyPrefix}Name"],
-                        Description = stepDescription,
-                        ExecutionType = AutomationStepExecutionType.AIAssisted
-                    }
-                ]
-            },
-            autoSave: false
         );
     }
 

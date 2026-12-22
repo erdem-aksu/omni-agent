@@ -46,13 +46,15 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 
     public async Task<AutomationRunStartResult> TryStartAsync(AutomationRunStartInput input)
     {
+        Guid? automationId = input.Automation.IsBuiltIn ? null : input.Automation.Id;
+
         if (!input.CommitImmediately)
         {
-            return await StartCoreAsync(input, input.Automation.Id);
+            return await StartCoreAsync(input, automationId);
         }
 
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
-        var result = await StartCoreAsync(input, input.Automation.Id);
+        var result = await StartCoreAsync(input, automationId);
         await unitOfWork.CompleteAsync();
 
         return result;

@@ -23,7 +23,10 @@ namespace OmniAgent.Agents;
 
 public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 {
+    private const string AgentMessagingPluginName = "AgentMessaging";
+
     private readonly IRepository<Agent, Guid> _agentRepository;
+    private readonly IRepository<AgentPlugin, Guid> _agentPluginRepository;
     private readonly IRepository<Automation, Guid> _agentAutomationRepository;
     private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
     private readonly IAutomationRunStarter _runStarter;
@@ -36,6 +39,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
 
     public AutomationAppService(
         IRepository<Agent, Guid> agentRepository,
+        IRepository<AgentPlugin, Guid> agentPluginRepository,
         IRepository<Automation, Guid> agentAutomationRepository,
         IRepository<AutomationRun, Guid> automationRunRepository,
         IAutomationRunStarter runStarter,
@@ -47,6 +51,7 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
         IAutomationTargetAccessChecker targetAccessChecker)
     {
         _agentRepository = agentRepository;
+        _agentPluginRepository = agentPluginRepository;
         _agentAutomationRepository = agentAutomationRepository;
         _automationRunRepository = automationRunRepository;
         _runStarter = runStarter;
@@ -200,8 +205,15 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                  && x.TriggerEventName == "AgentTaskReceived"
         );
 
+        var messagingPlugins = await _agentPluginRepository.GetListAsync(
+            x => x.IsEnabled
+                 && x.PluginName == AgentMessagingPluginName
+                 && allowedAgentIds.Contains(x.AgentId)
+        );
+
         var targetAgentIds = taskReceivedAutomations
             .SelectMany(x => x.GetTargetAgentIds())
+            .Concat(messagingPlugins.Select(x => x.AgentId))
             .Where(allowedAgentIds.Contains)
             .Distinct()
             .ToList();

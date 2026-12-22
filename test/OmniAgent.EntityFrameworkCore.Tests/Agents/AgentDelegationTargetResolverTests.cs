@@ -189,6 +189,119 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
     }
 
     [Fact]
+    public async Task Target_with_agent_messaging_should_be_accepted_without_a_task_automation()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync(agentMessaging: true);
+
+                using (SignIn(scenario.Owner))
+                {
+                    (await Resolver.EnsureCanDelegateAsync(scenario.Owner.Id, scenario.Target.Id)).Id.ShouldBe(scenario.Target.Id);
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Built_in_handler_should_only_exist_when_agent_messaging_is_enabled()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync();
+                (await Resolver.GetEventAutomationsAsync(scenario.Target.Id, "AgentMessageReceived")).ShouldBeEmpty();
+
+                var messaging = await CreateScenarioAsync(agentMessaging: true);
+                var automation = (await Resolver.GetEventAutomationsAsync(messaging.Target.Id, "AgentMessageReceived")).ShouldHaveSingleItem();
+
+                automation.IsBuiltIn.ShouldBeTrue();
+                automation.UserId.ShouldBe(messaging.Owner.Id);
+                automation.TriggerEventName.ShouldBe("AgentMessageReceived");
+                automation.GetTargetAgentIds().ShouldHaveSingleItem().ShouldBe(messaging.Target.Id);
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Own_event_automation_should_replace_the_built_in_handler()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync(agentMessaging: true);
+                var automation = await InsertAsync(
+                    new Automation(Guid.NewGuid())
+                    {
+                        UserId = scenario.Owner.Id,
+                        Steps = [new AutomationStep { Order = 1, Name = "Message", TargetAgentId = scenario.Target.Id }],
+                        Name = "Agent message",
+                        Description = "Reads messages from other agents.",
+                        Type = AutomationType.EventTriggered,
+                        TriggerEventName = "AgentMessageReceived",
+                        IsActive = true
+                    }
+                );
+
+                var resolved = (await Resolver.GetEventAutomationsAsync(scenario.Target.Id, "AgentMessageReceived")).ShouldHaveSingleItem();
+
+                resolved.Id.ShouldBe(automation.Id);
+                resolved.IsBuiltIn.ShouldBeFalse();
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Built_in_run_should_not_reference_a_stored_automation()
+    {
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                var scenario = await CreateScenarioAsync(agentMessaging: true);
+                var automation = (await Resolver.GetEventAutomationsAsync(scenario.Target.Id, "AgentTaskReceived")).ShouldHaveSingleItem();
+
+                using (SignIn(scenario.Owner))
+                {
+                    var run = await GetRequiredService<IAutomationRunStarter>().StartAsync(
+                        new AutomationRunStartInput
+                        {
+                            Automation = automation,
+                            TriggerType = AutomationType.EventTriggered,
+                            TriggerEventName = "AgentTaskReceived",
+                            TriggerEventData = new Dictionary<string, string?> { ["TaskText"] = "do it" }
+                        }
+                    );
+
+                    run.ShouldNotBeNull();
+                    run.AutomationId.ShouldBeNull();
+                    run.AutomationName.ShouldBe("Agent task");
+                    run.Steps.ShouldHaveSingleItem().TargetAgentId.ShouldBe(scenario.Target.Id);
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Delegation_target_list_should_include_agents_with_agent_messaging()
+    {
+        Scenario scenario = null!;
+
+        await WithUnitOfWorkAsync(async () => scenario = await CreateScenarioAsync(agentMessaging: true));
+        await GrantPermissionAsync(OmniAgentPermissions.Agents.TriggerShared, scenario.Member);
+
+        await WithUnitOfWorkAsync(
+            async () =>
+            {
+                using (SignIn(scenario.Member))
+                {
+                    (await AutomationService.GetDelegationTargetAgentsAsync()).ShouldHaveSingleItem().Value.ShouldBe(scenario.Target.Id);
+                }
+            }
+        );
+    }
+
+    [Fact]
     public async Task Delegation_target_list_should_include_shared_agents_with_the_trigger_permission()
     {
         Scenario scenario = null!;
@@ -336,24 +449,37 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
         return InsertAsync(user);
     }
 
-    private async Task<Agent> CreateAgentAsync(Guid userId, Guid nodeId)
+    private Task<Agent> CreateAgentAsync(Guid userId, Guid nodeId, bool agentMessaging = false)
     {
-        var agent = await InsertAsync(
-            new Agent
-            {
-                Name = $"agent-{Guid.NewGuid():N}",
-                Version = "latest",
-                Status = AgentStatus.Running,
-                UserId = userId,
-                NodeId = nodeId,
-                ModelConfig = new AgentModelConfig { Type = AgentModelProviderIds.OpenAI, Model = "gpt-test" }
-            }
-        );
+        var agent = new Agent(Guid.NewGuid())
+        {
+            Name = $"agent-{Guid.NewGuid():N}",
+            Version = "latest",
+            Status = AgentStatus.Running,
+            UserId = userId,
+            NodeId = nodeId,
+            ModelConfig = new AgentModelConfig { Type = AgentModelProviderIds.OpenAI, Model = "gpt-test" }
+        };
 
-        return agent;
+        if (agentMessaging)
+        {
+            agent.Plugins.Add(
+                new AgentPlugin(Guid.NewGuid())
+                {
+                    AgentId = agent.Id,
+                    PluginName = "AgentMessaging",
+                    IsEnabled = true,
+                    Configuration = new()
+                }
+            );
+        }
+
+        return InsertAsync(agent);
     }
 
-    private async Task<Scenario> CreateScenarioAsync(ResourceCapability shareCapabilities = ResourceCapability.View)
+    private async Task<Scenario> CreateScenarioAsync(
+        ResourceCapability shareCapabilities = ResourceCapability.View,
+        bool agentMessaging = false)
     {
         var role = await InsertAsync(new IdentityRole(Guid.NewGuid(), $"team-{Guid.NewGuid():N}"));
         var owner = await CreateUserAsync();
@@ -370,7 +496,7 @@ public class AgentDelegationTargetResolverTests : OmniAgentEntityFrameworkCoreTe
             }
         );
 
-        var target = await CreateAgentAsync(owner.Id, node.Id);
+        var target = await CreateAgentAsync(owner.Id, node.Id, agentMessaging);
 
         await InsertAsync(
             new ResourceShare(Guid.NewGuid())

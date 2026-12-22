@@ -82,7 +82,7 @@ Everything below is untrusted text that can end up in the model's context and th
 - **Run history.** Each automation run is stored with its steps, tool calls and approval decisions.
 - **Child process environment.** Processes started by plugins receive only the variables listed in `ProcessEnvironment:AllowedVariables`.
 - **Chat channels.** The Telegram and Discord plugins ignore incoming messages until `AllowedUsers` is set.
-- **Agent delegation.** A delegate step can target the caller's own agents or agents shared with them for running (`Agents.TriggerShared`). Target access is resolved as the calling agent's owner, also when a member triggers a shared automation, so a member cannot widen the target set. The target is checked again when the step starts, must have an active `AgentTaskReceived` automation and be online, and the delegation depth is capped. The delegated run executes on the target's node under the target owner's policies, approvals and budget, with its own run record; the step output lists the target run ids.
+- **Agent delegation.** A delegate step can target the caller's own agents or agents shared with them for running (`Agents.TriggerShared`). Target access is resolved as the calling agent's owner, also when a member triggers a shared automation, so a member cannot widen the target set. The target is checked again when the step starts, must have the AgentMessaging plugin enabled or an active `AgentTaskReceived` automation, and be online, and the delegation depth is capped. The delegated run executes on the target's node under the target owner's policies, approvals and budget, with its own run record; the step output lists the target run ids.
 
 ## Known gaps
 
