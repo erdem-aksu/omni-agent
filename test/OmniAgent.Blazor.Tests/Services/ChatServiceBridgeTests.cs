@@ -186,7 +186,7 @@ public class ChatServiceBridgeTests
 
         await messageRepository.Received(1).InsertAsync(
             Arg.Is<ChatSessionMessage>(
-                message => message.ChatSessionId == _sessionId && message.Content == "ChatMessageNotDelivered"
+                message => message.ChatSessionId == _sessionId && message.Content == "ChatAgentOffline"
             ),
             Arg.Any<bool>(),
             Arg.Any<System.Threading.CancellationToken>()

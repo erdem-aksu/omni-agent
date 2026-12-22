@@ -28,7 +28,7 @@ public class AgentChatCommandHandlerTests
     private readonly IDistributedEventBus _eventBus = Substitute.For<IDistributedEventBus>();
     private readonly IAutomationRunStarter _runStarter = Substitute.For<IAutomationRunStarter>();
     private readonly IAutomationRunCanceller _runCanceller = Substitute.For<IAutomationRunCanceller>();
-    private readonly ChatHistoryService _historyService = Substitute.For<ChatHistoryService>(null, null, null, null);
+    private readonly ChatHistoryService _historyService = Substitute.For<ChatHistoryService>(null, null, null, null, null);
     private readonly AgentActivityRegistry _activityRegistry = new();
     private readonly AutomationDispatchSignal _dispatchSignal = new();
     private readonly AgentChatCommandHandler _handler;

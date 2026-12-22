@@ -280,7 +280,6 @@
     "ChatManagementAgentAmbiguous": "Agent reference '{0}' is ambiguous. Matches: {1}",
     "ChatManagementAgentNotFound": "Agent matching '{0}' was not found.",
     "ChatManagementAgentReferenceRequired": "An agent name or id is required.",
-    "ChatMessageNotDelivered": "The agent was not connected, so the message was not delivered. Please send it again later.",
     "ChatMessageNotDeliveredToAgents": "Your message was not delivered to these agents: {0}. Please send it to them again later.",
     "ChatMessageQueued": "Agent is not connected. Your message was saved and will be sent when the agent is back.",
     "ChatMessageQueuedTitle": "Queued - waiting for the agent",
