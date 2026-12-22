@@ -315,6 +315,7 @@
     "ChatPendingActionUnknownType": "Unknown action type '{0}'.",
     "ChatRateLimitExceeded": "Rate limit exceeded. Please wait before sending another message.",
     "ChatRunAccessDenied": "You are not allowed to access this chat run.",
+    "ChatRunAgentNotReconnected": "The agent did not reconnect in time, so this reply was stopped.",
     "ChatRunCannotBeReplayed": "A chat run cannot be rerun or resumed.",
     "ChatRunStartFailed": "Your message could not be processed. Please try again later.",
     "ChatSelectCoordinator": "Coordinator Agent",

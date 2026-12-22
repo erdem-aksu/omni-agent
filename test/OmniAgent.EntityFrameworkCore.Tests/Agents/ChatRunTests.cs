@@ -191,6 +191,40 @@ public class ChatRunTests : AutomationRunTestBase
     }
 
     [Fact]
+    public async Task Ending_the_chat_runs_of_an_agent_should_leave_its_automations_and_other_agents_alone()
+    {
+        var agents = await CreateAgentsAsync(2);
+        var sessionId = Guid.NewGuid();
+        var starter = ServiceProvider.GetRequiredService<IAutomationRunStarter>();
+        var run = await starter.StartChatAsync(CreateChatInput(agents[0].Id, sessionId));
+        var otherRun = await starter.StartChatAsync(CreateChatInput(agents[1].Id, sessionId));
+        var automationRun = await StartRunAsync(await CreateAutomationAsync(agents[0].Id, null, null, Step(1)));
+        var chatEvents = new List<AgentChatEventEto>();
+
+        using (ServiceProvider.GetRequiredService<IDistributedEventBus>().Subscribe<AgentChatEventEto>(
+                   chatEvent =>
+                   {
+                       chatEvents.Add(chatEvent);
+
+                       return Task.CompletedTask;
+                   }
+               ))
+        {
+            await CreateCanceller().CancelAgentChatRunsAsync(agents[0].Id);
+        }
+
+        (await GetRunAsync(run!.Id)).Status.ShouldBe(AutomationRunStatus.Cancelled);
+        (await GetRunAsync(otherRun!.Id)).Status.ShouldBe(AutomationRunStatus.Pending);
+        (await GetRunAsync(automationRun!.Id)).Status.ShouldBe(AutomationRunStatus.Pending);
+
+        var reported = chatEvents.ShouldHaveSingleItem();
+        reported.Type.ShouldBe(AgentChatEventType.ChatResponse);
+        reported.AgentId.ShouldBe(agents[0].Id);
+        reported.SessionId.ShouldBe(sessionId.ToString());
+        reported.Content.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
     public async Task A_chat_message_should_run_while_the_automation_capacity_is_used_up()
     {
         var agents = await CreateAgentsAsync(1);

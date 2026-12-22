@@ -16,6 +16,8 @@ public class AgentDisconnectHandler : ISingletonDependency
 {
     private static readonly TimeSpan GracePeriod = TimeSpan.FromSeconds(15);
 
+    public TimeSpan ChatRunGracePeriod { get; set; } = TimeSpan.FromMinutes(1);
+
     private readonly AgentConnectionManager _connectionManager;
     private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly ILogger<AgentDisconnectHandler> _logger;
@@ -30,7 +32,11 @@ public class AgentDisconnectHandler : ISingletonDependency
         _logger = logger;
     }
 
-    public void Schedule(Guid agentId) => _ = HandleAsync(agentId);
+    public void Schedule(Guid agentId)
+    {
+        _ = HandleAsync(agentId);
+        _ = EndChatRunsAsync(agentId);
+    }
 
     private async Task HandleAsync(Guid agentId)
     {
@@ -53,6 +59,34 @@ public class AgentDisconnectHandler : ISingletonDependency
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to clean up after agent {AgentId} disconnected", agentId);
+        }
+    }
+
+    private async Task EndChatRunsAsync(Guid agentId)
+    {
+        try
+        {
+            await Task.Delay(ChatRunGracePeriod);
+
+            if (_connectionManager.GetConnectionId(agentId) != null)
+            {
+                return;
+            }
+
+            using var scope = _serviceScopeFactory.CreateScope();
+
+            var presenceStore = scope.ServiceProvider.GetRequiredService<IAgentPresenceStore>();
+
+            if (await presenceStore.GetStatusAsync(agentId) == AgentPresenceStatus.Online)
+            {
+                return;
+            }
+
+            await scope.ServiceProvider.GetRequiredService<IAutomationRunCanceller>().CancelAgentChatRunsAsync(agentId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to end the chat runs of agent {AgentId} that did not reconnect", agentId);
         }
     }
 }

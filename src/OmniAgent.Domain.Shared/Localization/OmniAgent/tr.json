@@ -315,6 +315,7 @@
     "ChatPendingActionUnknownType": "Bilinmeyen eylem türü '{0}'.",
     "ChatRateLimitExceeded": "Hız limiti aşıldı. Başka bir mesaj göndermeden önce lütfen bekleyin.",
     "ChatRunAccessDenied": "Bu sohbet çalışmasına erişim izniniz yok.",
+    "ChatRunAgentNotReconnected": "Ajan zamanında yeniden bağlanmadığı için bu yanıt durduruldu.",
     "ChatRunCannotBeReplayed": "Sohbet çalışması yeniden çalıştırılamaz veya sürdürülemez.",
     "ChatRunStartFailed": "Mesajınız işlenemedi. Lütfen daha sonra tekrar deneyin.",
     "ChatSelectCoordinator": "Koordinatör Ajan",

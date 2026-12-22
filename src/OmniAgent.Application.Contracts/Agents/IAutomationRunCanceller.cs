@@ -11,4 +11,6 @@ public interface IAutomationRunCanceller
     Task CancelRunAsync(Guid automationRunId, CancellationToken cancellationToken = default);
 
     Task CancelChatSessionRunsAsync(Guid chatSessionId, Guid agentId, CancellationToken cancellationToken = default);
+
+    Task CancelAgentChatRunsAsync(Guid agentId, CancellationToken cancellationToken = default);
 }

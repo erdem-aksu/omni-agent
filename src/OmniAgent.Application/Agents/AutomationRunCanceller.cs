@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Localization;
+using OmniAgent.Localization;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.DistributedLocking;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Linq;
 using Volo.Abp.Timing;
 using Volo.Abp.Uow;
@@ -22,6 +25,8 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
     private readonly IUnitOfWorkManager _unitOfWorkManager;
     private readonly IAbpDistributedLock _distributedLock;
     private readonly IClock _clock;
+    private readonly IDistributedEventBus _eventBus;
+    private readonly IStringLocalizer<OmniAgentResource> _localizer;
 
     public AutomationRunCanceller(
         IRepository<AutomationRun, Guid> automationRunRepository,
@@ -31,7 +36,9 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
         IAsyncQueryableExecuter asyncExecuter,
         IUnitOfWorkManager unitOfWorkManager,
         IAbpDistributedLock distributedLock,
-        IClock clock)
+        IClock clock,
+        IDistributedEventBus eventBus,
+        IStringLocalizer<OmniAgentResource> localizer)
     {
         _automationRunRepository = automationRunRepository;
         _automationStepRunRepository = automationStepRunRepository;
@@ -41,6 +48,8 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
         _unitOfWorkManager = unitOfWorkManager;
         _distributedLock = distributedLock;
         _clock = clock;
+        _eventBus = eventBus;
+        _localizer = localizer;
     }
 
     public async Task CancelByAgentRunAsync(Guid agentRunId, CancellationToken cancellationToken = default)
@@ -88,6 +97,49 @@ public class AutomationRunCanceller : IAutomationRunCanceller, ITransientDepende
         foreach (var runId in runIds)
         {
             await CancelRunAsync(runId, cancellationToken);
+        }
+    }
+
+    public async Task CancelAgentChatRunsAsync(Guid agentId, CancellationToken cancellationToken = default)
+    {
+        List<Guid> chatSessionIds;
+
+        using (var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true))
+        {
+            chatSessionIds = await _asyncExecuter.ToListAsync(
+                (await _automationRunRepository.GetQueryableAsync())
+                .Where(
+                    x => x.ChatSessionId != null
+                         && x.Steps.Any(s => s.TargetAgentId == agentId)
+                         && (x.Status == AutomationRunStatus.Pending
+                             || x.Status == AutomationRunStatus.Running
+                             || x.Status == AutomationRunStatus.Waiting)
+                )
+                .Select(x => x.ChatSessionId!.Value)
+                .Distinct(),
+                cancellationToken
+            );
+
+            await unitOfWork.CompleteAsync();
+        }
+
+        foreach (var chatSessionId in chatSessionIds)
+        {
+            await CancelChatSessionRunsAsync(chatSessionId, agentId, cancellationToken);
+        }
+
+        foreach (var chatSessionId in chatSessionIds)
+        {
+            await _eventBus.PublishAsync(
+                new AgentChatEventEto
+                {
+                    Type = AgentChatEventType.ChatResponse,
+                    AgentId = agentId,
+                    SessionId = chatSessionId.ToString(),
+                    Content = _localizer["ChatRunAgentNotReconnected"]
+                },
+                onUnitOfWorkComplete: false
+            );
         }
     }
 
