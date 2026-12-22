@@ -11,6 +11,7 @@ using OmniAgent.Settings;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.DistributedLocking;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Linq;
 using Volo.Abp.Settings;
 using Volo.Abp.Timing;
@@ -32,6 +33,7 @@ public class AutomationDispatchLoop : ITransientDependency
     private readonly IClock _clock;
     private readonly IStringLocalizer<OmniAgentResource> _localizer;
     private readonly IAbpDistributedLock _distributedLock;
+    private readonly IDistributedEventBus _eventBus;
     private readonly ILogger<AutomationDispatchLoop> _logger;
 
     public AutomationDispatchLoop(
@@ -47,6 +49,7 @@ public class AutomationDispatchLoop : ITransientDependency
         IClock clock,
         IStringLocalizer<OmniAgentResource> localizer,
         IAbpDistributedLock distributedLock,
+        IDistributedEventBus eventBus,
         ILogger<AutomationDispatchLoop> logger)
     {
         _automationRunRepository = automationRunRepository;
@@ -61,6 +64,7 @@ public class AutomationDispatchLoop : ITransientDependency
         _clock = clock;
         _localizer = localizer;
         _distributedLock = distributedLock;
+        _eventBus = eventBus;
         _logger = logger;
     }
 
@@ -132,7 +136,16 @@ public class AutomationDispatchLoop : ITransientDependency
                 x => (x.Status == AutomationRunStatus.Pending || x.Status == AutomationRunStatus.Running || x.Status == AutomationRunStatus.Waiting)
                      && x.DeadlineUtc < now
             )
-            .Select(x => new { x.Id, x.StartTime, x.AutomationId })
+            .Select(
+                x => new
+                {
+                    x.Id,
+                    x.StartTime,
+                    x.AutomationId,
+                    x.ChatSessionId,
+                    TargetAgentId = x.Steps.Select(s => s.TargetAgentId).FirstOrDefault()
+                }
+            )
             .Take(AutomationRunLimits.DispatchBatchSize),
             cancellationToken
         );
@@ -176,6 +189,11 @@ public class AutomationDispatchLoop : ITransientDependency
         if (expired.Count > 0)
         {
             _logger.LogWarning("Closed {RunCount} automation run(s) past their deadline", expired.Count);
+        }
+
+        foreach (var run in expired)
+        {
+            await ReportFailedChatRunAsync(run.ChatSessionId, run.TargetAgentId);
         }
     }
 
@@ -399,6 +417,11 @@ public class AutomationDispatchLoop : ITransientDependency
 
         await unitOfWork.CompleteAsync();
 
+        foreach (var run in runs.Where(x => x.Status == AutomationRunStatus.Failed))
+        {
+            await ReportFailedChatRunAsync(run.ChatSessionId, run.Steps[0].TargetAgentId);
+        }
+
         return claimed;
     }
 
@@ -529,6 +552,37 @@ public class AutomationDispatchLoop : ITransientDependency
         }
 
         await unitOfWork.CompleteAsync();
+
+        if (run.Status == AutomationRunStatus.Failed)
+        {
+            await ReportFailedChatRunAsync(run.ChatSessionId, step.TargetAgentId);
+        }
+    }
+
+    private async Task ReportFailedChatRunAsync(Guid? chatSessionId, Guid? agentId)
+    {
+        if (chatSessionId == null || agentId == null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _eventBus.PublishAsync(
+                new AgentChatEventEto
+                {
+                    Type = AgentChatEventType.ChatResponse,
+                    AgentId = agentId.Value,
+                    SessionId = chatSessionId.Value.ToString(),
+                    Content = _localizer["ChatRunStartFailed"]
+                },
+                onUnitOfWorkComplete: false
+            );
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Reporting a failed chat run to session {SessionId} failed", chatSessionId);
+        }
     }
 
     private async Task PauseOnConsecutiveFailuresAsync(

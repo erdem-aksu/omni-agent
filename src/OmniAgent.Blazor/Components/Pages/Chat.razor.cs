@@ -754,9 +754,20 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         if (sentTargets.Count > 0)
         {
             await MarkDeliveredUiAsync(messageId);
+            await WarnUndeliveredAsync(targets.Except(sentTargets));
         }
 
         return sentTargets;
+    }
+
+    private async Task WarnUndeliveredAsync(IEnumerable<Guid> agentIds)
+    {
+        var names = string.Join(", ", agentIds.Select(x => GetAgentName(x)));
+
+        if (names.Length > 0)
+        {
+            await Message.Warn(L["ChatMessageNotDeliveredToAgents", names]);
+        }
     }
 
     private async Task<bool> DeliverWithSynthesisAsync(
@@ -1297,7 +1308,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                             ContentType = pendingMessage.ContentType.ToString()
                         };
 
-                    var sentAny = false;
+                    var sentTargets = new HashSet<Guid>();
 
                     foreach (var targetAgentId in targets)
                     {
@@ -1313,7 +1324,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                                     attachment
                                 ))
                             {
-                                sentAny = true;
+                                sentTargets.Add(targetAgentId);
                                 SetTyping(session.Id, targetAgentId);
                             }
                         }
@@ -1323,9 +1334,10 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                         }
                     }
 
-                    if (sentAny)
+                    if (sentTargets.Count > 0)
                     {
                         await MarkDeliveredUiAsync(pendingMessage.Id);
+                        await WarnUndeliveredAsync(targets.Except(sentTargets));
                     }
                 }
             }
@@ -1633,11 +1645,8 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                 ClearTyping(sessionId, agentId);
                 _imageStatuses.Remove((sessionId, agentId));
 
-                if (IsActiveSession(sessionId))
-                {
-                    await Message.Error(L["ChatAgentOffline"]);
-                    StateHasChanged();
-                }
+                await AppendSystemMessageAsync(sessionId, L["ChatMessageNotDelivered"]);
+                StateHasChanged();
             });
         }
         catch

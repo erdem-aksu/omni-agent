@@ -412,17 +412,12 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
         return Task.CompletedTask;
     }
 
-    private async Task PublishChatMessageAsync(
+    internal async Task PublishChatMessageAsync(
         IAgentEventPublisher eventPublisher,
         string sessionId,
         string messageText,
         Dictionary<string, string?>? attachmentData)
     {
-        if (!await _messageSemaphore.WaitAsync(0, _cancelSource!.Token))
-        {
-            return;
-        }
-
         var eventData = new Dictionary<string, string?>
         {
             { "SessionId", sessionId },
@@ -435,6 +430,13 @@ public class AgentWebChatPlugin : BaseAgentPlugin, IAgentWebChatPlugin, IAgentEv
             {
                 eventData[key] = value;
             }
+        }
+
+        // Waiting for a run holds a hub invocation, so past the limit the run is only started; the server queues it.
+        if (!await _messageSemaphore.WaitAsync(0, _cancelSource!.Token))
+        {
+            await eventPublisher.PublishEventAsync("ChatMessageReceived", eventData, _cancelSource.Token);
+            return;
         }
 
         var sessionCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancelSource.Token);

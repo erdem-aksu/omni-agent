@@ -279,6 +279,8 @@
     "ChatManagementAgentNotFound": "'{0}' ile eşleşen ajan bulunamadı.",
     "ChatManagementAgentReferenceRequired": "Bir ajan adı veya kimliği gerekli.",
     "ChatManagementAutomationNotFound": "Bu ajanda otomasyon bulunamadı.",
+    "ChatMessageNotDelivered": "Ajan bağlı olmadığı için mesaj iletilemedi. Lütfen daha sonra tekrar gönderin.",
+    "ChatMessageNotDeliveredToAgents": "Mesajınız şu ajanlara iletilemedi: {0}. Lütfen daha sonra onlara tekrar gönderin.",
     "ChatMessageQueued": "Aracı bağlı değil. Mesajınız kaydedildi ve ajan geri döndüğünde gönderilecek.",
     "ChatMessageQueuedTitle": "Kuyrukta - ajan bekleniyor",
     "ChatMultiAgent": "Çok Ajanlı",

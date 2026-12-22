@@ -6,9 +6,11 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using OmniAgent.Agents;
 using OmniAgent.Chats;
+using OmniAgent.Localization;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.EventBus.Distributed;
 using Volo.Abp.Threading;
@@ -392,10 +394,17 @@ public class ChatService : ISingletonDependency, IDisposable
     {
         var connection = GetConnection(agentId, sessionId);
 
-        if (connection != null)
+        if (connection == null)
         {
-            await connection.OnAgentOffline(agentId);
+            using var scope = _serviceScopeFactory.CreateScope();
+            var localizer = scope.ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
+
+            await PersistUnseenAsync(agentId, sessionId, ChatMessageContentType.Text, localizer["ChatMessageNotDelivered"]);
+
+            return;
         }
+
+        await connection.OnAgentOffline(agentId);
     }
 
     // A redelivered or reordered stream event must not append its text twice or after the stream ended.

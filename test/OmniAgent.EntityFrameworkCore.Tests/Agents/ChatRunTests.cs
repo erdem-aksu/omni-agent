@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
+using Volo.Abp.EventBus.Distributed;
 using Xunit;
 
 namespace OmniAgent.Agents;
@@ -89,6 +90,58 @@ public class ChatRunTests : AutomationRunTestBase
 
         (await GetRunAsync(run!.Id)).Status.ShouldBe(AutomationRunStatus.Cancelled);
         (await GetRunAsync(otherRun!.Id)).Status.ShouldBe(AutomationRunStatus.Pending);
+    }
+
+    [Fact]
+    public async Task A_second_message_in_a_session_should_run_next_to_the_first()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var sessionId = Guid.NewGuid();
+        var starter = ServiceProvider.GetRequiredService<IAutomationRunStarter>();
+        var first = await starter.StartChatAsync(CreateChatInput(agents[0].Id, sessionId));
+        var second = await starter.StartChatAsync(CreateChatInput(agents[0].Id, sessionId));
+
+        await DispatchOnceAsync();
+
+        (await GetRunAsync(first!.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+        (await GetRunAsync(second!.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_chat_run_should_be_reported_to_its_session(bool expired)
+    {
+        var agents = await CreateAgentsAsync(1);
+        var sessionId = Guid.NewGuid();
+        var run = await ServiceProvider.GetRequiredService<IAutomationRunStarter>()
+            .StartChatAsync(CreateChatInput(agents[0].Id, sessionId));
+        var chatEvents = new List<AgentChatEventEto>();
+
+        Dispatcher.Handler = _ => Task.FromResult(Failed());
+
+        if (expired)
+        {
+            await SetRunAsync(run!.Id, x => x.DeadlineUtc = DateTime.UtcNow.AddMinutes(-1));
+        }
+
+        using (ServiceProvider.GetRequiredService<IDistributedEventBus>().Subscribe<AgentChatEventEto>(
+                   chatEvent =>
+                   {
+                       chatEvents.Add(chatEvent);
+
+                       return Task.CompletedTask;
+                   }
+               ))
+        {
+            await DispatchOnceAsync();
+        }
+
+        var reported = chatEvents.ShouldHaveSingleItem();
+        reported.Type.ShouldBe(AgentChatEventType.ChatResponse);
+        reported.AgentId.ShouldBe(agents[0].Id);
+        reported.SessionId.ShouldBe(sessionId.ToString());
+        reported.Content.ShouldNotBeNullOrWhiteSpace();
     }
 
     private static ChatRunStartInput CreateChatInput(Guid agentId, Guid sessionId) =>

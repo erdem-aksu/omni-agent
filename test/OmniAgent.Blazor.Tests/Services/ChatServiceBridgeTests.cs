@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using OmniAgent.Agents;
 using OmniAgent.Chats;
+using OmniAgent.Localization;
 using Shouldly;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.EventBus.Distributed;
@@ -145,6 +147,51 @@ public class ChatServiceBridgeTests
         );
 
         offlineAgents.ShouldBe([_agentId.ToString()]);
+    }
+
+    [Fact]
+    public async Task An_agent_offline_event_without_a_session_connection_should_be_saved_to_the_session()
+    {
+        var sessionRepository = Substitute.For<IRepository<ChatSession, Guid>>();
+        sessionRepository.FindAsync(_sessionId).ReturnsForAnyArgs(
+            Task.FromResult<ChatSession?>(new ChatSession(_sessionId) { AgentId = _agentId })
+        );
+        var messageRepository = Substitute.For<IRepository<ChatSessionMessage, Guid>>();
+        var services = new ServiceCollection();
+        services.AddSingleton<IStringLocalizer<OmniAgentResource>>(new TestStringLocalizer<OmniAgentResource>());
+        services.AddSingleton(
+            new ChatAgentMessageWriter(
+                sessionRepository,
+                messageRepository,
+                Substitute.For<IRepository<ChatSessionParticipant, Guid>>(),
+                Substitute.For<IUnitOfWorkManager>()
+            )
+        );
+        var chatService = new ChatService(
+            _eventBus,
+            new AbpAsyncTimer(),
+            _activityRegistry,
+            _presenceStore,
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Substitute.For<ILogger<ChatService>>()
+        );
+
+        await chatService.HandleAgentEventAsync(
+            new AgentChatEventEto
+            {
+                Type = AgentChatEventType.AgentOffline,
+                AgentId = _agentId,
+                SessionId = _sessionId.ToString()
+            }
+        );
+
+        await messageRepository.Received(1).InsertAsync(
+            Arg.Is<ChatSessionMessage>(
+                message => message.ChatSessionId == _sessionId && message.Content == "ChatMessageNotDelivered"
+            ),
+            Arg.Any<bool>(),
+            Arg.Any<System.Threading.CancellationToken>()
+        );
     }
 
     [Fact]
