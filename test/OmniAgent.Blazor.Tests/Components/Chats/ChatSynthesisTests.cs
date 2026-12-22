@@ -1,10 +1,12 @@
 using System;
+using System.Linq;
 using System.Linq.Expressions;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Bunit;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
@@ -19,6 +21,7 @@ using OmniAgent.Chats;
 using OmniAgent.Data;
 using OmniAgent.Localization;
 using OmniAgent.Sharing;
+using Shouldly;
 using Volo.Abp.Authorization.Permissions;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.EventBus.Distributed;
@@ -40,6 +43,7 @@ public class ChatSynthesisTests : AutomationComponentTestBase
     private readonly Guid _participantId = Guid.NewGuid();
     private readonly IChatSessionAppService _sessions = Substitute.For<IChatSessionAppService>();
     private readonly IAgentPresenceStore _presenceStore = Substitute.For<IAgentPresenceStore>();
+    private readonly IDistributedEventBus _eventBus = Substitute.For<IDistributedEventBus>();
 
     [Fact]
     public async Task An_unreachable_coordinator_should_be_reported_in_the_chat()
@@ -64,6 +68,80 @@ public class ChatSynthesisTests : AutomationComponentTestBase
             )
         );
     }
+
+    [Fact]
+    public async Task Text_and_attachments_should_be_sent_as_one_command()
+    {
+        var chatService = CreateChatService();
+        RegisterServices(chatService);
+        _presenceStore.GetStatusAsync(_participantId).Returns(AgentPresenceStatus.Online);
+
+        var cut = Render<Chat>(parameters => parameters.Add(x => x.CurrentSessionId, _sessionId));
+
+        cut.WaitForElement("textarea").Input("question");
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("one", "one.png", contentType: "image/png"));
+        cut.WaitForAssertion(() => cut.Markup.ShouldContain("one.png"));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("two", "two.txt", contentType: "text/plain"));
+        cut.WaitForAssertion(() => cut.Markup.ShouldContain("two.txt"));
+        cut.FindComponents<MudIconButton>()[^1].Find("button").Click();
+        cut.WaitForAssertion(() => _sessions.Received(3).MarkMessageDeliveredAsync(Arg.Any<Guid>()));
+
+        await _eventBus.ReceivedWithAnyArgs(1).PublishAsync(default(AgentChatCommandEto)!, default, default);
+        await _eventBus.Received(1).PublishAsync(
+            Arg.Is<AgentChatCommandEto>(
+                x => x.AgentId == _participantId
+                     && x.Message == "question"
+                     && x.HistoryBeforeMessageId != null
+                     && x.Attachments.Select(a => $"{a.ContentType}:{a.FileName}").SequenceEqual(new[] { "Image:one.png", "File:two.txt" })
+            ),
+            Arg.Any<bool>(),
+            Arg.Any<bool>()
+        );
+    }
+
+    [Fact]
+    public async Task Queued_text_and_attachments_should_be_sent_as_one_command()
+    {
+        var chatService = CreateChatService();
+        RegisterServices(chatService);
+        _presenceStore.GetStatusAsync(_coordinatorId).Returns(AgentPresenceStatus.Online);
+        var first = CreatePending(ChatMessageContentType.Text, "first");
+        var second = CreatePending(ChatMessageContentType.Text, "second");
+        var image = CreatePending(ChatMessageContentType.Image, "data:image/png;base64,AQID");
+        var file = CreatePending(ChatMessageContentType.File, "data:text/plain;base64,AQID");
+
+        var cut = Render<Chat>(parameters => parameters.Add(x => x.CurrentSessionId, _sessionId));
+        cut.WaitForElement("textarea");
+        _sessions.GetPendingUserMessagesAsync().Returns([first, second, image, file], []);
+
+        chatService.NotifyAgentConnected(_coordinatorId);
+
+        cut.WaitForAssertion(() => _sessions.Received(4).MarkMessageDeliveredAsync(Arg.Any<Guid>()));
+        await _eventBus.ReceivedWithAnyArgs(2).PublishAsync(default(AgentChatCommandEto)!, default, default);
+        await _eventBus.Received(1).PublishAsync(
+            Arg.Is<AgentChatCommandEto>(x => x.Message == "first" && x.Attachments.Count == 0),
+            Arg.Any<bool>(),
+            Arg.Any<bool>()
+        );
+        await _eventBus.Received(1).PublishAsync(
+            Arg.Is<AgentChatCommandEto>(
+                x => x.Message == "second"
+                     && x.HistoryBeforeMessageId == second.Id
+                     && x.Attachments.Select(a => a.MessageId).SequenceEqual(new[] { image.Id, file.Id })
+            ),
+            Arg.Any<bool>(),
+            Arg.Any<bool>()
+        );
+    }
+
+    private PendingChatUserMessageDto CreatePending(ChatMessageContentType contentType, string content) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            ChatSessionId = _sessionId,
+            ContentType = contentType,
+            Content = content
+        };
 
     private ChatService CreateChatService()
     {
@@ -101,7 +179,7 @@ public class ChatSynthesisTests : AutomationComponentTestBase
         );
 
         return new ChatService(
-            Substitute.For<IDistributedEventBus>(),
+            _eventBus,
             new AbpAsyncTimer(),
             new AgentActivityRegistry(),
             _presenceStore,
@@ -164,6 +242,7 @@ public class ChatSynthesisTests : AutomationComponentTestBase
             AgentId = input.AgentId,
             Role = input.Role,
             ContentType = input.ContentType,
-            Content = input.Content
+            Content = input.Content,
+            FileName = input.FileName
         };
 }

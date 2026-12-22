@@ -137,7 +137,7 @@ public class ChatService : ISingletonDependency, IDisposable
         Guid agentId,
         string message,
         Guid? historyBeforeMessageId = null,
-        AgentChatAttachmentEto? attachment = null)
+        List<AgentChatAttachmentEto>? attachments = null)
     {
         ChatConnection? connection;
 
@@ -173,7 +173,7 @@ public class ChatService : ISingletonDependency, IDisposable
             sessionId,
             message,
             historyBeforeMessageId,
-            attachment
+            attachments
         );
 
         return true;
@@ -184,7 +184,7 @@ public class ChatService : ISingletonDependency, IDisposable
         Guid sessionId,
         string message,
         Guid? historyBeforeMessageId = null,
-        AgentChatAttachmentEto? attachment = null)
+        List<AgentChatAttachmentEto>? attachments = null)
     {
         if (!await IsAgentOnlineAsync(agentId))
         {
@@ -197,7 +197,7 @@ public class ChatService : ISingletonDependency, IDisposable
             sessionId,
             message,
             historyBeforeMessageId,
-            attachment
+            attachments
         );
 
         return true;
@@ -431,7 +431,7 @@ public class ChatService : ISingletonDependency, IDisposable
         Guid sessionId,
         string? message = null,
         Guid? historyBeforeMessageId = null,
-        AgentChatAttachmentEto? attachment = null) =>
+        List<AgentChatAttachmentEto>? attachments = null) =>
         _eventBus.PublishAsync(
             new AgentChatCommandEto
             {
@@ -440,7 +440,7 @@ public class ChatService : ISingletonDependency, IDisposable
                 SessionId = sessionId,
                 Message = message,
                 HistoryBeforeMessageId = historyBeforeMessageId,
-                Attachment = attachment
+                Attachments = attachments ?? []
             }
         );
 

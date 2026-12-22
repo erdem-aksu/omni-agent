@@ -13,6 +13,7 @@ using HandlebarsDotNet;
 using HandlebarsDotNet.Helpers.Utils;
 using Microsoft.SemanticKernel;
 using OmniAgent.Agents.Execution;
+using OmniAgent.Chats;
 using OmniAgent.DataMasking;
 using OmniAgent.Extensions;
 using OmniAgent.Helpers;
@@ -293,7 +294,7 @@ public class AutomationStepPromptBuilder : ITransientDependency
             eventContext.AppendLine("<untrusted_event_data>");
             foreach (var kvp in eventData)
             {
-                if (kvp.Key == "AttachmentData")
+                if (kvp.Key.StartsWith(ChatAttachmentEventKeys.Data, StringComparison.Ordinal))
                 {
                     continue;
                 }

@@ -167,7 +167,7 @@ public class AgentChatCommandHandlerTests
                 Type = AgentChatCommandType.SendSessionMessage,
                 AgentId = _agentId,
                 SessionId = sessionId,
-                Attachment = new AgentChatAttachmentEto { MessageId = messageId, FileName = "picture.png", ContentType = "Image" }
+                Attachments = [new AgentChatAttachmentEto { MessageId = messageId, FileName = "picture.png", ContentType = "Image" }]
             }
         );
 
@@ -179,6 +179,55 @@ public class AgentChatCommandHandlerTests
                      && x.EventData["AttachmentContentType"] == "Image"
             )
         );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Text_and_attachments_should_share_a_run_when_the_agent_supports_it(bool supported)
+    {
+        var sessionId = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+        var fileId = Guid.NewGuid();
+        var started = new List<Dictionary<string, string?>>();
+        _connectionManager.AddConnection(ConnectionId, _agentId, _userId, supported);
+        _historyService.GetAttachmentAsync(sessionId, _agentId, imageId).Returns("image data");
+        _historyService.GetAttachmentAsync(sessionId, _agentId, fileId).Returns("file data");
+        _runStarter.StartChatAsync(Arg.Do<ChatRunStartInput>(x => started.Add(x.EventData)))
+            .Returns(new AutomationRun(Guid.NewGuid()));
+
+        await _handler.HandleEventAsync(
+            new AgentChatCommandEto
+            {
+                Type = AgentChatCommandType.SendSessionMessage,
+                AgentId = _agentId,
+                SessionId = sessionId,
+                Message = "compare these",
+                Attachments =
+                [
+                    new AgentChatAttachmentEto { MessageId = imageId, FileName = "picture.png", ContentType = "Image" },
+                    new AgentChatAttachmentEto { MessageId = fileId, FileName = "notes.txt", ContentType = "File" }
+                ]
+            }
+        );
+
+        started.Count.ShouldBe(supported ? 1 : 2);
+        started[0]["MessageText"].ShouldBe("compare these");
+        started[0]["AttachmentData"].ShouldBe("image data");
+        started[0]["AttachmentName"].ShouldBe("picture.png");
+
+        if (supported)
+        {
+            started[0]["AttachmentData2"].ShouldBe("file data");
+            started[0]["AttachmentName2"].ShouldBe("notes.txt");
+            started[0]["AttachmentContentType2"].ShouldBe("File");
+        }
+        else
+        {
+            started[0].ShouldNotContainKey("AttachmentData2");
+            started[1]["MessageText"].ShouldBe("[file: notes.txt]");
+            started[1]["AttachmentData"].ShouldBe("file data");
+        }
     }
 
     [Fact]

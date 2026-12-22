@@ -28,7 +28,7 @@ public class AgentChatCommandHandler : IDistributedEventHandler<AgentChatCommand
                     eventData.SessionId,
                     eventData.Message ?? string.Empty,
                     await _historyService.GetAsync(eventData.SessionId, eventData.HistoryBeforeMessageId),
-                    eventData.Attachment
+                    eventData.Attachments
                 );
                 break;
             case AgentChatCommandType.CancelMessage:

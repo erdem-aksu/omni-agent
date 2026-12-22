@@ -52,7 +52,8 @@ public class AgentHub : AbpHub
 
     public override async Task OnConnectedAsync()
     {
-        var token = Context.GetHttpContext()?.Request.Headers[AgentClientConsts.HeaderName].ToString();
+        var headers = Context.GetHttpContext()?.Request.Headers;
+        var token = headers?[AgentClientConsts.HeaderName].ToString();
         var agent = await LazyServiceProvider.LazyGetRequiredService<AgentClientTokenResolver>().FindByTokenAsync(token);
 
         if (agent == null)
@@ -63,7 +64,12 @@ public class AgentHub : AbpHub
 
         try
         {
-            var replacedConnectionId = _connectionManager.AddConnection(Context.ConnectionId, agent.Id, agent.UserId);
+            var replacedConnectionId = _connectionManager.AddConnection(
+                Context.ConnectionId,
+                agent.Id,
+                agent.UserId,
+                headers?.ContainsKey(AgentClientConsts.MultipleAttachmentsHeaderName) == true
+            );
 
             if (replacedConnectionId != null)
             {

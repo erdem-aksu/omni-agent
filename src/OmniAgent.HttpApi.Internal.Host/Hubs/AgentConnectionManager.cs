@@ -10,7 +10,7 @@ namespace OmniAgent.Hubs;
 public class AgentConnectionManager : ISingletonDependency
 {
     private readonly object _lock = new();
-    private readonly ConcurrentDictionary<Guid, (Guid? UserId, string ConnectionId)> _agentConnectionInfo = new();
+    private readonly ConcurrentDictionary<Guid, (Guid? UserId, string ConnectionId, bool SupportsMultipleAttachments)> _agentConnectionInfo = new();
     private readonly ConcurrentDictionary<string, Guid> _connectionToAgent = new();
     private readonly ConcurrentDictionary<Guid, HashSet<string>> _userToConnections = new();
 
@@ -18,7 +18,11 @@ public class AgentConnectionManager : ISingletonDependency
     /// The latest connection of an agent replaces the previous one.
     /// </summary>
     /// <returns>The connection id that was replaced, or null.</returns>
-    public string? AddConnection(string connectionId, Guid agentId, Guid? userId = null)
+    public string? AddConnection(
+        string connectionId,
+        Guid agentId,
+        Guid? userId = null,
+        bool supportsMultipleAttachments = false)
     {
         Check.NotNullOrEmpty(connectionId, nameof(connectionId));
 
@@ -33,7 +37,7 @@ public class AgentConnectionManager : ISingletonDependency
                 RemoveUserConnection(existing.UserId, existing.ConnectionId);
             }
 
-            _agentConnectionInfo[agentId] = (userId, connectionId);
+            _agentConnectionInfo[agentId] = (userId, connectionId, supportsMultipleAttachments);
             _connectionToAgent[connectionId] = agentId;
 
             if (userId.HasValue)
@@ -89,6 +93,9 @@ public class AgentConnectionManager : ISingletonDependency
     {
         return _agentConnectionInfo.TryGetValue(agentId, out var data) ? data.ConnectionId : null;
     }
+
+    public bool SupportsMultipleAttachments(Guid agentId) =>
+        _agentConnectionInfo.TryGetValue(agentId, out var data) && data.SupportsMultipleAttachments;
 
     public IEnumerable<string> GetConnectionsForUser(Guid userId)
     {

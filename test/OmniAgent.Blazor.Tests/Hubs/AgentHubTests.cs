@@ -453,6 +453,7 @@ public class AgentHubTests
         var userId = Guid.NewGuid();
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Headers[AgentClientConsts.HeaderName] = "agent-token";
+        httpContext.Request.Headers[AgentClientConsts.MultipleAttachmentsHeaderName] = "True";
         var features = new FeatureCollection();
         features.Set<IHttpContextFeature>(new TestHttpContextFeature { HttpContext = httpContext });
         _context.Features.Returns(features);
@@ -486,6 +487,7 @@ public class AgentHubTests
         await hub.OnConnectedAsync();
 
         _connectionManager.GetConnectionId(agentId).ShouldBe(ConnectionId);
+        _connectionManager.SupportsMultipleAttachments(agentId).ShouldBeTrue();
         await presenceStore.Received(1).SetOnlineAsync(agentId, ConnectionId);
         await eventBus.Received(1).PublishAsync(
             Arg.Is<AgentPresenceEto>(x => x.AgentId == agentId && x.UserId == userId && x.IsConnected),

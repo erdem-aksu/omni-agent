@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
@@ -56,7 +57,7 @@ public class AgentChatService : ISingletonDependency
         Guid sessionId,
         string message,
         IReadOnlyList<ChatHistoryEntry>? history,
-        AgentChatAttachmentEto? attachment)
+        IReadOnlyList<AgentChatAttachmentEto> attachments)
     {
         var connectionId = _connectionManager.GetConnectionId(agentId);
 
@@ -74,27 +75,39 @@ public class AgentChatService : ISingletonDependency
                 .SendAsync("SeedChatHistory", sessionId.ToString(), JsonSerializer.Serialize(history));
         }
 
-        if (attachment != null)
-        {
-            message = attachment.ContentType == nameof(ChatMessageContentType.Image)
-                ? $"[image: {attachment.FileName}]"
-                : $"[file: {attachment.FileName}]";
-        }
-
         using var scope = _serviceScopeFactory.CreateScope();
 
-        if (!await TryStartChatRunAsync(scope.ServiceProvider, connectionId, agentId, sessionId, message, attachment))
+        // An older agent reads only the first attachment of a run, so it gets a run for each of them.
+        IEnumerable<IReadOnlyList<AgentChatAttachmentEto>> runs =
+            attachments.Count > 1 && !_connectionManager.SupportsMultipleAttachments(agentId)
+                ? attachments.Chunk(1)
+                : [attachments];
+
+        foreach (var runAttachments in runs)
         {
-            var localizer = scope.ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
+            var messageText = string.IsNullOrWhiteSpace(message)
+                ? string.Join(' ', runAttachments.Select(GetAttachmentText))
+                : message;
 
-            await SendChatResponseToUserAsync(agentId, localizer["ChatRunStartFailed"], sessionId.ToString());
+            if (!await TryStartChatRunAsync(scope.ServiceProvider, connectionId, agentId, sessionId, messageText, runAttachments))
+            {
+                var localizer = scope.ServiceProvider.GetRequiredService<IStringLocalizer<OmniAgentResource>>();
 
-            return;
+                await SendChatResponseToUserAsync(agentId, localizer["ChatRunStartFailed"], sessionId.ToString());
+
+                return;
+            }
+
+            await ReportChatActivityAsync(agentId, sessionId, AgentActivityState.Chatting, messageText);
+            _dispatchSignal.Notify();
+            message = string.Empty;
         }
-
-        await ReportChatActivityAsync(agentId, sessionId, AgentActivityState.Chatting, message);
-        _dispatchSignal.Notify();
     }
+
+    private static string GetAttachmentText(AgentChatAttachmentEto attachment) =>
+        attachment.ContentType == nameof(ChatMessageContentType.Image)
+            ? $"[image: {attachment.FileName}]"
+            : $"[file: {attachment.FileName}]";
 
     private async Task<bool> TryStartChatRunAsync(
         IServiceProvider serviceProvider,
@@ -102,7 +115,7 @@ public class AgentChatService : ISingletonDependency
         Guid agentId,
         Guid sessionId,
         string message,
-        AgentChatAttachmentEto? attachment)
+        IReadOnlyList<AgentChatAttachmentEto> attachments)
     {
         if (_connectionManager.GetUserAndAgentId(connectionId)?.UserId is not { } userId)
         {
@@ -117,12 +130,14 @@ public class AgentChatService : ISingletonDependency
                 ["MessageText"] = message
             };
 
-            if (attachment != null)
+            var historyService = serviceProvider.GetRequiredService<ChatHistoryService>();
+
+            foreach (var (index, attachment) in attachments.Index())
             {
-                eventData["AttachmentData"] = await serviceProvider.GetRequiredService<ChatHistoryService>()
-                    .GetAttachmentAsync(sessionId, agentId, attachment.MessageId) ?? attachment.MessageId.ToString();
-                eventData["AttachmentName"] = attachment.FileName;
-                eventData["AttachmentContentType"] = attachment.ContentType;
+                eventData[ChatAttachmentEventKeys.At(ChatAttachmentEventKeys.Data, index)] =
+                    await historyService.GetAttachmentAsync(sessionId, agentId, attachment.MessageId) ?? attachment.MessageId.ToString();
+                eventData[ChatAttachmentEventKeys.At(ChatAttachmentEventKeys.Name, index)] = attachment.FileName;
+                eventData[ChatAttachmentEventKeys.At(ChatAttachmentEventKeys.ContentType, index)] = attachment.ContentType;
             }
 
             return await serviceProvider.GetRequiredService<IAutomationRunStarter>()

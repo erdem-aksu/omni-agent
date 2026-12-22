@@ -149,6 +149,7 @@ public class AgentRealTimeListenerManager : ITransientDependency
                     {
                         options.AccessTokenProvider = () => _authenticationService.GetAccessTokenAsync(_identityClientOptions.IdentityClients.GetOrDefault("Default")!)!;
                         options.Headers[AgentClientConsts.HeaderName] = _configuration["Agent:ClientToken"] ?? string.Empty;
+                        options.Headers[AgentClientConsts.MultipleAttachmentsHeaderName] = bool.TrueString;
                     }
                 )
                 .WithAutomaticReconnect([TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1)])

@@ -129,7 +129,9 @@ public class AutomationStepPromptBuilderTests
             {
                 ["AttachmentData"] = dataUrl,
                 ["AttachmentName"] = "picture.png",
-                ["AttachmentContentType"] = "Image"
+                ["AttachmentContentType"] = "Image",
+                ["AttachmentData2"] = dataUrl,
+                ["AttachmentName2"] = "second.png"
             }
         );
 
@@ -138,6 +140,7 @@ public class AutomationStepPromptBuilderTests
         eventContext.ShouldNotContain(dataUrl);
         eventContext.ShouldContain("AttachmentName: picture.png");
         eventContext.ShouldContain("AttachmentContentType: Image");
+        eventContext.ShouldContain("AttachmentName2: second.png");
         _builder.RenderText("{{EventData.AttachmentData}}", context).ShouldBe(dataUrl);
     }
 

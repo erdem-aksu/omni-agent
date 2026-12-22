@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace OmniAgent.Agents;
 
@@ -61,7 +62,7 @@ public class AgentChatCommandEto
     /// </summary>
     public Guid? HistoryBeforeMessageId { get; set; }
 
-    public AgentChatAttachmentEto? Attachment { get; set; }
+    public List<AgentChatAttachmentEto> Attachments { get; set; } = [];
 }
 
 public class AgentChatAttachmentEto

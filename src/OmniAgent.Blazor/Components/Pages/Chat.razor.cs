@@ -688,34 +688,25 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         await ScrollChatToBottom(force: true);
         await UpdateRateLimitInfo();
 
-        var anySent = false;
-        var firstMessageId = savedTextMessage?.Id ?? savedAttachments.FirstOrDefault()?.Id;
+        var messageIds = savedAttachments.Select(x => x.Id).ToList();
 
         if (savedTextMessage != null)
         {
-            if (useSynthesis && participants.Count > 0)
-            {
-                anySent = await DeliverWithSynthesisAsync(session, message, savedTextMessage.Id, firstMessageId) || anySent;
-            }
-            else
-            {
-                anySent = (await DeliverToTargetsAsync(sessionId, targets, savedTextMessage.Id, message, firstMessageId, null)).Count > 0 || anySent;
-            }
+            messageIds.Insert(0, savedTextMessage.Id);
         }
 
-        foreach (var savedAttachment in savedAttachments)
+        var sent = false;
+
+        if (messageIds.Count > 0)
         {
-            var payload = new AgentChatAttachmentEto
-            {
-                MessageId = savedAttachment.Id,
-                FileName = savedAttachment.FileName ?? string.Empty,
-                ContentType = savedAttachment.ContentType.ToString()
-            };
+            var payload = savedAttachments.Select(x => CreateAttachment(x.Id, x.FileName, x.ContentType)).ToList();
 
-            anySent = (await DeliverToTargetsAsync(sessionId, effectiveTargets, savedAttachment.Id, string.Empty, firstMessageId, payload)).Count > 0 || anySent;
+            sent = useSynthesis
+                ? await DeliverWithSynthesisAsync(session, messageIds, message, payload)
+                : (await DeliverToTargetsAsync(sessionId, effectiveTargets, messageIds, message, payload)).Count > 0;
         }
 
-        if (!anySent)
+        if (!sent)
         {
             await Message.Warn(L["ChatMessageQueued"]);
         }
@@ -723,13 +714,23 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         await InvokeAsync(StateHasChanged);
     }
 
+    private static AgentChatAttachmentEto CreateAttachment(
+        Guid messageId,
+        string? fileName,
+        ChatMessageContentType contentType) =>
+        new()
+        {
+            MessageId = messageId,
+            FileName = fileName ?? string.Empty,
+            ContentType = contentType.ToString()
+        };
+
     private async Task<HashSet<Guid>> DeliverToTargetsAsync(
         Guid sessionId,
         List<Guid> targets,
-        Guid messageId,
+        List<Guid> messageIds,
         string message,
-        Guid? historyBeforeMessageId,
-        AgentChatAttachmentEto? attachment)
+        List<AgentChatAttachmentEto> attachments)
     {
         var sentTargets = new HashSet<Guid>();
 
@@ -739,7 +740,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
             try
             {
-                if (await ChatService.SendChatMessageToSessionAsync(sessionId, targetAgentId, message, historyBeforeMessageId, attachment))
+                if (await ChatService.SendChatMessageToSessionAsync(sessionId, targetAgentId, message, messageIds[0], attachments))
                 {
                     sentTargets.Add(targetAgentId);
                     SetTyping(sessionId, targetAgentId);
@@ -753,7 +754,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
         if (sentTargets.Count > 0)
         {
-            await MarkDeliveredUiAsync(messageId);
+            await MarkDeliveredUiAsync(messageIds);
             await WarnUndeliveredAsync(targets.Except(sentTargets));
         }
 
@@ -772,9 +773,9 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
     private async Task<bool> DeliverWithSynthesisAsync(
         ChatSessionDto session,
+        List<Guid> messageIds,
         string text,
-        Guid messageId,
-        Guid? historyBeforeMessageId)
+        List<AgentChatAttachmentEto> attachments)
     {
         var participants = session.ParticipantAgentIds
             .Where(x => x != session.AgentId)
@@ -783,12 +784,12 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
         if (participants.Count == 0)
         {
-            var sentTargets = await DeliverToTargetsAsync(session.Id, [session.AgentId], messageId, text, historyBeforeMessageId, null);
+            var sentTargets = await DeliverToTargetsAsync(session.Id, [session.AgentId], messageIds, text, attachments);
 
             return sentTargets.Count > 0;
         }
 
-        var sentToParticipants = await DeliverToTargetsAsync(session.Id, participants, messageId, text, historyBeforeMessageId, null);
+        var sentToParticipants = await DeliverToTargetsAsync(session.Id, participants, messageIds, text, attachments);
 
         if (sentToParticipants.Count == 0)
         {
@@ -892,23 +893,26 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         StateHasChanged();
     }
 
-    private async Task MarkDeliveredUiAsync(Guid messageId)
+    private async Task MarkDeliveredUiAsync(IEnumerable<Guid> messageIds)
     {
-        try
+        foreach (var messageId in messageIds)
         {
-            await ChatSessionAppService.MarkMessageDeliveredAsync(messageId);
-        }
-        catch
-        {
-            // ignore
-            return;
-        }
+            try
+            {
+                await ChatSessionAppService.MarkMessageDeliveredAsync(messageId);
+            }
+            catch
+            {
+                // ignore
+                continue;
+            }
 
-        var uiMessage = ChatMessages.FirstOrDefault(x => x.Id == messageId);
+            var uiMessage = ChatMessages.FirstOrDefault(x => x.Id == messageId);
 
-        if (uiMessage != null)
-        {
-            uiMessage.IsPending = false;
+            if (uiMessage != null)
+            {
+                uiMessage.IsPending = false;
+            }
         }
     }
 
@@ -935,27 +939,27 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         if (message.ContentType == ChatMessageContentType.Text)
         {
             var (targets, isExplicitTarget) = ResolveTargetsEx(session, message.Content);
+            var attachments = ChatMessages
+                .SkipWhile(x => x != message)
+                .Skip(1)
+                .TakeWhile(x => x.IsFromUser && x.ContentType != ChatMessageContentType.Text)
+                .Take(MaxAttachments)
+                .Select(x => CreateAttachment(x.Id, x.FileName, x.ContentType))
+                .ToList();
+            List<Guid> messageIds = [message.Id, .. attachments.Select(x => x.MessageId)];
 
             messageSent = ShouldSynthesize(session, message.Content, isExplicitTarget)
-                ? await DeliverWithSynthesisAsync(session, message.Content, message.Id, message.Id)
-                : (await DeliverToTargetsAsync(session.Id, targets, message.Id, message.Content, message.Id, null)).Count > 0;
+                ? await DeliverWithSynthesisAsync(session, messageIds, message.Content, attachments)
+                : (await DeliverToTargetsAsync(session.Id, targets, messageIds, message.Content, attachments)).Count > 0;
         }
         else
         {
-            var attachment = new AgentChatAttachmentEto
-            {
-                MessageId = message.Id,
-                FileName = message.FileName ?? string.Empty,
-                ContentType = message.ContentType.ToString()
-            };
-
             messageSent = (await DeliverToTargetsAsync(
                 session.Id,
                 [message.AgentId ?? session.AgentId],
-                message.Id,
+                [message.Id],
                 string.Empty,
-                message.Id,
-                attachment
+                [CreateAttachment(message.Id, message.FileName, message.ContentType)]
             )).Count > 0;
         }
 
@@ -1297,20 +1301,15 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                     continue;
                 }
 
-                foreach (var pendingMessage in group)
+                foreach (var sentTogether in GroupSentTogether(group))
                 {
-                    var targets = pendingMessage.AgentId.HasValue
-                        ? [pendingMessage.AgentId.Value]
-                        : ResolveTargets(session, pendingMessage.ContentType == ChatMessageContentType.Text ? pendingMessage.Content : string.Empty);
-
-                    AgentChatAttachmentEto? attachment = pendingMessage.ContentType == ChatMessageContentType.Text
-                        ? null
-                        : new AgentChatAttachmentEto
-                        {
-                            MessageId = pendingMessage.Id,
-                            FileName = pendingMessage.FileName ?? string.Empty,
-                            ContentType = pendingMessage.ContentType.ToString()
-                        };
+                    var first = sentTogether[0];
+                    var text = first.ContentType == ChatMessageContentType.Text ? first.Content : string.Empty;
+                    var targets = first.AgentId.HasValue ? [first.AgentId.Value] : ResolveTargets(session, text);
+                    var attachments = sentTogether
+                        .Where(x => x.ContentType != ChatMessageContentType.Text)
+                        .Select(x => CreateAttachment(x.Id, x.FileName, x.ContentType))
+                        .ToList();
 
                     var sentTargets = new HashSet<Guid>();
 
@@ -1323,9 +1322,9 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                             if (await ChatService.SendChatMessageDirectToAgentAsync(
                                     targetAgentId,
                                     session.Id,
-                                    attachment == null ? pendingMessage.Content : string.Empty,
-                                    pendingMessage.Id,
-                                    attachment
+                                    text,
+                                    first.Id,
+                                    attachments
                                 ))
                             {
                                 sentTargets.Add(targetAgentId);
@@ -1340,7 +1339,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 
                     if (sentTargets.Count > 0)
                     {
-                        await MarkDeliveredUiAsync(pendingMessage.Id);
+                        await MarkDeliveredUiAsync(sentTogether.Select(x => x.Id));
                         await WarnUndeliveredAsync(targets.Except(sentTargets));
                     }
                 }
@@ -1354,6 +1353,29 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         {
             _isFlushingPending = false;
         }
+    }
+
+    // The attachments of a message are stored right after its text.
+    private static List<List<PendingChatUserMessageDto>> GroupSentTogether(IEnumerable<PendingChatUserMessageDto> messages)
+    {
+        var groups = new List<List<PendingChatUserMessageDto>>();
+
+        foreach (var message in messages)
+        {
+            if (message.ContentType != ChatMessageContentType.Text
+                && groups.LastOrDefault() is { } current
+                && current[0].AgentId == message.AgentId
+                && current.Count(x => x.ContentType != ChatMessageContentType.Text) < MaxAttachments)
+            {
+                current.Add(message);
+            }
+            else
+            {
+                groups.Add([message]);
+            }
+        }
+
+        return groups;
     }
 
     private void EnsureRegistered(Guid sessionId, Guid agentId)

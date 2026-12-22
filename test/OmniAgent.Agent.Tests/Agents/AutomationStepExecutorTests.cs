@@ -157,6 +157,28 @@ public class AutomationStepExecutorTests
     }
 
     [Fact]
+    public async Task Every_attachment_should_reach_the_model_in_one_message()
+    {
+        var chat = await ExecuteAttachmentAsync(
+            new Dictionary<string, string?>
+            {
+                ["MessageText"] = "compare these",
+                ["AttachmentData"] = "data:image/png;base64,AQID",
+                ["AttachmentName"] = "one.png",
+                ["AttachmentData2"] = $"data:text/plain;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes("second file"))}",
+                ["AttachmentName2"] = "two.txt",
+                ["AttachmentData3"] = "data:image/jpeg;base64,AQID",
+                ["AttachmentName3"] = "three.jpg"
+            }
+        );
+
+        var userMessage = chat.History!.Where(x => x.Role == AuthorRole.User).ShouldHaveSingleItem();
+        userMessage.Content!.ShouldContain("compare these");
+        userMessage.Items.OfType<ImageContent>().Select(x => x.MimeType).ShouldBe(["image/png", "image/jpeg"]);
+        userMessage.Items.OfType<TextContent>().ShouldContain(x => x.Text!.Contains("'two.txt'") && x.Text.Contains("second file"));
+    }
+
+    [Fact]
     public async Task Chat_reply_should_show_typing_and_be_added_to_the_seeded_history()
     {
         var webChat = Substitute.For<IAgentWebChatPlugin, IAgentKernelPlugin>();
@@ -189,10 +211,20 @@ public class AutomationStepExecutorTests
         webChat.Received(1).AddToSeededHistory("session-1", "question", "done");
     }
 
-    private async Task<CapturingChatCompletionService> ExecuteAttachmentAsync(
+    private Task<CapturingChatCompletionService> ExecuteAttachmentAsync(
         string mimeType,
         string contentType,
-        byte[] content)
+        byte[] content) =>
+        ExecuteAttachmentAsync(
+            new Dictionary<string, string?>
+            {
+                ["AttachmentData"] = $"data:{mimeType};base64,{Convert.ToBase64String(content)}",
+                ["AttachmentName"] = "file",
+                ["AttachmentContentType"] = contentType
+            }
+        );
+
+    private async Task<CapturingChatCompletionService> ExecuteAttachmentAsync(Dictionary<string, string?> eventData)
     {
         var chat = new CapturingChatCompletionService();
         var builder = Kernel.CreateBuilder();
@@ -200,12 +232,7 @@ public class AutomationStepExecutorTests
         var kernel = builder.Build();
         var context = CreateContext(kernel, Guid.NewGuid());
         context.Agent = new AgentDto { Name = "Bot", ModelConfig = new AgentModelConfigDto() };
-        context.GlobalContext["EventData"] = new Dictionary<string, string?>
-        {
-            ["AttachmentData"] = $"data:{mimeType};base64,{Convert.ToBase64String(content)}",
-            ["AttachmentName"] = "file",
-            ["AttachmentContentType"] = contentType
-        };
+        context.GlobalContext["EventData"] = eventData;
 
         var result = await CreateExecutor().ExecuteAIAssistedStepAsync(
             new AutomationStepDto
