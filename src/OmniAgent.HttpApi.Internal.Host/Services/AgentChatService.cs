@@ -207,6 +207,20 @@ public class AgentChatService : ISingletonDependency
         return _eventBus.PublishAsync(new AgentActivityChangedEto { Activity = activity });
     }
 
+    // The agent's periodic heartbeat must not replace a chat run that the server started; it only keeps the run fresh.
+    public Task ReportAgentActivityAsync(AgentActivityDto activity)
+    {
+        if (activity.State != AgentActivityState.Chatting
+            && _activityRegistry.Get(activity.AgentId) is { State: AgentActivityState.Chatting } chatActivity)
+        {
+            chatActivity.LastSeenUtc = DateTime.UtcNow;
+
+            return Task.CompletedTask;
+        }
+
+        return ReportActivityAsync(activity);
+    }
+
     public async Task ReportChatActivityAsync(
         Guid agentId,
         Guid sessionId,

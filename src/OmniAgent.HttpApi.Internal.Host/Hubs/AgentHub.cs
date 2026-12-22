@@ -333,7 +333,7 @@ public class AgentHub : AbpHub
             }
 
             activity.AgentId = info.Value.AgentId;
-            await _chatService.ReportActivityAsync(activity);
+            await _chatService.ReportAgentActivityAsync(activity);
         }
         catch
         {
