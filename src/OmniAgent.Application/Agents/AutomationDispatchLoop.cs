@@ -304,6 +304,7 @@ public class AutomationDispatchLoop : ITransientDependency
             cancellationToken
         )).Where(x => x.AgentId.HasValue).ToDictionary(x => x.AgentId!.Value, x => x.Count);
 
+        var verifiedTargets = await VerifyTargetAccessAsync(runs, now);
         var claimed = new List<ClaimedStep>();
         var runIdsToMarkRunning = new HashSet<Guid>();
 
@@ -358,13 +359,16 @@ public class AutomationDispatchLoop : ITransientDependency
 
                 string? accessError = null;
 
-                try
+                if (!verifiedTargets.Contains((run.OwnerUserId, targetAgentId)))
                 {
-                    await _targetAccessChecker.CheckAsync(run.OwnerUserId, [targetAgentId]);
-                }
-                catch (Exception ex)
-                {
-                    accessError = ex.Message;
+                    try
+                    {
+                        await _targetAccessChecker.CheckAsync(run.OwnerUserId, [targetAgentId]);
+                    }
+                    catch (Exception ex)
+                    {
+                        accessError = ex.Message;
+                    }
                 }
 
                 if (accessError != null)
@@ -478,6 +482,43 @@ public class AutomationDispatchLoop : ITransientDependency
         }
 
         return claimed;
+    }
+
+    // A denied batch is left unverified, so each of its steps is checked alone and keeps its own error.
+    private async Task<HashSet<(Guid OwnerUserId, Guid AgentId)>> VerifyTargetAccessAsync(List<AutomationRun> runs, DateTime now)
+    {
+        var verified = new HashSet<(Guid OwnerUserId, Guid AgentId)>();
+
+        foreach (var owner in runs.GroupBy(x => x.OwnerUserId))
+        {
+            var agentIds = owner
+                .SelectMany(x => x.Steps)
+                .Where(x => x.Status == AutomationStepStatus.Pending && x.NextAttemptTime <= now && x.TargetAgentId.HasValue)
+                .Select(x => x.TargetAgentId!.Value)
+                .Distinct()
+                .ToList();
+
+            if (agentIds.Count == 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                await _targetAccessChecker.CheckAsync(owner.Key, agentIds);
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+
+            foreach (var agentId in agentIds)
+            {
+                verified.Add((owner.Key, agentId));
+            }
+        }
+
+        return verified;
     }
 
     // The agent reports a result only once, so a busy lock is waited out instead of dropping it.
