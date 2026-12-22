@@ -219,17 +219,23 @@ public class AgentChatService : ISingletonDependency
     }
 
     // The agent's periodic heartbeat must not replace a chat run that the server started; it only keeps the run fresh.
-    public Task ReportAgentActivityAsync(AgentActivityDto activity)
+    public async Task ReportAgentActivityAsync(AgentActivityDto activity)
     {
         if (activity.State != AgentActivityState.Chatting
-            && _activityRegistry.Get(activity.AgentId) is { State: AgentActivityState.Chatting } chatActivity)
+            && _activityRegistry.Get(activity.AgentId) is { State: AgentActivityState.Chatting, ChatSessionId: { } sessionId } chatActivity)
         {
-            chatActivity.LastSeenUtc = DateTime.UtcNow;
+            using var scope = _serviceScopeFactory.CreateScope();
 
-            return Task.CompletedTask;
+            // A run can end without its step ending, for example when it is stopped while still queued.
+            if (await scope.ServiceProvider.GetRequiredService<ChatHistoryService>().HasOpenRunAsync(sessionId, activity.AgentId))
+            {
+                chatActivity.LastSeenUtc = DateTime.UtcNow;
+
+                return;
+            }
         }
 
-        return ReportActivityAsync(activity);
+        await ReportActivityAsync(activity);
     }
 
     public async Task ReportChatActivityAsync(

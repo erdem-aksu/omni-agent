@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using OmniAgent.Agents;
+using OmniAgent.Chats;
 using OmniAgent.Services;
 using Shouldly;
 using Volo.Abp.EventBus.Distributed;
@@ -18,9 +19,14 @@ public class AgentChatServiceActivityTests
     private readonly AgentActivityRegistry _activityRegistry = new();
     private readonly AgentChatService _chatService;
     private readonly Guid _agentId = Guid.NewGuid();
+    private readonly ChatHistoryService _historyService = Substitute.For<ChatHistoryService>(null, null, null, null, null);
 
     public AgentChatServiceActivityTests()
     {
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        scopeFactory.CreateScope().ServiceProvider.GetService(typeof(ChatHistoryService)).Returns(_historyService);
+        _historyService.HasOpenRunAsync(Arg.Any<Guid>(), _agentId).Returns(true);
+
         _chatService = new AgentChatService(
             Substitute.For<IHubContext<AgentHub>>(),
             new AgentConnectionManager(),
@@ -28,7 +34,7 @@ public class AgentChatServiceActivityTests
             new AgentChatStreamBatcher(_eventBus),
             _activityRegistry,
             new AutomationDispatchSignal(),
-            Substitute.For<IServiceScopeFactory>(),
+            scopeFactory,
             Substitute.For<ILogger<AgentChatService>>()
         );
     }
@@ -73,6 +79,17 @@ public class AgentChatServiceActivityTests
     {
         await _chatService.ReportChatActivityAsync(_agentId, Guid.NewGuid(), AgentActivityState.Chatting, "hello");
         await _chatService.ReportChatActivityAsync(_agentId, Guid.NewGuid(), AgentActivityState.Idle);
+
+        await _chatService.ReportAgentActivityAsync(CreateHeartbeat(AgentActivityState.Listening));
+
+        _activityRegistry.Get(_agentId).ShouldNotBeNull().State.ShouldBe(AgentActivityState.Listening);
+    }
+
+    [Fact]
+    public async Task A_heartbeat_should_report_the_agent_when_the_chat_run_ended_without_reporting_it()
+    {
+        await _chatService.ReportChatActivityAsync(_agentId, Guid.NewGuid(), AgentActivityState.Chatting, "hello");
+        _historyService.HasOpenRunAsync(Arg.Any<Guid>(), _agentId).Returns(false);
 
         await _chatService.ReportAgentActivityAsync(CreateHeartbeat(AgentActivityState.Listening));
 

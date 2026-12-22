@@ -20,17 +20,20 @@ public class ChatHistoryService : ITransientDependency
     private readonly IRepository<ChatSessionMessage, Guid> _messageRepository;
     private readonly IRepository<ChatSessionParticipant, Guid> _participantRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
+    private readonly IRepository<AutomationRun, Guid> _runRepository;
 
     public ChatHistoryService(
         IRepository<ChatSession, Guid> sessionRepository,
         IRepository<ChatSessionMessage, Guid> messageRepository,
         IRepository<ChatSessionParticipant, Guid> participantRepository,
-        IRepository<Agent, Guid> agentRepository)
+        IRepository<Agent, Guid> agentRepository,
+        IRepository<AutomationRun, Guid> runRepository)
     {
         _sessionRepository = sessionRepository;
         _messageRepository = messageRepository;
         _participantRepository = participantRepository;
         _agentRepository = agentRepository;
+        _runRepository = runRepository;
     }
 
     /// <summary>
@@ -170,6 +173,16 @@ public class ChatHistoryService : ITransientDependency
             .Where(x => x.ChatSessionId == sessionId && messageIds.Contains(x.Id) && x.DeliveredAt == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.DeliveredAt, DateTime.UtcNow));
     }
+
+    [UnitOfWork]
+    public virtual Task<bool> HasOpenRunAsync(Guid sessionId, Guid agentId) =>
+        _runRepository.AnyAsync(
+            x => x.ChatSessionId == sessionId
+                 && x.Steps.Any(s => s.TargetAgentId == agentId)
+                 && (x.Status == AutomationRunStatus.Pending
+                     || x.Status == AutomationRunStatus.Running
+                     || x.Status == AutomationRunStatus.Waiting)
+        );
 
     private async Task<bool> IsSessionAgentAsync(ChatSession session, Guid agentId) =>
         session.AgentId == agentId
