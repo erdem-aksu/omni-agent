@@ -211,13 +211,17 @@ public class AgentSupervisorJob : IAgentSupervisorJob, ITransientDependency
     {
         if (agent.Status == AgentStatus.Running && !_localAgentLauncher.HasTrackedWorker(agent.Id))
         {
-            if (RegisterFailedAttempt(agent))
+            if (_localAgentLauncher.TryStart(agent))
             {
-                agent.Status = AgentStatus.Error;
+                agent.FailedAttempts = 0;
                 return;
             }
 
-            _localAgentLauncher.TryStart(agent);
+            if (RegisterFailedAttempt(agent))
+            {
+                agent.Status = AgentStatus.Error;
+            }
+
             return;
         }
 

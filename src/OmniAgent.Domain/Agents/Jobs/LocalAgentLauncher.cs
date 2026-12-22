@@ -18,6 +18,7 @@ public class LocalAgentLauncher : ISingletonDependency, IDisposable
     private readonly ILogger<LocalAgentLauncher> _logger;
     private readonly IStringEncryptionService _stringEncryptionService;
     private readonly ConcurrentDictionary<Guid, Process> _processes = new();
+    private readonly object _sync = new();
 
     public LocalAgentLauncher(
         IConfiguration configuration,
@@ -47,153 +48,169 @@ public class LocalAgentLauncher : ISingletonDependency, IDisposable
             return false;
         }
 
-        if (_processes.TryGetValue(agent.Id, out var existing) && !existing.HasExited)
+        // The supervisor and the create/update jobs share this singleton, so only one of them may start a worker.
+        lock (_sync)
         {
-            _logger.LogInformation(
-                "Local agent worker for '{AgentName}' ({AgentId}) is already running with pid {Pid}",
-                agent.Name,
-                agent.Id,
-                existing.Id
-            );
-            return true;
-        }
+            if (_processes.TryGetValue(agent.Id, out var existing) && !existing.HasExited)
+            {
+                _logger.LogInformation(
+                    "Local agent worker for '{AgentName}' ({AgentId}) is already running with pid {Pid}",
+                    agent.Name,
+                    agent.Id,
+                    existing.Id
+                );
+                return true;
+            }
 
-        var adoptedPid = FindExistingWorkerPid(agent.Id);
-        if (adoptedPid != null)
-        {
+            var adoptedPid = FindExistingWorkerPid(agent.Id);
+            if (adoptedPid != null)
+            {
+                try
+                {
+                    var adoptedProcess = Process.GetProcessById(adoptedPid.Value);
+                    if (!adoptedProcess.HasExited)
+                    {
+                        TrackWorker(agent.Id, agent.Name, adoptedProcess);
+                        _logger.LogInformation(
+                            "Adopted existing local agent worker for '{AgentName}' ({AgentId}) with pid {Pid}",
+                            agent.Name,
+                            agent.Id,
+                            adoptedProcess.Id
+                        );
+                        return true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Failed to adopt existing local agent worker process {Pid}", adoptedPid.Value);
+                }
+            }
+
+            var target = ResolveTarget();
+            if (target == null)
+            {
+                _logger.LogWarning(
+                    "Local agent launcher could not find OmniAgent.Agent (looked for a source checkout and publish/agent). " +
+                    "Set LocalAgentLauncher:ProjectPath or LocalAgentLauncher:ExecutablePath in the server appsettings."
+                );
+                return false;
+            }
+
             try
             {
-                var adoptedProcess = Process.GetProcessById(adoptedPid.Value);
-                if (!adoptedProcess.HasExited)
+                var startInfo = new ProcessStartInfo
                 {
-                    _processes[agent.Id] = adoptedProcess;
-                    _logger.LogInformation(
-                        "Adopted existing local agent worker for '{AgentName}' ({AgentId}) with pid {Pid}",
-                        agent.Name,
-                        agent.Id,
-                        adoptedProcess.Id
-                    );
-                    return true;
+                    FileName = target.FileName,
+                    Arguments = BuildArguments(target, agent.Id),
+                    WorkingDirectory = target.WorkingDirectory,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+
+                startInfo.Environment["Agent__Id"] = agent.Id.ToString();
+                startInfo.Environment["Agent__Name"] = agent.Name;
+                startInfo.Environment["Agent__Version"] = agent.Version ?? string.Empty;
+                startInfo.Environment["Agent__ClientToken"] = AgentClientTokens.Issue(agent);
+
+                var nodeToken = GetNodeToken(agent);
+                if (!string.IsNullOrWhiteSpace(nodeToken))
+                {
+                    startInfo.Environment["Agent__NodeToken"] = nodeToken;
                 }
+
+                var process = Process.Start(startInfo)!;
+                TrackWorker(agent.Id, agent.Name, process);
+
+                var agentName = agent.Name;
+                process.OutputDataReceived += (_, e) =>
+                {
+                    if (!string.IsNullOrEmpty(e.Data))
+                    {
+                        _logger.LogInformation("[Agent worker {AgentName}] {Line}", agentName, e.Data);
+                    }
+                };
+                process.ErrorDataReceived += (_, e) =>
+                {
+                    if (!string.IsNullOrEmpty(e.Data))
+                    {
+                        _logger.LogWarning("[Agent worker {AgentName}] {Line}", agentName, e.Data);
+                    }
+                };
+
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+
+                _logger.LogInformation(
+                    "Started local agent worker for '{AgentName}' ({AgentId}) with pid {Pid} via {FileName}",
+                    agent.Name,
+                    agent.Id,
+                    process.Id,
+                    target.FileName
+                );
+
+                return true;
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Failed to adopt existing local agent worker process {Pid}", adoptedPid.Value);
+                _logger.LogWarning(ex, "Failed to start local agent worker for '{AgentName}' ({AgentId})", agent.Name, agent.Id);
+                return false;
             }
         }
+    }
 
-        var target = ResolveTarget();
-        if (target == null)
-        {
-            _logger.LogWarning(
-                "Local agent launcher could not find OmniAgent.Agent (looked for a source checkout and publish/agent). " +
-                "Set LocalAgentLauncher:ProjectPath or LocalAgentLauncher:ExecutablePath in the server appsettings."
-            );
-            return false;
-        }
+    internal void TrackWorker(Guid agentId, string agentName, Process process)
+    {
+        process.EnableRaisingEvents = true;
+        process.Exited += (_, _) => OnWorkerExited(agentId, agentName, process);
+        _processes[agentId] = process;
+    }
 
-        try
-        {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = target.FileName,
-                Arguments = BuildArguments(target, agent.Id),
-                WorkingDirectory = target.WorkingDirectory,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
+    internal void OnWorkerExited(Guid agentId, string agentName, Process process)
+    {
+        // A worker that was already replaced must not untrack the process that replaced it.
+        _processes.TryRemove(new KeyValuePair<Guid, Process>(agentId, process));
 
-            startInfo.Environment["Agent__Id"] = agent.Id.ToString();
-            startInfo.Environment["Agent__Name"] = agent.Name;
-            startInfo.Environment["Agent__Version"] = agent.Version ?? string.Empty;
-            startInfo.Environment["Agent__ClientToken"] = AgentClientTokens.Issue(agent);
-
-            var nodeToken = GetNodeToken(agent);
-            if (!string.IsNullOrWhiteSpace(nodeToken))
-            {
-                startInfo.Environment["Agent__NodeToken"] = nodeToken;
-            }
-
-            var process = Process.Start(startInfo)!;
-            process.EnableRaisingEvents = true;
-            _processes[agent.Id] = process;
-
-            var agentName = agent.Name;
-            process.OutputDataReceived += (_, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data))
-                {
-                    _logger.LogInformation("[Agent worker {AgentName}] {Line}", agentName, e.Data);
-                }
-            };
-            process.ErrorDataReceived += (_, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data))
-                {
-                    _logger.LogWarning("[Agent worker {AgentName}] {Line}", agentName, e.Data);
-                }
-            };
-            process.Exited += (_, _) =>
-            {
-                _processes.TryRemove(agent.Id, out _);
-                _logger.LogInformation(
-                    "Local agent worker for '{AgentName}' ({AgentId}) exited with code {ExitCode}",
-                    agentName,
-                    agent.Id,
-                    process.ExitCode
-                );
-            };
-
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-
-            _logger.LogInformation(
-                "Started local agent worker for '{AgentName}' ({AgentId}) with pid {Pid} via {FileName}",
-                agent.Name,
-                agent.Id,
-                process.Id,
-                target.FileName
-            );
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to start local agent worker for '{AgentName}' ({AgentId})", agent.Name, agent.Id);
-            return false;
-        }
+        _logger.LogInformation(
+            "Local agent worker for '{AgentName}' ({AgentId}) exited with code {ExitCode}",
+            agentName,
+            agentId,
+            process.ExitCode
+        );
     }
 
     public bool TryStop(Guid agentId)
     {
-        var stopped = false;
-
-        if (_processes.TryRemove(agentId, out var process))
+        lock (_sync)
         {
-            stopped = KillProcess(process);
-        }
+            var stopped = false;
 
-        if (!IsEnabled)
-        {
+            if (_processes.TryRemove(agentId, out var process))
+            {
+                stopped = KillProcess(process);
+            }
+
+            if (!IsEnabled)
+            {
+                return stopped;
+            }
+
+            foreach (var pid in FindExistingWorkerPids(agentId))
+            {
+                try
+                {
+                    using var existingProcess = Process.GetProcessById(pid);
+                    stopped |= KillProcess(existingProcess);
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+
             return stopped;
         }
-
-        foreach (var pid in FindExistingWorkerPids(agentId))
-        {
-            try
-            {
-                using var existingProcess = Process.GetProcessById(pid);
-                stopped |= KillProcess(existingProcess);
-            }
-            catch
-            {
-                // ignore
-            }
-        }
-
-        return stopped;
     }
 
     private bool KillProcess(Process process)
@@ -228,28 +245,34 @@ public class LocalAgentLauncher : ISingletonDependency, IDisposable
 
     public void Dispose()
     {
-        foreach (var process in _processes.Values)
+        lock (_sync)
         {
-            try
+            foreach (var process in _processes.Values)
             {
-                if (!process.HasExited)
+                try
                 {
-                    process.Kill(entireProcessTree: true);
+                    if (!process.HasExited)
+                    {
+                        process.Kill(entireProcessTree: true);
+                    }
+                }
+                catch
+                {
+                    // ignore
                 }
             }
-            catch
-            {
-                // ignore
-            }
-        }
 
-        _processes.Clear();
+            _processes.Clear();
+        }
     }
 
     public bool TryRestart(Agent agent)
     {
-        TryStop(agent.Id);
-        return TryStart(agent);
+        lock (_sync)
+        {
+            TryStop(agent.Id);
+            return TryStart(agent);
+        }
     }
 
     private string? GetNodeToken(Agent agent)
@@ -259,24 +282,27 @@ public class LocalAgentLauncher : ISingletonDependency, IDisposable
             return null;
         }
 
-        try
+        if (!string.IsNullOrEmpty(agent.Node.Token))
         {
-            if (string.IsNullOrEmpty(agent.Node.Token))
+            try
             {
-                var token = NodeTokens.Generate();
-                agent.Node.Token = _stringEncryptionService.Encrypt(token);
-                agent.Node.TokenHash = NodeTokens.Hash(token);
-
-                return token;
+                return _stringEncryptionService.Decrypt(agent.Node.Token);
             }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to decrypt the node token of agent {AgentId}; issuing a new one",
+                    agent.Id
+                );
+            }
+        }
 
-            return _stringEncryptionService.Decrypt(agent.Node.Token);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to decrypt node token for agent {AgentId}", agent.Id);
-            return null;
-        }
+        var token = NodeTokens.Generate();
+        agent.Node.Token = _stringEncryptionService.Encrypt(token);
+        agent.Node.TokenHash = NodeTokens.Hash(token);
+
+        return token;
     }
 
     private sealed record LaunchTarget(string FileName, string Arguments, string WorkingDirectory, string ArgumentSeparator);

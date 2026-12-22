@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -353,6 +354,24 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
         agent.ContainerId = null;
         agent.FailedAttempts = 2;
         await AgentRepository.UpdateAsync(agent, autoSave: true);
+
+        await ServiceProvider.GetRequiredService<IAgentSupervisorJob>().ExecuteAsync();
+
+        (await AgentRepository.GetAsync(agent.Id)).FailedAttempts.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Supervisor_Should_Not_Count_A_Started_Local_Worker_As_A_Failed_Attempt()
+    {
+        var node = await CreateNodeAsync();
+        var agent = await CreateAgentAsync(node.Id);
+
+        agent.ContainerId = null;
+        await AgentRepository.UpdateAsync(agent, autoSave: true);
+
+        var configuration = ServiceProvider.GetRequiredService<IConfiguration>();
+        configuration["LocalAgentLauncher:Enabled"] = "true";
+        configuration["LocalAgentLauncher:ExecutablePath"] = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
 
         await ServiceProvider.GetRequiredService<IAgentSupervisorJob>().ExecuteAsync();
 
