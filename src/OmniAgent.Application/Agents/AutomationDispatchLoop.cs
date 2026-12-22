@@ -335,7 +335,17 @@ public class AutomationDispatchLoop : ITransientDependency
 
             // Parallel automations dispatch every step whose dependencies are already satisfied; the
             // sequential mode keeps one step in flight per run so order and error policy stay exact.
-            var stepsToClaim = automation?.StepMode == StepExecutionMode.Parallel ? readySteps : [readySteps[0]];
+            var isParallel = automation?.StepMode == StepExecutionMode.Parallel;
+            var stepsToClaim = isParallel ? readySteps : [readySteps[0]];
+
+            // Parallel steps run at the same time, so they share what is left of the run budget
+            // instead of each one being allowed to spend all of it.
+            var budgetSlots = isParallel
+                ? run.Steps.Count(x => x.Status is AutomationStepStatus.Dispatched or AutomationStepStatus.Running)
+                  + stepsToClaim.Count
+                : 0;
+            var remainingTokens = run.MaxTokens is { } maxTokens ? maxTokens - (run.TokensUsed ?? 0) : (long?) null;
+            var remainingToolCalls = run.MaxToolCalls is { } maxToolCalls ? maxToolCalls - run.ToolCallCount : (int?) null;
 
             foreach (var step in stepsToClaim)
             {
@@ -389,8 +399,28 @@ public class AutomationDispatchLoop : ITransientDependency
                     continue;
                 }
 
+                long? stepMaxTokens = null;
+                int? stepMaxToolCalls = null;
+
+                if (budgetSlots > 0 && !step.IsCompensation)
+                {
+                    if (remainingTokens is { } tokens)
+                    {
+                        stepMaxTokens = Math.Max(0, tokens / budgetSlots);
+                        remainingTokens = tokens - stepMaxTokens;
+                    }
+
+                    if (remainingToolCalls is { } toolCalls)
+                    {
+                        stepMaxToolCalls = Math.Max(0, toolCalls / budgetSlots);
+                        remainingToolCalls = toolCalls - stepMaxToolCalls;
+                    }
+
+                    budgetSlots--;
+                }
+
                 runIdsToMarkRunning.Add(run.Id);
-                claimed.Add(new ClaimedStep(run, step, CreateDispatch(run, step, automation, now)));
+                claimed.Add(new ClaimedStep(run, step, CreateDispatch(run, step, automation, now, stepMaxTokens, stepMaxToolCalls)));
             }
         }
 
@@ -1060,7 +1090,9 @@ public class AutomationDispatchLoop : ITransientDependency
         AutomationRun run,
         AutomationStepRun step,
         Automation? automation,
-        DateTime now)
+        DateTime now,
+        long? maxTokens = null,
+        int? maxToolCalls = null)
     {
         var remainingSeconds = (int) Math.Max(1, (run.DeadlineUtc - now).TotalSeconds);
         var loop = AutomationLoopState.Parse(run.LoopState);
@@ -1117,7 +1149,7 @@ public class AutomationDispatchLoop : ITransientDependency
             RunId = step.AgentRunId,
             ParentRunId = run.Id,
             Step = MapStep(step.Step),
-            Automation = MapAutomation(run, step, automation),
+            Automation = MapAutomation(run, step, automation, maxTokens, maxToolCalls),
             TriggerEventName = run.TriggerEventName,
             TriggerEventData = run.TriggerEventData,
             TriggerParameters = run.TriggerParameters,
@@ -1137,7 +1169,12 @@ public class AutomationDispatchLoop : ITransientDependency
 
     // The agent enforces the limits per step, so it gets what is left of the run budget. A compensation
     // keeps the full limits because it still runs when the failed step spent the budget.
-    private static AutomationDto MapAutomation(AutomationRun run, AutomationStepRun step, Automation? automation) =>
+    private static AutomationDto MapAutomation(
+        AutomationRun run,
+        AutomationStepRun step,
+        Automation? automation,
+        long? maxTokens = null,
+        int? maxToolCalls = null) =>
         new()
         {
             Id = automation?.Id ?? run.ChatSessionId ?? run.Id,
@@ -1151,8 +1188,8 @@ public class AutomationDispatchLoop : ITransientDependency
             ContinueOnStepFailure = automation?.ContinueOnStepFailure ?? false,
             MaxRetries = automation?.MaxRetries ?? 0,
             Timeout = automation?.Timeout,
-            MaxTokens = step.IsCompensation ? run.MaxTokens : run.MaxTokens - (run.TokensUsed ?? 0),
-            MaxToolCalls = step.IsCompensation ? run.MaxToolCalls : run.MaxToolCalls - run.ToolCallCount,
+            MaxTokens = step.IsCompensation ? run.MaxTokens : maxTokens ?? run.MaxTokens - (run.TokensUsed ?? 0),
+            MaxToolCalls = step.IsCompensation ? run.MaxToolCalls : maxToolCalls ?? run.MaxToolCalls - run.ToolCallCount,
             MaxModelRequestsPerStep = run.MaxModelRequestsPerStep,
             MaxConsecutiveFailures = automation?.MaxConsecutiveFailures,
             IsActive = true,

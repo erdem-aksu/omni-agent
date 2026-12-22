@@ -513,6 +513,37 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
     }
 
     [Fact]
+    public async Task Parallel_mode_should_share_the_remaining_budget_between_steps()
+    {
+        var agents = await CreateAgentsAsync(2);
+        var first = Step(1);
+        first.TargetAgentId = agents[0].Id;
+        var second = Step(2);
+        second.TargetAgentId = agents[1].Id;
+        var automation = await CreateAutomationAsync(agents[0].Id, null, null, first, second);
+
+        automation.StepMode = StepExecutionMode.Parallel;
+        await WithUnitOfWorkAsync(() => Automations.UpdateAsync(automation, autoSave: true));
+
+        var run = (await StartRunAsync(automation))!;
+
+        await SetRunAsync(
+            run.Id,
+            x =>
+            {
+                x.MaxTokens = 10;
+                x.MaxToolCalls = 5;
+            }
+        );
+
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.Count.ShouldBe(2);
+        Dispatcher.Dispatched.Select(x => x.Automation.MaxTokens).OrderBy(x => x).ShouldBe(new long?[] { 5, 5 });
+        Dispatcher.Dispatched.Select(x => x.Automation.MaxToolCalls).OrderBy(x => x).ShouldBe(new int?[] { 2, 3 });
+    }
+
+    [Fact]
     public async Task Parallel_mode_should_claim_a_dependent_step_only_after_its_dependency_completes()
     {
         var agents = await CreateAgentsAsync(1);
