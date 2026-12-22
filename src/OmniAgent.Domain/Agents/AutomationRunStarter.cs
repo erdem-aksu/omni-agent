@@ -17,6 +17,7 @@ namespace OmniAgent.Agents;
 public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 {
     private const string ChatEventName = "ChatMessageReceived";
+    private const int AgentLookupChunkSize = 1000;
 
     private readonly IRepository<AutomationRun, Guid> _automationRunRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
@@ -43,6 +44,27 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
 
     public async Task<AutomationRun?> StartAsync(AutomationRunStartInput input) =>
         (await TryStartAsync(input)).Run;
+
+    public async Task<List<AutomationRunStartResult>> TryStartManyAsync(IReadOnlyList<AutomationRunStartInput> inputs)
+    {
+        if (inputs.Count == 0)
+        {
+            return [];
+        }
+
+        using var unitOfWork = inputs.Any(x => x.CommitImmediately) ? _unitOfWorkManager.Begin(requiresNew: true) : null;
+        var results = await StartManyCoreAsync(
+            inputs,
+            inputs.Select(x => x.Automation.IsBuiltIn ? (Guid?) null : x.Automation.Id).ToList()
+        );
+
+        if (unitOfWork != null)
+        {
+            await unitOfWork.CompleteAsync();
+        }
+
+        return results;
+    }
 
     public async Task<AutomationRunStartResult> TryStartAsync(AutomationRunStartInput input)
     {
@@ -93,63 +115,110 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         return result.Run;
     }
 
-    private async Task<AutomationRunStartResult> StartCoreAsync(AutomationRunStartInput input, Guid? automationId)
+    private async Task<AutomationRunStartResult> StartCoreAsync(AutomationRunStartInput input, Guid? automationId) =>
+        (await StartManyCoreAsync([input], [automationId]))[0];
+
+    private async Task<List<AutomationRunStartResult>> StartManyCoreAsync(
+        IReadOnlyList<AutomationRunStartInput> inputs,
+        IReadOnlyList<Guid?> automationIds)
     {
-        var automation = input.Automation;
         var now = _clock.Now;
-        var steps = automation.Steps.OrderBy(x => x.Order).Take(AgentRunLimits.MaxSteps).ToList();
+        var results = new AutomationRunStartResult[inputs.Count];
+        var candidates = new List<(int Index, List<AutomationStep> Steps, Dictionary<int, Guid?> Targets)>();
 
-        if (steps.Count == 0)
+        for (var index = 0; index < inputs.Count; index++)
         {
-            _logger.LogWarning("Automation {AutomationId} was not queued because it has no steps", automation.Id);
+            var automation = inputs[index].Automation;
+            var steps = automation.Steps.OrderBy(x => x.Order).Take(AgentRunLimits.MaxSteps).ToList();
 
-            return AutomationRunStartResult.Failed(AutomationRunStartFailureReason.NoSteps);
+            if (steps.Count == 0)
+            {
+                _logger.LogWarning("Automation {AutomationId} was not queued because it has no steps", automation.Id);
+                results[index] = AutomationRunStartResult.Failed(AutomationRunStartFailureReason.NoSteps);
+
+                continue;
+            }
+
+            var targets = ResolveStepTargets(steps);
+
+            if (targets.Any(x => x.Value == null))
+            {
+                _logger.LogWarning(
+                    "Automation {AutomationId} was not queued because it has no target agent for every step",
+                    automation.Id
+                );
+                results[index] = AutomationRunStartResult.Failed(AutomationRunStartFailureReason.MissingTargetAgent);
+
+                continue;
+            }
+
+            candidates.Add((index, steps, targets));
         }
 
-        var targets = ResolveStepTargets(steps);
+        var agents = await GetAgentsAsync(
+            candidates.SelectMany(x => x.Targets.Values.OfType<Guid>()).Distinct().ToList()
+        );
+        var runs = new List<AutomationRun>(candidates.Count);
 
-        if (targets.Any(x => x.Value == null))
+        foreach (var (index, steps, targets) in candidates)
         {
-            _logger.LogWarning(
-                "Automation {AutomationId} was not queued because it has no target agent for every step",
-                automation.Id
-            );
+            var input = inputs[index];
+            var automation = input.Automation;
+            var targetIds = targets.Values.OfType<Guid>().Distinct().ToList();
 
-            return AutomationRunStartResult.Failed(AutomationRunStartFailureReason.MissingTargetAgent);
+            if (targetIds.Any(x => !agents.ContainsKey(x)))
+            {
+                _logger.LogWarning("Automation {AutomationId} targets an agent that no longer exists", automation.Id);
+                results[index] = AutomationRunStartResult.Failed(AutomationRunStartFailureReason.TargetAgentNotFound);
+
+                continue;
+            }
+
+            try
+            {
+                await _targetAccessChecker.CheckAsync(automation.UserId, targetIds);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Automation {AutomationId} was not queued because its owner cannot run a target agent",
+                    automation.Id
+                );
+                results[index] = AutomationRunStartResult.Failed(
+                    AutomationRunStartFailureReason.OwnerCannotAccessTargetAgent
+                );
+
+                continue;
+            }
+
+            var run = CreateRun(input, automation, steps, targets, agents, now, automationIds[index]);
+
+            runs.Add(run);
+            results[index] = AutomationRunStartResult.Started(run);
         }
 
-        var targetIds = targets.Values.OfType<Guid>().Distinct().ToList();
-        var agents = targetIds.Count == 0
-            ? new Dictionary<Guid, Agent>()
-            : (await _agentRepository.GetListAsync(x => targetIds.Contains(x.Id))).ToDictionary(x => x.Id);
-
-        if (targetIds.Any(x => !agents.ContainsKey(x)))
+        if (runs.Count > 0)
         {
-            _logger.LogWarning("Automation {AutomationId} targets an agent that no longer exists", automation.Id);
-
-            return AutomationRunStartResult.Failed(AutomationRunStartFailureReason.TargetAgentNotFound);
+            await _automationRunRepository.InsertManyAsync(runs, autoSave: true);
         }
 
-        try
+        return [..results];
+    }
+
+    private async Task<Dictionary<Guid, Agent>> GetAgentsAsync(List<Guid> targetIds)
+    {
+        var agents = new Dictionary<Guid, Agent>();
+
+        foreach (var chunk in targetIds.Chunk(AgentLookupChunkSize))
         {
-            await _targetAccessChecker.CheckAsync(automation.UserId, targetIds);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Automation {AutomationId} was not queued because its owner cannot run a target agent",
-                automation.Id
-            );
-
-            return AutomationRunStartResult.Failed(AutomationRunStartFailureReason.OwnerCannotAccessTargetAgent);
+            foreach (var agent in await _agentRepository.GetListAsync(x => chunk.Contains(x.Id)))
+            {
+                agents[agent.Id] = agent;
+            }
         }
 
-        var run = CreateRun(input, automation, steps, targets, agents, now, automationId);
-
-        await _automationRunRepository.InsertAsync(run, autoSave: true);
-
-        return AutomationRunStartResult.Started(run);
+        return agents;
     }
 
     private static Automation CreateChatAutomation(ChatRunStartInput input, Agent agent) =>

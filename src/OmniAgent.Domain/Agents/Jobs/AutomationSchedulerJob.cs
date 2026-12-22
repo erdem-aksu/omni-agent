@@ -120,7 +120,7 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
             .NotCacheable()
         );
 
-        var createdRunCount = 0;
+        var starts = new List<AutomationRunStartInput>(due.Count);
 
         foreach (var automation in due)
         {
@@ -152,7 +152,7 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
                 continue;
             }
 
-            var run = await _runStarter.StartAsync(
+            starts.Add(
                 new AutomationRunStartInput
                 {
                     Automation = automation,
@@ -160,16 +160,13 @@ public class AutomationSchedulerJob : IAutomationSchedulerJob, ITransientDepende
                     CommitImmediately = false
                 }
             );
-
-            if (run != null)
-            {
-                createdRunCount++;
-            }
         }
+
+        var results = await _runStarter.TryStartManyAsync(starts);
 
         await unitOfWork.CompleteAsync();
 
-        return (due.Count, createdRunCount);
+        return (due.Count, results.Count(x => x.Run != null));
     }
 
     // The cadence stays anchored to the planned time: a backlog only delays the run, it does not shift the

@@ -52,6 +52,53 @@ public class AutomationRunSchedulerTests : AutomationRunTestBase
     }
 
     [Fact]
+    public async Task Scheduler_should_queue_the_other_due_automations_when_one_cannot_start()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var dueTime = DateTime.UtcNow.AddMinutes(-1);
+        var interval = new DateTimeExpression(TimeSpan.FromMinutes(5));
+        var first = await CreateAutomationAsync(agents[0].Id, dueTime, interval, Step(1));
+        var failing = await CreateAutomationAsync(agents[0].Id, dueTime, interval);
+        var last = await CreateAutomationAsync(agents[0].Id, dueTime, interval, Step(1));
+
+        await RunSchedulerAsync();
+
+        (await GetRunsForAutomationAsync(first.Id)).ShouldHaveSingleItem();
+        (await GetRunsForAutomationAsync(failing.Id)).ShouldBeEmpty();
+        (await GetRunsForAutomationAsync(last.Id)).ShouldHaveSingleItem();
+
+        var storedFailing = await WithUnitOfWorkAsync(() => Automations.GetAsync(failing.Id));
+
+        storedFailing.LastExecution.ShouldNotBeNull();
+        storedFailing.NextExecution.ShouldNotBeNull();
+        storedFailing.NextExecution.Value.ShouldBeGreaterThan(DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task Starter_should_start_many_runs_and_report_each_input_in_order()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var ok = await CreateAutomationAsync(agents[0].Id, null, null, Step(1));
+        var noSteps = await CreateAutomationAsync(agents[0].Id);
+
+        var results = await WithUnitOfWorkAsync(
+            () => ServiceProvider.GetRequiredService<IAutomationRunStarter>()
+                .TryStartManyAsync(
+                    [
+                        new AutomationRunStartInput { Automation = noSteps, TriggerType = AutomationType.Manual },
+                        new AutomationRunStartInput { Automation = ok, TriggerType = AutomationType.Manual }
+                    ]
+                )
+        );
+
+        results.Count.ShouldBe(2);
+        results[0].Run.ShouldBeNull();
+        results[0].FailureReason.ShouldBe(AutomationRunStartFailureReason.NoSteps);
+        results[1].Run.ShouldNotBeNull();
+        (await GetRunsForAutomationAsync(ok.Id)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task Scheduler_should_compensate_a_missed_run_once_and_resume_the_cadence()
     {
         var agents = await CreateAgentsAsync(1);
