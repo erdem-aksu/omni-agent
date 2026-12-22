@@ -51,32 +51,32 @@ public class AgentModelAppService : OmniAgentAppService, IAgentModelAppService
 
             if (dto.ModelConfig.Type == entity.ModelConfig.Type)
             {
-                dto.ModelConfig.ApiKey = string.IsNullOrEmpty(dto.ModelConfig.ApiKey) ? _stringEncryptionService.Decrypt(entity.ModelConfig.ApiKey) : dto.ModelConfig.ApiKey;
-                dto.ModelConfig.ApiSecret = string.IsNullOrEmpty(dto.ModelConfig.ApiSecret) ? _stringEncryptionService.Decrypt(entity.ModelConfig.ApiSecret) : dto.ModelConfig.ApiSecret;
+                dto.ModelConfig.ApiKey = ResolveSecret(dto.ModelConfig.ApiKey, entity.ModelConfig.ApiKey);
+                dto.ModelConfig.ApiSecret = ResolveSecret(dto.ModelConfig.ApiSecret, entity.ModelConfig.ApiSecret);
             }
 
             if (dto.ModelConfig.ImageType == entity.ModelConfig.ImageType)
             {
-                dto.ModelConfig.ImageApiKey = string.IsNullOrEmpty(dto.ModelConfig.ImageApiKey) ? _stringEncryptionService.Decrypt(entity.ModelConfig.ImageApiKey) : dto.ModelConfig.ImageApiKey;
-                dto.ModelConfig.ImageApiSecret = string.IsNullOrEmpty(dto.ModelConfig.ImageApiSecret) ? _stringEncryptionService.Decrypt(entity.ModelConfig.ImageApiSecret) : dto.ModelConfig.ImageApiSecret;
+                dto.ModelConfig.ImageApiKey = ResolveSecret(dto.ModelConfig.ImageApiKey, entity.ModelConfig.ImageApiKey);
+                dto.ModelConfig.ImageApiSecret = ResolveSecret(dto.ModelConfig.ImageApiSecret, entity.ModelConfig.ImageApiSecret);
             }
 
             if (dto.ModelConfig.VideoType == entity.ModelConfig.VideoType)
             {
-                dto.ModelConfig.VideoApiKey = string.IsNullOrEmpty(dto.ModelConfig.VideoApiKey) ? _stringEncryptionService.Decrypt(entity.ModelConfig.VideoApiKey) : dto.ModelConfig.VideoApiKey;
-                dto.ModelConfig.VideoApiSecret = string.IsNullOrEmpty(dto.ModelConfig.VideoApiSecret) ? _stringEncryptionService.Decrypt(entity.ModelConfig.VideoApiSecret) : dto.ModelConfig.VideoApiSecret;
+                dto.ModelConfig.VideoApiKey = ResolveSecret(dto.ModelConfig.VideoApiKey, entity.ModelConfig.VideoApiKey);
+                dto.ModelConfig.VideoApiSecret = ResolveSecret(dto.ModelConfig.VideoApiSecret, entity.ModelConfig.VideoApiSecret);
             }
 
             if (dto.ModelConfig.AudioType == entity.ModelConfig.AudioType)
             {
-                dto.ModelConfig.AudioApiKey = string.IsNullOrEmpty(dto.ModelConfig.AudioApiKey) ? _stringEncryptionService.Decrypt(entity.ModelConfig.AudioApiKey) : dto.ModelConfig.AudioApiKey;
-                dto.ModelConfig.AudioApiSecret = string.IsNullOrEmpty(dto.ModelConfig.AudioApiSecret) ? _stringEncryptionService.Decrypt(entity.ModelConfig.AudioApiSecret) : dto.ModelConfig.AudioApiSecret;
+                dto.ModelConfig.AudioApiKey = ResolveSecret(dto.ModelConfig.AudioApiKey, entity.ModelConfig.AudioApiKey);
+                dto.ModelConfig.AudioApiSecret = ResolveSecret(dto.ModelConfig.AudioApiSecret, entity.ModelConfig.AudioApiSecret);
             }
 
             if (dto.ModelConfig.EmbeddingType == entity.ModelConfig.EmbeddingType)
             {
-                dto.ModelConfig.EmbeddingApiKey = string.IsNullOrEmpty(dto.ModelConfig.EmbeddingApiKey) ? _stringEncryptionService.Decrypt(entity.ModelConfig.EmbeddingApiKey) : dto.ModelConfig.EmbeddingApiKey;
-                dto.ModelConfig.EmbeddingApiSecret = string.IsNullOrEmpty(dto.ModelConfig.EmbeddingApiSecret) ? _stringEncryptionService.Decrypt(entity.ModelConfig.EmbeddingApiSecret) : dto.ModelConfig.EmbeddingApiSecret;
+                dto.ModelConfig.EmbeddingApiKey = ResolveSecret(dto.ModelConfig.EmbeddingApiKey, entity.ModelConfig.EmbeddingApiKey);
+                dto.ModelConfig.EmbeddingApiSecret = ResolveSecret(dto.ModelConfig.EmbeddingApiSecret, entity.ModelConfig.EmbeddingApiSecret);
             }
         }
 
@@ -154,6 +154,9 @@ public class AgentModelAppService : OmniAgentAppService, IAgentModelAppService
 
         return availableFunctions;
     }
+
+    private string? ResolveSecret(string? value, string? storedValue) =>
+        string.IsNullOrEmpty(value) ? _stringEncryptionService.Decrypt(storedValue) : value;
 
     [Authorize]
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
