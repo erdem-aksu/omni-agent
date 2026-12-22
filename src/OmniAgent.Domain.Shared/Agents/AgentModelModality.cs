@@ -1,7 +1,9 @@
 using System;
+using OmniAgent.Localization;
 
 namespace OmniAgent.Agents;
 
+[DisableLocalization]
 [Flags]
 public enum AgentModelModality
 {

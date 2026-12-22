@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.Serialization;
@@ -18,28 +17,6 @@ public static class EnumExtensions
         var enumMember = field?.GetCustomAttribute<EnumMemberAttribute>(false);
 
         return enumMember?.Value ?? field?.Name ?? enumVal.ToString();
-    }
-
-    public static string GetDisplayName(this Enum enumVal)
-    {
-        var field = enumVal.GetType().GetField(enumVal.ToString());
-
-        var display = field?.GetCustomAttribute<DisplayAttribute>(false);
-        var displayDescription = display?.GetDescription();
-        
-        if (!string.IsNullOrEmpty(displayDescription))
-        {
-            return displayDescription;
-        }
-
-        var enumMember = field?.GetCustomAttribute<EnumMemberAttribute>(false);
-
-        if (enumMember?.Value != null)
-        {
-            return enumMember.Value;
-        }
-
-        return field?.Name ?? enumVal.ToString();
     }
 
     public static string GetLocalizedName(this Enum enumVal, IStringLocalizer localizer)

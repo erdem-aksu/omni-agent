@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using OmniAgent.Localization;
 using Volo.Abp.Localization;
 
 namespace OmniAgent.Agents.Plugins;
@@ -17,6 +18,7 @@ public class AgentPluginUiActionDefinition
     public Func<IAgentPlugin, Task<string?>>? ActionFactory { get; init; }
 }
 
+[DisableLocalization]
 public enum PluginUiActionType
 {
     Redirect,

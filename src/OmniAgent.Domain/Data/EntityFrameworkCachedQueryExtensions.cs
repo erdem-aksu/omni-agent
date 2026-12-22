@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Reflection;
+using OmniAgent.Localization;
 
 namespace OmniAgent.Data;
 
@@ -143,6 +144,7 @@ public static class EntityFrameworkCachedQueryExtensions
     }
 }
 
+[DisableLocalization]
 public enum CacheExpirationMode
 {
     Absolute,

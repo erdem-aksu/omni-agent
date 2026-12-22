@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -12,6 +11,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using OmniAgent.Localization;
 using Volo.Abp.DependencyInjection;
 
 namespace OmniAgent.TranslationExtractor;
@@ -151,10 +151,13 @@ public class TranslationExtractorService : ITransientDependency
                 }
             }
 
-            foreach (var key in translationTexts.Keys.Where(key => !extractedTexts.Contains(key)))
+            if (_configuration.GetValue<bool>("RemoveUnusedKeys"))
             {
-                _logger.LogInformation("Text removed: {Key}", key);
-                translationTexts.Remove(key);
+                foreach (var key in translationTexts.Keys.Where(key => !extractedTexts.Contains(key)))
+                {
+                    _logger.LogInformation("Text removed: {Key}", key);
+                    translationTexts.Remove(key);
+                }
             }
 
             translationTexts = translationTexts
@@ -206,26 +209,9 @@ public class TranslationExtractorService : ITransientDependency
 
         var keys = new List<string>();
 
-        foreach (var enumType in enumTypes)
+        foreach (var enumType in enumTypes.Where(x => !x.IsDefined(typeof(DisableLocalizationAttribute), false)))
         {
-            foreach (var enumValue in Enum.GetValues(enumType))
-            {
-                var field = enumType.GetField(enumValue.ToString() ?? string.Empty);
-
-                if (field == null)
-                {
-                    continue;
-                }
-
-                var display = field.GetCustomAttribute<DisplayAttribute>(false);
-
-                if (display == null)
-                {
-                    continue;
-                }
-
-                keys.Add($"Enum:{enumType.Name}.{field.Name}");
-            }
+            keys.AddRange(Enum.GetNames(enumType).Select(name => $"Enum:{enumType.Name}.{name}"));
         }
 
         return keys;

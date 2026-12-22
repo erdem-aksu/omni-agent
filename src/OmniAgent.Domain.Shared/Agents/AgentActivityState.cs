@@ -1,5 +1,8 @@
+using OmniAgent.Localization;
+
 namespace OmniAgent.Agents;
 
+[DisableLocalization]
 public enum AgentActivityState
 {
     Unknown = 0,

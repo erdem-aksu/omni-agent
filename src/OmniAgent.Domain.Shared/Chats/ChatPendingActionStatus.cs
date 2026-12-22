@@ -1,5 +1,8 @@
+using OmniAgent.Localization;
+
 namespace OmniAgent.Chats;
 
+[DisableLocalization]
 public enum ChatPendingActionStatus
 {
     Pending = 0,
