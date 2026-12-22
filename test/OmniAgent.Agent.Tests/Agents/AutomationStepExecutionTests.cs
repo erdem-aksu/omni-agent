@@ -122,6 +122,53 @@ public class AutomationStepExecutionTests
     }
 
     [Fact]
+    public async Task Non_boolean_ai_condition_answer_should_be_retried_before_failing_the_step()
+    {
+        var attempts = 0;
+        var builder = Kernel.CreateBuilder();
+        builder.Services.AddSingleton<IChatCompletionService>(
+            new FlakyChatCompletionService(
+                () => ++attempts == 1 ? "maybe" : "true"
+            )
+        );
+        var kernel = builder.Build();
+        kernel.ImportPluginFromFunctions("Local", [Tool("Echo", () => Record("ran"))]);
+        var step = Step(1, "Echo");
+        step.IsConditionAIAssisted = true;
+        step.Condition = "the previous step succeeded";
+        var automation = CreateAutomation(step);
+        automation.MaxRetries = 1;
+        var context = CreateContext(kernel, automation);
+
+        var result = await _engine.ExecuteStepAsync(context, automation.Steps[0]);
+
+        result.Success.ShouldBeTrue();
+        attempts.ShouldBe(2);
+        _calls.ShouldBe(["ran"]);
+    }
+
+    [Fact]
+    public async Task Non_boolean_ai_condition_answer_should_fail_the_step_with_a_clear_reason()
+    {
+        var builder = Kernel.CreateBuilder();
+        builder.Services.AddSingleton<IChatCompletionService>(new FlakyChatCompletionService(() => "maybe"));
+        var kernel = builder.Build();
+        kernel.ImportPluginFromFunctions("Local", [Tool("Echo", () => Record("ran"))]);
+        var step = Step(1, "Echo");
+        step.IsConditionAIAssisted = true;
+        step.Condition = "the previous step succeeded";
+        var context = CreateContext(kernel, CreateAutomation(step));
+
+        var result = await _engine.ExecuteStepAsync(context, context.Automation.Steps[0]);
+
+        result.Success.ShouldBeFalse();
+        var errorMessage = result.ErrorMessage.ShouldNotBeNull();
+        errorMessage.ShouldContain("the previous step succeeded");
+        errorMessage.ShouldContain("instead of true or false");
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Unmet_condition_should_skip_the_step()
     {
         var kernel = CreateKernel(Tool("Echo", () => Record("ran")));

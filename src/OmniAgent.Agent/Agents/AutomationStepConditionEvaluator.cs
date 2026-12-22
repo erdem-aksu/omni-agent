@@ -174,11 +174,18 @@ public class AutomationStepConditionEvaluator : ITransientDependency
 
             context.TotalAIInteractions++;
 
-            var responseText = response.Content?.Trim() ?? "false";
-            return bool.TryParse(responseText, out var result) && result;
+            var responseText = response.Content?.Trim().Trim('.', '!', '"', '*', '`', '\'');
+            if (!bool.TryParse(responseText, out var result))
+            {
+                throw new AutomationConditionException(
+                    $"Condition '{step.Condition}' could not be evaluated: the AI answered '{responseText}' instead of true or false."
+                );
+            }
+
+            return result;
         }
         // An HTTP timeout also surfaces as a cancellation, so only the caller's own one passes through.
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is not AutomationConditionException)
         {
             throw new AutomationConditionException($"Condition '{step.Condition}' could not be evaluated: {ex.Message}", ex);
         }
