@@ -142,27 +142,17 @@ public class AgentRealTimeListenerManager : ITransientDependency
     {
         try
         {
-            var accessToken = await _authenticationService.GetAccessTokenAsync(_identityClientOptions.IdentityClients.GetOrDefault("Default")!);
-
             _hubConnection = new HubConnectionBuilder()
                 .WithUrl(
                     _configuration["RemoteServices:Default:BaseUrl"]?.RemovePostFix("/") + _configuration["App:AgentHubPath"]?.EnsureStartsWith('/') + $"?agentId={Worker.Agent.Id}",
                     options =>
                     {
-                        options.AccessTokenProvider = () => Task.FromResult(accessToken)!;
+                        options.AccessTokenProvider = () => _authenticationService.GetAccessTokenAsync(_identityClientOptions.IdentityClients.GetOrDefault("Default")!)!;
                         options.Headers[AgentClientConsts.HeaderName] = _configuration["Agent:ClientToken"] ?? string.Empty;
                     }
                 )
                 .WithAutomaticReconnect([TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1)])
                 .Build();
-
-            _hubConnection.Reconnecting += _ =>
-            {
-                // The in-flight step results can no longer reach the server, so stop the work they belong to.
-                CancelRunningSteps();
-
-                return Task.CompletedTask;
-            };
 
             _hubConnection.Closed += async error =>
             {

@@ -122,6 +122,58 @@ public class AgentHubAutomationStepDispatcherTests
     }
 
     [Fact]
+    public async Task Dispatch_should_redeliver_the_step_without_cancelling_it_when_the_connection_is_lost()
+    {
+        _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
+        _proxy.InvokeCoreAsync<AgentStepDispatchResultDto>(
+                "ExecuteStep",
+                Arg.Any<object?[]>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(Task.FromException<AgentStepDispatchResultDto>(new IOException("connection lost")));
+
+        var result = await _dispatcher.DispatchAsync(Guid.NewGuid(), CreateDispatch());
+
+        result.Status.ShouldBe(AutomationStepDispatchStatus.TargetOffline);
+        await _proxy.DidNotReceive().SendCoreAsync(
+            "CancelAgentRuns",
+            Arg.Any<object?[]>(),
+            Arg.Any<CancellationToken>()
+        );
+    }
+
+    [Fact]
+    public async Task Dispatch_should_redeliver_the_step_without_cancelling_it_when_the_host_stops()
+    {
+        _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
+        using var stopping = new CancellationTokenSource();
+        _proxy.InvokeCoreAsync<AgentStepDispatchResultDto>(
+                "ExecuteStep",
+                Arg.Any<object?[]>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(
+                async call =>
+                {
+                    await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+
+                    return new AgentStepDispatchResultDto();
+                }
+            );
+
+        var dispatch = _dispatcher.DispatchAsync(Guid.NewGuid(), CreateDispatch(), stopping.Token);
+        await stopping.CancelAsync();
+        var result = await dispatch;
+
+        result.Status.ShouldBe(AutomationStepDispatchStatus.TargetOffline);
+        await _proxy.DidNotReceive().SendCoreAsync(
+            "CancelAgentRuns",
+            Arg.Any<object?[]>(),
+            Arg.Any<CancellationToken>()
+        );
+    }
+
+    [Fact]
     public async Task Dispatch_should_map_a_busy_agent_to_busy()
     {
         _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);

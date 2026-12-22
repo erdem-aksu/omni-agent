@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -95,6 +96,14 @@ public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITran
                 Status = AutomationStepDispatchStatus.Failed,
                 ErrorMessage = _localizer["ExecuteStepTimedOut", target.Name, timeout.TotalSeconds]
             };
+        }
+        catch (Exception ex) when (ex is IOException || cancellationToken.IsCancellationRequested)
+        {
+            // The agent may still be running the step. It is delivered again with the same run id, so
+            // the agent returns the result of the running step instead of starting it twice.
+            _logger.LogWarning(ex, "Lost the connection to agent {AgentId} while it was running automation step {StepRunId}", target.Id, input.RunId);
+
+            return AutomationStepDispatchResult.TargetOffline();
         }
         catch (Exception ex)
         {
