@@ -21,6 +21,8 @@ public class AgentTask : FullAuditedAggregateRoot<Guid>
 
     public Guid CorrelationId { get; set; }
 
+    public string EventName { get; set; } = null!;
+
     public string TaskText { get; set; } = null!;
 
     public string? ContextJson { get; set; }

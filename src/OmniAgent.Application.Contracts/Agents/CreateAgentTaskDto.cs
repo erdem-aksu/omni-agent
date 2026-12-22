@@ -16,6 +16,8 @@ public class CreateAgentTaskDto
 
     public Guid CorrelationId { get; set; }
 
+    public string EventName { get; set; } = "AgentTaskReceived";
+
     public string TaskText { get; set; } = null!;
 
     public string? ContextJson { get; set; }

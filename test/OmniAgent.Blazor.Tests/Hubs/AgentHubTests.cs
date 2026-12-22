@@ -203,6 +203,7 @@ public class AgentHubTests
                 FromAgentId = callerAgentId,
                 ToAgentId = target.Id,
                 ToAgentName = target.Name,
+                EventName = "AgentTaskReceived",
                 TaskText = "do it"
             }
         );
@@ -210,7 +211,70 @@ public class AgentHubTests
 
         await CreateHub((userId, callerAgentId)).DelegateAgentTask(null, target.Name, "do it", null, false, 30, null, null, "UnknownEvent");
 
+        await taskService.Received(1).CreateAsync(Arg.Is<CreateAgentTaskDto>(x => x.EventName == "AgentTaskReceived"));
         await _delegationTargetResolver.Received(1).GetEventRunInputsAsync(target.Id, "AgentTaskReceived");
+    }
+
+    [Fact]
+    public async Task Pending_message_should_be_redelivered_as_agent_message_received_when_the_agent_connects()
+    {
+        var userId = Guid.NewGuid();
+        var agentId = Guid.NewGuid();
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers[AgentClientConsts.HeaderName] = "agent-token";
+        var features = new FeatureCollection();
+        features.Set<IHttpContextFeature>(new TestHttpContextFeature { HttpContext = httpContext });
+        _context.Features.Returns(features);
+        _asyncExecuter.FirstOrDefaultAsync(Arg.Any<IQueryable<AgentClientIdentity>>())
+            .Returns(new AgentClientIdentity(agentId, userId));
+        _lazyServiceProvider.LazyGetRequiredService<IRepository<Agent, Guid>>()
+            .FindAsync(agentId)
+            .Returns(new Agent(agentId) { Name = "Target", UserId = userId });
+        var taskService = Substitute.For<IAgentTaskAppService>();
+        taskService.GetUndeliveredForAgentAsync(userId, agentId).Returns(
+            [
+                new AgentTaskDto
+                {
+                    Id = Guid.NewGuid(),
+                    OwnerUserId = userId,
+                    FromAgentId = Guid.NewGuid(),
+                    ToAgentId = agentId,
+                    ToAgentName = "Target",
+                    EventName = "AgentMessageReceived",
+                    TaskText = "hello",
+                    Status = AgentTaskStatus.Pending
+                }
+            ]
+        );
+        _lazyServiceProvider.LazyGetRequiredService<IAgentTaskAppService>().Returns(taskService);
+        _delegationTargetResolver.GetEventRunInputsAsync(agentId, "AgentMessageReceived").Returns([]);
+        var eventBus = Substitute.For<IDistributedEventBus>();
+        var hub = new AgentHub(
+            new AgentChatService(
+                Substitute.For<IHubContext<AgentHub>>(),
+                _connectionManager,
+                eventBus,
+                new AgentChatStreamBatcher(eventBus),
+                new AgentActivityRegistry(),
+                new AutomationDispatchSignal(),
+                Substitute.For<IServiceScopeFactory>(),
+                Substitute.For<ILogger<AgentChatService>>()
+            ),
+            _connectionManager,
+            new AgentActivityRegistry(),
+            null!
+        )
+        {
+            Context = _context,
+            Clients = _clients,
+            Groups = Substitute.For<IGroupManager>(),
+            LazyServiceProvider = _lazyServiceProvider
+        };
+
+        await hub.OnConnectedAsync();
+
+        await _delegationTargetResolver.Received(1).GetEventRunInputsAsync(agentId, "AgentMessageReceived");
+        await _delegationTargetResolver.DidNotReceive().GetEventRunInputsAsync(agentId, "AgentTaskReceived");
     }
 
     [Fact]

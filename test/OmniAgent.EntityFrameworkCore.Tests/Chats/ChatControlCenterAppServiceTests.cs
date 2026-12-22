@@ -296,6 +296,7 @@ public class ChatControlCenterAppServiceTests : OmniAgentEntityFrameworkCoreShar
                         ToAgentId = to.Id,
                         ChatSessionId = sessionId,
                         CorrelationId = Guid.NewGuid(),
+                        EventName = "AgentTaskReceived",
                         TaskText = $"task-{index:00}",
                         Status = AgentTaskStatus.Pending
                     },

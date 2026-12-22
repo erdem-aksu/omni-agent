@@ -50,6 +50,7 @@ public class AgentTaskAppService : OmniAgentAppService, IAgentTaskAppService
             ChatSessionId = input.ChatSessionId,
             ParentTaskId = input.ParentTaskId,
             CorrelationId = input.CorrelationId == Guid.Empty ? GuidGenerator.Create() : input.CorrelationId,
+            EventName = input.EventName,
             TaskText = input.TaskText.Trim(),
             ContextJson = input.ContextJson,
             Status = AgentTaskStatus.Pending,

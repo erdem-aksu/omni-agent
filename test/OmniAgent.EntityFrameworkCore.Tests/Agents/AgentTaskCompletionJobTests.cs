@@ -146,6 +146,7 @@ public class AgentTaskCompletionJobTests : AutomationRunTestBase
                     ToAgentId = toAgentId,
                     ChatSessionId = Guid.NewGuid(),
                     CorrelationId = Guid.NewGuid(),
+                    EventName = "AgentTaskReceived",
                     TaskText = "Summarize the report",
                     Status = AgentTaskStatus.Running,
                     DeliveredAt = deliveredAt

@@ -490,6 +490,8 @@ public class OmniAgentDbContext :
                 b.HasOne(e => e.FromAgent).WithMany().HasForeignKey(e => e.FromAgentId).OnDelete(DeleteBehavior.Restrict);
                 b.HasOne(e => e.ToAgent).WithMany().HasForeignKey(e => e.ToAgentId).OnDelete(DeleteBehavior.Restrict);
 
+                b.Property(e => e.EventName).HasMaxLength(AgentRunLimits.MaxNameLength);
+
                 b.HasIndex(e => new { e.ToAgentId, e.Status });
                 b.HasIndex(e => new { e.OwnerUserId, e.CreationTime });
                 b.HasIndex(e => e.ChatSessionId);

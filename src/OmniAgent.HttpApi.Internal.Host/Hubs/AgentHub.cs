@@ -454,11 +454,12 @@ public class AgentHub : AbpHub
                 ChatSessionId = Guid.TryParse(sessionId, out var sessionGuid) ? sessionGuid : null,
                 ParentTaskId = Guid.TryParse(parentTaskId, out var parentGuid) ? parentGuid : null,
                 CorrelationId = Guid.TryParse(correlationId, out var correlationGuid) ? correlationGuid : Guid.NewGuid(),
+                EventName = GetDelegationEventName(eventName),
                 TaskText = taskText,
                 ContextJson = contextJson
             });
 
-            var result = await DeliverAgentTaskAsync(task, waitForResponse, timeoutSeconds, eventName);
+            var result = await DeliverAgentTaskAsync(task, waitForResponse, timeoutSeconds);
 
             return Serialize(result);
         }
@@ -787,10 +788,8 @@ public class AgentHub : AbpHub
     private async Task<object> DeliverAgentTaskAsync(
         AgentTaskDto task,
         bool waitForResponse,
-        int timeoutSeconds,
-        string? eventName)
+        int timeoutSeconds)
     {
-        var validEventName = GetDelegationEventName(eventName);
         var connectionId = _connectionManager.GetConnectionId(task.ToAgentId);
         var taskService = LazyServiceProvider.LazyGetRequiredService<IAgentTaskAppService>();
 
@@ -806,11 +805,11 @@ public class AgentHub : AbpHub
         }
 
         var sources = await LazyServiceProvider.LazyGetRequiredService<IAgentDelegationTargetResolver>()
-            .GetEventRunInputsAsync(task.ToAgentId, validEventName);
+            .GetEventRunInputsAsync(task.ToAgentId, task.EventName);
 
         if (sources.Count == 0)
         {
-            var error = $"Target agent '{task.ToAgentName}' has neither the AgentMessaging plugin enabled nor an enabled automation listening for event '{validEventName}'.";
+            var error = $"Target agent '{task.ToAgentName}' has neither the AgentMessaging plugin enabled nor an enabled automation listening for event '{task.EventName}'.";
 
             await taskService.CompleteAsync(task.Id, task.OwnerUserId, false, null, error);
 
@@ -836,7 +835,7 @@ public class AgentHub : AbpHub
             notifyOnComplete: !waitForResponse,
             parentRunId: null,
             taskId: task.Id,
-            eventName: validEventName
+            eventName: task.EventName
         );
 
         if (!waitForResponse)
@@ -1013,7 +1012,7 @@ public class AgentHub : AbpHub
 
             foreach (var task in tasks.Where(x => x.Status == AgentTaskStatus.Pending))
             {
-                await DeliverAgentTaskAsync(task, waitForResponse: false, timeoutSeconds: 120, eventName: DefaultDelegationEventName);
+                await DeliverAgentTaskAsync(task, waitForResponse: false, timeoutSeconds: 120);
             }
         }
         catch
