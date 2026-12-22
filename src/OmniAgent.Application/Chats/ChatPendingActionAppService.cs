@@ -319,10 +319,6 @@ public class ChatPendingActionAppService : OmniAgentAppService, IChatPendingActi
             ValidateSteps(steps);
         }
 
-        var upsert = MapAgentToUpsert(agent);
-
-        await _agentAppService.UpsertAsync(upsert);
-
         foreach (var step in steps.Where(
                      x => x.TargetAgentId == null && AutomationStepTargetRules.RequiresTargetAgent(x.ExecutionType, x.LoopEndOrder)
                  ))
