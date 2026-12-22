@@ -68,7 +68,7 @@ public class AgentHubAutomationStepDispatcher : IAutomationStepDispatcher, ITran
             return AutomationStepDispatchResult.TargetOffline();
         }
 
-        var timeout = TimeSpan.FromSeconds(Math.Clamp(input.TimeoutSeconds, 1, AgentDelegationLimits.MaxTimeoutSeconds));
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(input.TimeoutSeconds, 1, AgentRunLimits.MaxStepTimeoutSeconds));
 
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(timeout);

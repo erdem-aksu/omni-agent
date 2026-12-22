@@ -104,6 +104,24 @@ public class AgentHubAutomationStepDispatcherTests
     }
 
     [Fact]
+    public async Task Dispatch_should_wait_for_the_longest_allowed_step_timeout()
+    {
+        _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
+        var dispatch = CreateDispatch();
+        dispatch.TimeoutSeconds = AgentRunLimits.MaxStepTimeoutSeconds;
+        _proxy.InvokeCoreAsync<AgentStepDispatchResultDto>(
+                "ExecuteStep",
+                Arg.Any<object?[]>(),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(Task.FromException<AgentStepDispatchResultDto>(new OperationCanceledException()));
+
+        var result = await _dispatcher.DispatchAsync(Guid.NewGuid(), dispatch);
+
+        result.ErrorMessage.ShouldBe($"ExecuteStepTimedOut: {_target.Name}, {AgentRunLimits.MaxStepTimeoutSeconds}");
+    }
+
+    [Fact]
     public async Task Dispatch_should_map_a_busy_agent_to_busy()
     {
         _connectionManager.AddConnection(ConnectionId, _target.Id, _target.UserId);
