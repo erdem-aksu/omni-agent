@@ -4,10 +4,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using OmniAgent.Chats;
-using OmniAgent.Settings;
 using Shouldly;
 using Volo.Abp.EventBus.Distributed;
-using Volo.Abp.SettingManagement;
 using Xunit;
 
 namespace OmniAgent.Agents;
@@ -26,6 +24,8 @@ public class ChatRunTests : AutomationRunTestBase
         run.ShouldNotBeNull();
         run.AutomationId.ShouldBeNull();
         run.ChatSessionId.ShouldBe(sessionId);
+        run.CapacityPolicy.ShouldBe(RunCapacityPolicy.Exempt);
+        run.OrderingKey.ShouldBe(sessionId.ToString());
         run.OwnerUserId.ShouldBe(CurrentUserId);
         run.TriggerEventName.ShouldBe("ChatMessageReceived");
         run.TriggerEventData["SessionId"].ShouldBe(sessionId.ToString());
@@ -285,23 +285,6 @@ public class ChatRunTests : AutomationRunTestBase
 
         Dispatcher.Dispatched.Select(x => x.ChatSessionId).ShouldContain(sessionId);
     }
-
-    private Task SetCapacityAsync(int capacity) =>
-        WithUnitOfWorkAsync(
-            () => ServiceProvider.GetRequiredService<ISettingManager>()
-                .SetGlobalAsync(OmniAgentSettings.Agent.MaxConcurrentAutomations, capacity.ToString())
-        );
-
-    private Task SetStepDispatchedAsync(Guid stepId) =>
-        SetStepAsync(
-            stepId,
-            x =>
-            {
-                x.Status = AutomationStepStatus.Dispatched;
-                x.StartTime = DateTime.UtcNow;
-                x.NextAttemptTime = DateTime.UtcNow.AddMinutes(5);
-            }
-        );
 
     private static ChatRunStartInput CreateChatInput(Guid agentId, Guid sessionId) =>
         new()

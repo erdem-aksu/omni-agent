@@ -345,7 +345,8 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
             {
                 Automation = automation,
                 TriggerType = AutomationType.Manual,
-                TriggerParameters = transformedParameters
+                TriggerParameters = transformedParameters,
+                CapacityPolicy = RunCapacityPolicy.Counted
             }
         );
 
@@ -406,7 +407,8 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                 TriggerType = automation.Type,
                 TriggerEventName = run.TriggerEventName,
                 TriggerEventData = WithoutMaskedValues(run.TriggerEventData),
-                TriggerParameters = WithoutMaskedValues(run.TriggerParameters)
+                TriggerParameters = WithoutMaskedValues(run.TriggerParameters),
+                CapacityPolicy = RunCapacityPolicy.Counted
             }
         );
 
@@ -467,7 +469,8 @@ public class AutomationAppService : OmniAgentAppService, IAutomationAppService
                 TriggerEventName = run.TriggerEventName,
                 TriggerEventData = WithoutMaskedValues(run.TriggerEventData),
                 TriggerParameters = WithoutMaskedValues(run.TriggerParameters),
-                ResumedSteps = steps
+                ResumedSteps = steps,
+                CapacityPolicy = RunCapacityPolicy.Counted
             }
         );
 

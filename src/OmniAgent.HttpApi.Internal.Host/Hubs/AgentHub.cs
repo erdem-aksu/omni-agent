@@ -932,7 +932,8 @@ public class AgentHub : AbpHub
                     TriggerEventData = eventData,
                     ParentRunId = parentRunId,
                     AgentTaskId = notifyOnComplete ? taskId : null,
-                    RunId = prepared.RunId
+                    RunId = prepared.RunId,
+                    CapacityPolicy = RunCapacityPolicy.Counted
                 }
             );
 

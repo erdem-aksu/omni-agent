@@ -396,11 +396,11 @@ public class DispatchedStepExecutorTests
     }
 
     [Fact]
-    public async Task Dispatch_should_run_a_chat_step_while_the_capacity_is_used_up()
+    public async Task Dispatch_should_run_an_exempt_step_while_the_capacity_is_used_up()
     {
         var kernel = CreateKernel(Tool("Echo", (string text) => Record(text)));
         var dispatch = CreateDispatch(Step(1, "Echo", ("text", "hello")));
-        dispatch.ChatSessionId = Guid.NewGuid();
+        dispatch.CapacityPolicy = RunCapacityPolicy.Exempt;
         UseUpCapacity();
 
         var result = await _executor.ExecuteAsync(dispatch, kernel, CreateAgent(), CancellationToken.None);

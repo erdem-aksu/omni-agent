@@ -8,8 +8,10 @@ using OmniAgent.Agents.Jobs;
 using OmniAgent.Clock;
 using OmniAgent.EntityFrameworkCore;
 using OmniAgent.Nodes;
+using OmniAgent.Settings;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Identity;
+using Volo.Abp.SettingManagement;
 
 namespace OmniAgent.Agents;
 
@@ -70,6 +72,23 @@ public abstract class AutomationRunTestBase : OmniAgentEntityFrameworkCoreTestBa
             change(run);
             await Runs.UpdateAsync(run, autoSave: true);
         });
+
+    protected Task SetCapacityAsync(int capacity) =>
+        WithUnitOfWorkAsync(
+            () => ServiceProvider.GetRequiredService<ISettingManager>()
+                .SetGlobalAsync(OmniAgentSettings.Agent.MaxConcurrentAutomations, capacity.ToString())
+        );
+
+    protected Task SetStepDispatchedAsync(Guid stepId) =>
+        SetStepAsync(
+            stepId,
+            x =>
+            {
+                x.Status = AutomationStepStatus.Dispatched;
+                x.StartTime = DateTime.UtcNow;
+                x.NextAttemptTime = DateTime.UtcNow.AddMinutes(5);
+            }
+        );
 
     protected async Task<Agent> CreateAgentAsync(Guid userId) =>
         await WithUnitOfWorkAsync(async () =>

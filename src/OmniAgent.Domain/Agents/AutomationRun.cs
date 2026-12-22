@@ -12,6 +12,13 @@ public class AutomationRun : BasicAggregateRoot<Guid>
 
     public Guid? ChatSessionId { get; set; }
 
+    public RunCapacityPolicy CapacityPolicy { get; set; }
+
+    /// <summary>
+    /// Runs with the same key wait for the earlier ones that target the same agent, so their replies keep their order.
+    /// </summary>
+    public string? OrderingKey { get; set; }
+
     public Guid OwnerUserId { get; set; }
 
     public Guid? ParentRunId { get; set; }

@@ -82,7 +82,8 @@ public class AutomationEventDispatcher : IAutomationEventDispatcher, ITransientD
                     TriggerType = AutomationType.EventTriggered,
                     TriggerEventName = eventName,
                     TriggerEventData = eventData,
-                    ParentRunId = parentRunId
+                    ParentRunId = parentRunId,
+                    CapacityPolicy = RunCapacityPolicy.Counted
                 }
             );
 

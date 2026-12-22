@@ -21,6 +21,10 @@ public class AutomationRunStartInput
 
     public Guid? ChatSessionId { get; set; }
 
+    public RunCapacityPolicy CapacityPolicy { get; set; }
+
+    public string? OrderingKey { get; set; }
+
     public Guid? RunId { get; set; }
 
     /// <summary>

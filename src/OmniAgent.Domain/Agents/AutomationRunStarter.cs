@@ -81,7 +81,9 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
                 TriggerEventName = ChatEventName,
                 TriggerEventData = input.EventData,
                 PreserveTriggerEventData = true,
-                ChatSessionId = input.ChatSessionId
+                ChatSessionId = input.ChatSessionId,
+                CapacityPolicy = RunCapacityPolicy.Exempt,
+                OrderingKey = input.ChatSessionId.ToString()
             },
             automationId: null
         );
@@ -191,6 +193,8 @@ public class AutomationRunStarter : IAutomationRunStarter, ITransientDependency
         {
             AutomationId = automationId,
             ChatSessionId = input.ChatSessionId,
+            CapacityPolicy = input.CapacityPolicy,
+            OrderingKey = input.OrderingKey,
             OwnerUserId = automation.UserId,
             ParentRunId = input.ParentRunId,
             AgentTaskId = input.AgentTaskId,

@@ -326,7 +326,8 @@ public class IntegrationController : OmniAgentController
             {
                 Automation = automation,
                 TriggerType = AutomationType.Api,
-                TriggerParameters = parameters?.ToDictionary(x => x.Key, x => (string?) x.Value) ?? []
+                TriggerParameters = parameters?.ToDictionary(x => x.Key, x => (string?) x.Value) ?? [],
+                CapacityPolicy = RunCapacityPolicy.Counted
             }
         );
 

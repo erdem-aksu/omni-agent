@@ -246,15 +246,15 @@ public class AutomationDispatchLoop : ITransientDependency
              where step.Status == AutomationStepStatus.Pending
                    && step.NextAttemptTime <= now
                    && (run.Status == AutomationRunStatus.Pending || run.Status == AutomationRunStatus.Running || run.Status == AutomationRunStatus.Waiting)
-                   && (run.ChatSessionId == null
+                   && (run.OrderingKey == null
                        || !allRuns.Any(
-                           x => x.ChatSessionId == run.ChatSessionId
+                           x => x.OrderingKey == run.OrderingKey
                                 && x.StartTime < run.StartTime
                                 && (x.Status == AutomationRunStatus.Pending || x.Status == AutomationRunStatus.Running || x.Status == AutomationRunStatus.Waiting)
                                 && x.Steps.Any(s => s.TargetAgentId == step.TargetAgentId)
                        ))
              // Chat steps are claimed first, so a backlog of automation steps cannot push them out of the batch.
-             orderby run.ChatSessionId == null, step.NextAttemptTime, step.AutomationRunId
+             orderby run.CapacityPolicy == RunCapacityPolicy.Counted, step.NextAttemptTime, step.AutomationRunId
              select step.AutomationRunId)
             .Take(AutomationRunLimits.DispatchBatchSize)
             .NotCacheable(),
@@ -295,7 +295,7 @@ public class AutomationDispatchLoop : ITransientDependency
         var runningCounts = (await _asyncExecuter.ToListAsync(
             (from step in await _automationStepRunRepository.GetQueryableAsync()
              join run in allRuns on step.AutomationRunId equals run.Id
-             where run.ChatSessionId == null
+             where run.CapacityPolicy == RunCapacityPolicy.Counted
                    && step.TargetAgentId.HasValue
                    && agentIds.Contains(step.TargetAgentId.Value)
                    && (step.Status == AutomationStepStatus.Dispatched || step.Status == AutomationStepStatus.Running)
@@ -377,10 +377,10 @@ public class AutomationDispatchLoop : ITransientDependency
                     break;
                 }
 
-                if (run.ChatSessionId == null)
+                if (run.CapacityPolicy == RunCapacityPolicy.Counted)
                 {
                     var used = runningCounts.GetValueOrDefault(targetAgentId)
-                               + claimed.Count(x => x.Run.ChatSessionId == null && x.Step.TargetAgentId == targetAgentId);
+                               + claimed.Count(x => x.Run.CapacityPolicy == RunCapacityPolicy.Counted && x.Step.TargetAgentId == targetAgentId);
 
                     if (used >= capacity)
                     {
@@ -1186,6 +1186,7 @@ public class AutomationDispatchLoop : ITransientDependency
             OwnerUserId = run.OwnerUserId,
             AutomationId = run.AutomationId,
             ChatSessionId = run.ChatSessionId,
+            CapacityPolicy = run.CapacityPolicy,
             AutomationName = run.AutomationName,
             AutomationType = automation?.Type ?? run.TriggerType,
             RunId = step.AgentRunId,

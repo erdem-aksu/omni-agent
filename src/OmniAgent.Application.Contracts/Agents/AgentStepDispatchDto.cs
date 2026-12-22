@@ -13,6 +13,8 @@ public class AgentStepDispatchDto
 
     public Guid? ChatSessionId { get; set; }
 
+    public RunCapacityPolicy CapacityPolicy { get; set; }
+
     public string AutomationName { get; set; } = null!;
 
     public AutomationType AutomationType { get; set; } = AutomationType.EventTriggered;

@@ -492,6 +492,71 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
     }
 
     [Fact]
+    public async Task A_run_without_the_exempt_policy_should_wait_for_the_automation_capacity()
+    {
+        var agents = await CreateAgentsAsync(1);
+        await SetCapacityAsync(1);
+        var occupying = await StartRunAsync(await CreateAutomationAsync(agents[0].Id, null, null, Step(1)));
+        await SetStepDispatchedAsync(occupying!.Steps.Single().Id);
+        var waiting = await StartRunAsync(await CreateAutomationAsync(agents[0].Id, null, null, Step(1)));
+
+        await DispatchOnceAsync();
+
+        Dispatcher.Dispatched.ShouldBeEmpty();
+        (await GetRunAsync(waiting!.Id)).Status.ShouldBe(AutomationRunStatus.Pending);
+    }
+
+    [Fact]
+    public async Task A_run_with_the_exempt_policy_should_not_use_the_automation_capacity()
+    {
+        var agents = await CreateAgentsAsync(1);
+        await SetCapacityAsync(1);
+        var occupying = await StartRunAsync(await CreateAutomationAsync(agents[0].Id, null, null, Step(1)));
+        await SetStepDispatchedAsync(occupying!.Steps.Single().Id);
+        var automation = await CreateAutomationAsync(agents[0].Id, null, null, Step(1));
+        var exempt = await WithUnitOfWorkAsync(
+            () => ServiceProvider.GetRequiredService<IAutomationRunStarter>().StartAsync(
+                new AutomationRunStartInput
+                {
+                    Automation = automation,
+                    TriggerType = AutomationType.Manual,
+                    CapacityPolicy = RunCapacityPolicy.Exempt
+                }
+            )
+        );
+
+        await DispatchOnceAsync();
+
+        var dispatched = Dispatcher.Dispatched.ShouldHaveSingleItem();
+        dispatched.ParentRunId.ShouldBe(exempt!.Id);
+        dispatched.ChatSessionId.ShouldBeNull();
+        (await GetRunAsync(exempt.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task Runs_with_the_same_ordering_key_should_run_one_after_another()
+    {
+        var agents = await CreateAgentsAsync(1);
+        var automation = await CreateAutomationAsync(agents[0].Id, null, null, Step(1));
+        var starter = ServiceProvider.GetRequiredService<IAutomationRunStarter>();
+        var first = await WithUnitOfWorkAsync(
+            () => starter.StartAsync(
+                new AutomationRunStartInput { Automation = automation, TriggerType = AutomationType.Manual, OrderingKey = "lane" }
+            )
+        );
+        var second = await WithUnitOfWorkAsync(
+            () => starter.StartAsync(
+                new AutomationRunStartInput { Automation = automation, TriggerType = AutomationType.Manual, OrderingKey = "lane" }
+            )
+        );
+
+        await DispatchOnceAsync();
+
+        (await GetRunAsync(first!.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+        (await GetRunAsync(second!.Id)).Status.ShouldBe(AutomationRunStatus.Pending);
+    }
+
+    [Fact]
     public async Task Parallel_mode_should_claim_independent_steps_together()
     {
         var agents = await CreateAgentsAsync(2);
