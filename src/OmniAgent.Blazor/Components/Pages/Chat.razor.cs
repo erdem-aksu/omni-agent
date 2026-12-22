@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Claims;
@@ -25,6 +26,10 @@ namespace OmniAgent.Blazor.Components.Pages;
 
 public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
 {
+    // Chat events arrive on background threads, which carry the culture of the server instead of the user.
+    private readonly CultureInfo _culture = CultureInfo.CurrentCulture;
+    private readonly CultureInfo _uiCulture = CultureInfo.CurrentUICulture;
+
     [Inject]
     private ChatService ChatService { get; set; } = null!;
 
@@ -2034,6 +2039,24 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         }
 
         return parts.Count > 0 ? string.Join(" | ", parts) : string.Empty;
+    }
+
+    private new Task InvokeAsync(Action work) =>
+        InvokeAsync(
+            () =>
+            {
+                work();
+
+                return Task.CompletedTask;
+            }
+        );
+
+    private new async Task InvokeAsync(Func<Task> work)
+    {
+        CultureInfo.CurrentCulture = _culture;
+        CultureInfo.CurrentUICulture = _uiCulture;
+
+        await base.InvokeAsync(work);
     }
 
     private void OnAgentActivityUpdated(AgentActivityDto activity)
