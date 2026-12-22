@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Authorization;
 using OmniAgent.Data;
 using OmniAgent.Permissions;
 using OmniAgent.Sharing;
-using Volo.Abp;
 using Volo.Abp.Auditing;
 using Volo.Abp.Authorization;
 using Volo.Abp.Domain.Entities;
