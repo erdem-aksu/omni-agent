@@ -27,7 +27,7 @@ using Xunit;
 
 namespace OmniAgent.Nodes;
 
-public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
+public class NodeSystemTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private INodeAppService NodeAppService => ServiceProvider.GetRequiredService<INodeAppService>();
 
@@ -36,6 +36,12 @@ public class NodeSystemTests : OmniAgentEntityFrameworkCoreTestBase
     private IRepository<Agent, Guid> AgentRepository => ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>();
 
     private SwitchableContainerRemover ContainerRemover => (SwitchableContainerRemover)ServiceProvider.GetRequiredService<INodeContainerRemover>();
+
+    public NodeSystemTests()
+    {
+        ((FakeJobManager)ServiceProvider.GetRequiredService<IHangfireJobManager>()).Reset();
+        ContainerRemover.Result = true;
+    }
 
     protected override void AfterAddApplication(IServiceCollection services)
     {

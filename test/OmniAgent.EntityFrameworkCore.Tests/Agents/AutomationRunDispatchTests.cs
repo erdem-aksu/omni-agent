@@ -24,13 +24,15 @@ namespace OmniAgent.Agents;
 
 public class AutomationRunDispatchTests : AutomationRunTestBase
 {
-    private readonly FakeJobManager _jobManager = new();
+    private static readonly FakeJobManager JobManager = new();
+
+    public AutomationRunDispatchTests() => JobManager.Reset();
 
     // The test base allows everything; this class needs the real permission checks for the share test.
     protected override void AfterAddApplication(IServiceCollection services)
     {
         services.Replace(ServiceDescriptor.Transient<IPermissionChecker, PermissionChecker>());
-        services.Replace(ServiceDescriptor.Singleton<IHangfireJobManager>(_jobManager));
+        services.Replace(ServiceDescriptor.Singleton<IHangfireJobManager>(JobManager));
     }
 
     [Fact]
@@ -913,7 +915,7 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
 
         await RunToEndAsync(automation);
         (await IsActiveAsync(automation.Id)).ShouldBeTrue();
-        _jobManager.Args.ShouldBeEmpty();
+        JobManager.Args.ShouldBeEmpty();
 
         await RunToEndAsync(automation);
         (await IsActiveAsync(automation.Id)).ShouldBeFalse();
@@ -1006,7 +1008,7 @@ public class AutomationRunDispatchTests : AutomationRunTestBase
 
     private void ShouldHaveNotifiedOwner(Automation automation, int failureCount)
     {
-        var args = _jobManager.Args.ShouldHaveSingleItem().ShouldBeOfType<EmailSendJobArgs>();
+        var args = JobManager.Args.ShouldHaveSingleItem().ShouldBeOfType<EmailSendJobArgs>();
         var model = args.Model.ShouldBeOfType<AutomationPausedEmailModel>();
 
         args.UserId.ShouldBe(automation.UserId);

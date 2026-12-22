@@ -21,5 +21,12 @@ public sealed class FakeJobManager : IHangfireJobManager
         return Task.FromResult(string.Empty);
     }
 
+    public void Reset()
+    {
+        Enqueued = 0;
+        Jobs.Clear();
+        Args.Clear();
+    }
+
     public Task<bool> DeleteAsync(string jobId) => Task.FromResult(true);
 }

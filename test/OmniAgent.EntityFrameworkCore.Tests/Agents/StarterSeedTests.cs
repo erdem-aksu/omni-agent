@@ -11,7 +11,7 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class StarterSeedTests : OmniAgentEntityFrameworkCoreTestBase
+public class StarterSeedTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     [Fact]
     public async Task Empty_Database_Should_Be_Seeded_In_One_Unit_Of_Work()

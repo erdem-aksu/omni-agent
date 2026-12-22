@@ -19,7 +19,7 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class AgentMcpSecretsTests : OmniAgentEntityFrameworkCoreTestBase
+public class AgentMcpSecretsTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private const string HeaderValue = "Bearer real-header-secret";
     private const string AccessToken = "real-oauth-access-token";

@@ -24,19 +24,22 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
+public class ApprovalAppServiceTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private static readonly Guid CurrentUserId = Guid.Parse("2e701e62-0953-4dd3-910b-dc6cc93ccb0d");
 
-    private ApprovalPermissionGrant? _grant;
+    private static readonly ApprovalPermissionGrant SharedGrant = new();
+
+    private readonly ApprovalPermissionGrant? _grant = SharedGrant;
 
     private IApprovalAppService ApprovalService => ServiceProvider.GetRequiredService<IApprovalAppService>();
 
+    public ApprovalAppServiceTests() => SharedGrant.Approve = false;
+
     protected override void AfterAddApplication(IServiceCollection services)
     {
-        var grant = _grant = new ApprovalPermissionGrant();
-        services.Replace(ServiceDescriptor.Singleton<IAuthorizationService>(provider => new PermissionAuthorizationService(provider, grant)));
-        services.Replace(ServiceDescriptor.Singleton<IPermissionChecker>(new TestPermissionChecker(grant)));
+        services.Replace(ServiceDescriptor.Singleton<IAuthorizationService>(provider => new PermissionAuthorizationService(provider, SharedGrant)));
+        services.Replace(ServiceDescriptor.Singleton<IPermissionChecker>(new TestPermissionChecker(SharedGrant)));
     }
 
     [Fact]

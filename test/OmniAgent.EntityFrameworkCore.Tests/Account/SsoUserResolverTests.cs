@@ -10,7 +10,7 @@ using IdentityUser = Volo.Abp.Identity.IdentityUser;
 
 namespace OmniAgent.Account;
 
-public class SsoUserResolverTests : OmniAgentEntityFrameworkCoreTestBase
+public class SsoUserResolverTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     [Theory]
     [InlineData(false, true, false, false)]

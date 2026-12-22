@@ -12,7 +12,7 @@ using Xunit;
 
 namespace OmniAgent.Chats;
 
-public class ChatHistoryServiceTests : OmniAgentEntityFrameworkCoreTestBase
+public class ChatHistoryServiceTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private ChatHistoryService History => ServiceProvider.GetRequiredService<ChatHistoryService>();
 

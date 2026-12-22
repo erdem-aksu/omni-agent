@@ -20,11 +20,13 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class AgentAuditLogAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
+public class AgentAuditLogAppServiceTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private static readonly Guid CurrentUserId = Guid.Parse("2e701e62-0953-4dd3-910b-dc6cc93ccb0d");
 
-    private PermissionGrant? _grant;
+    private static readonly PermissionGrant SharedGrant = new();
+
+    private readonly PermissionGrant _grant = SharedGrant;
 
     private IAgentLogAppService AgentLogService => ServiceProvider.GetRequiredService<IAgentLogAppService>();
 
@@ -65,18 +67,17 @@ public class AgentAuditLogAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
         ServiceProvider.GetRequiredService<IRepository<AgentLog, Guid>>()
             .InsertAsync(new AgentLog(Guid.NewGuid()) { AgentId = agentId, Message = message }, autoSave: true);
 
-    protected override void AfterAddApplication(IServiceCollection services)
-    {
-        var grant = _grant = new PermissionGrant();
-        services.Replace(ServiceDescriptor.Singleton<IAuthorizationService>(provider => new ViewAllAuditAuthorizationService(provider, grant)));
-    }
+    public AgentAuditLogAppServiceTests() => _grant.ViewAllAudit = false;
+
+    protected override void AfterAddApplication(IServiceCollection services) =>
+        services.Replace(ServiceDescriptor.Singleton<IAuthorizationService>(provider => new ViewAllAuditAuthorizationService(provider, SharedGrant)));
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Audit_Logs_Should_Be_Restricted_To_Owned_Agents_Without_ViewAllAudit(bool canViewAll)
     {
-        _grant!.ViewAllAudit = canViewAll;
+        _grant.ViewAllAudit = canViewAll;
 
         await WithUnitOfWorkAsync(
             async () =>

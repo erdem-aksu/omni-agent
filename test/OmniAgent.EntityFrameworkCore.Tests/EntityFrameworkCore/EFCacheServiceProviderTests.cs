@@ -10,7 +10,7 @@ using Xunit;
 
 namespace OmniAgent.EntityFrameworkCore;
 
-public class EFCacheServiceProviderTests : OmniAgentEntityFrameworkCoreTestBase
+public class EFCacheServiceProviderTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private static readonly EFCachePolicy Policy = new EFCachePolicy().Timeout(TimeSpan.FromMinutes(5));
 

@@ -19,7 +19,7 @@ using IIdentityUserAppService = OmniAgent.Identity.IIdentityUserAppService;
 
 namespace OmniAgent.Agents;
 
-public class UserTokenLimitTests : OmniAgentEntityFrameworkCoreTestBase
+public class UserTokenLimitTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private IIdentityUserAppService UserAppService => GetRequiredService<IIdentityUserAppService>();
 

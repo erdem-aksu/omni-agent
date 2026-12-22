@@ -15,7 +15,7 @@ using Volo.Abp.SettingManagement;
 
 namespace OmniAgent.Agents;
 
-public abstract class AutomationRunTestBase : OmniAgentEntityFrameworkCoreTestBase
+public abstract class AutomationRunTestBase : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     protected static readonly Guid CurrentUserId = Guid.Parse("2e701e62-0953-4dd3-910b-dc6cc93ccb0d");
 

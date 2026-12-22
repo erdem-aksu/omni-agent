@@ -23,11 +23,18 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class AgentMemoryAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
+public class AgentMemoryAppServiceTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private IAgentMemoryAppService MemoryService => ServiceProvider.GetRequiredService<IAgentMemoryAppService>();
 
     private INodeAppService NodeAppService => ServiceProvider.GetRequiredService<INodeAppService>();
+
+    public AgentMemoryAppServiceTests()
+    {
+        var race = ServiceProvider.GetRequiredService<InsertRaceState>();
+        race.Armed = false;
+        race.Races = 0;
+    }
 
     protected override void AfterAddApplication(IServiceCollection services)
     {

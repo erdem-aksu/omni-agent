@@ -28,7 +28,7 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class AgentSharingTests : OmniAgentEntityFrameworkCoreTestBase
+public class AgentSharingTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private const string HostPluginName = "Process";
 

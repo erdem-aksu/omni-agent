@@ -16,7 +16,7 @@ using Xunit;
 
 namespace OmniAgent.Nodes;
 
-public class LocalNodeSeedTests : OmniAgentEntityFrameworkCoreTestBase
+public class LocalNodeSeedTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private IRepository<Node, Guid> NodeRepository => ServiceProvider.GetRequiredService<IRepository<Node, Guid>>();
 

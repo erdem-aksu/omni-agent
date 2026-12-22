@@ -12,7 +12,7 @@ using Xunit;
 
 namespace OmniAgent.Account;
 
-public class TwoFactorTests : OmniAgentEntityFrameworkCoreTestBase
+public class TwoFactorTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     [Fact]
     public async Task Should_Enable_And_Disable_With_Authenticator_Code()

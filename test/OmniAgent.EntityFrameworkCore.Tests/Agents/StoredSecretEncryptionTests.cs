@@ -14,7 +14,7 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class StoredSecretEncryptionTests : OmniAgentEntityFrameworkCoreTestBase
+public class StoredSecretEncryptionTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private const string ApiKey = "plain-automation-api-key";
     private const string HeaderValue = "Bearer plain-mcp-token";

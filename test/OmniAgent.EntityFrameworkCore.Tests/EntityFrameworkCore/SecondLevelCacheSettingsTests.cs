@@ -11,7 +11,7 @@ using Xunit;
 
 namespace OmniAgent.EntityFrameworkCore;
 
-public class SecondLevelCacheSettingsTests : OmniAgentEntityFrameworkCoreTestBase
+public class SecondLevelCacheSettingsTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     [Fact]
     public void The_current_time_processor_should_replace_the_default_one()

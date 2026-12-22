@@ -11,7 +11,7 @@ using Xunit;
 
 namespace OmniAgent.EntityFrameworkCore;
 
-public class DataProtectionKeyTests : OmniAgentEntityFrameworkCoreTestBase
+public class DataProtectionKeyTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     [Fact]
     public void Key_Should_Be_Persisted_To_The_Database()

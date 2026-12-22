@@ -8,7 +8,7 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class AgentUpsertProviderValidationTests : OmniAgentEntityFrameworkCoreTestBase
+public class AgentUpsertProviderValidationTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     [Fact]
     public async Task Upsert_With_Unsupported_Image_Provider_Should_Throw()

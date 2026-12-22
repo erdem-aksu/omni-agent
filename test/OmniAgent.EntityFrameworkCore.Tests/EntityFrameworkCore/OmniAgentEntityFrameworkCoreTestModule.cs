@@ -29,6 +29,8 @@ public class OmniAgentEntityFrameworkCoreTestModule : AbpModule
 
     private SqliteConnection? _sqliteConnection;
 
+    public SqliteConnection Connection => _sqliteConnection!;
+
     public override void ConfigureServices(ServiceConfigurationContext context)
     {
         Configure<FeatureManagementOptions>(options =>

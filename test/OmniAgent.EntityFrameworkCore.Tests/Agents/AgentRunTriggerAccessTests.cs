@@ -22,11 +22,13 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
+public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private static readonly Guid CurrentUserId = Guid.Parse("2e701e62-0953-4dd3-910b-dc6cc93ccb0d");
 
-    private PermissionGrant? _grant;
+    private static readonly PermissionGrant SharedGrant = new();
+
+    private readonly PermissionGrant? _grant = SharedGrant;
 
     private IAutomationAppService AutomationService => ServiceProvider.GetRequiredService<IAutomationAppService>();
 
@@ -38,11 +40,16 @@ public class AgentRunTriggerAccessTests : OmniAgentEntityFrameworkCoreTestBase
 
     private IRepository<AutomationRun, Guid> ServerRuns => ServiceProvider.GetRequiredService<IRepository<AutomationRun, Guid>>();
 
+    public AgentRunTriggerAccessTests()
+    {
+        SharedGrant.Upsert = false;
+        SharedGrant.TriggerShared = false;
+    }
+
     protected override void AfterAddApplication(IServiceCollection services)
     {
-        var grant = _grant = new PermissionGrant();
-        services.Replace(ServiceDescriptor.Singleton<IAuthorizationService>(provider => new PermissionAuthorizationService(provider, grant)));
-        services.Replace(ServiceDescriptor.Singleton<IPermissionChecker>(new TestPermissionChecker(grant)));
+        services.Replace(ServiceDescriptor.Singleton<IAuthorizationService>(provider => new PermissionAuthorizationService(provider, SharedGrant)));
+        services.Replace(ServiceDescriptor.Singleton<IPermissionChecker>(new TestPermissionChecker(SharedGrant)));
     }
 
     [Fact]

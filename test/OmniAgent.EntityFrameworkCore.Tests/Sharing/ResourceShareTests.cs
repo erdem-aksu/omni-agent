@@ -8,7 +8,7 @@ using Xunit;
 
 namespace OmniAgent.Sharing;
 
-public class ResourceShareTests : OmniAgentEntityFrameworkCoreTestBase
+public class ResourceShareTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     [Fact]
     public async Task Should_Persist_And_Read_A_Share()

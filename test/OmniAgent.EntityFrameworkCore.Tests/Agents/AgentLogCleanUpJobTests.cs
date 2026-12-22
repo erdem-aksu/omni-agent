@@ -14,7 +14,7 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class AgentLogCleanUpJobTests : OmniAgentEntityFrameworkCoreTestBase
+public class AgentLogCleanUpJobTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private static readonly Guid CurrentUserId = Guid.Parse("2e701e62-0953-4dd3-910b-dc6cc93ccb0d");
 

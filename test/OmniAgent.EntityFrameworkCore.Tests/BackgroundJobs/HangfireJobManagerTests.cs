@@ -9,7 +9,7 @@ using Xunit;
 
 namespace OmniAgent.BackgroundJobs;
 
-public class HangfireJobManagerTests : OmniAgentEntityFrameworkCoreTestBase
+public class HangfireJobManagerTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private IUnitOfWorkManager UnitOfWorkManager => ServiceProvider.GetRequiredService<IUnitOfWorkManager>();
 

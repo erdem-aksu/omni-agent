@@ -17,7 +17,7 @@ using Xunit;
 
 namespace OmniAgent.Agents;
 
-public class AgentAutoUpdateJobTests : OmniAgentEntityFrameworkCoreTestBase
+public class AgentAutoUpdateJobTests : OmniAgentEntityFrameworkCoreSharedTestBase
 {
     private const string LatestVersion = "2.0.0";
 
@@ -28,6 +28,8 @@ public class AgentAutoUpdateJobTests : OmniAgentEntityFrameworkCoreTestBase
     private IRepository<Agent, Guid> AgentRepository => ServiceProvider.GetRequiredService<IRepository<Agent, Guid>>();
 
     private FakeJobManager JobManager => (FakeJobManager)ServiceProvider.GetRequiredService<IHangfireJobManager>();
+
+    public AgentAutoUpdateJobTests() => JobManager.Reset();
 
     protected override void AfterAddApplication(IServiceCollection services)
     {
