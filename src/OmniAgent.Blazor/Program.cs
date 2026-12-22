@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Elasticsearch.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -104,4 +105,9 @@ catch (Exception ex)
 
     app.Logger.LogCritical(ex, "Host terminated unexpectedly!");
     return 1;
+}
+finally
+{
+    // The database sink keeps retrying while the database is down, so the flush is bounded.
+    await Task.WhenAny(Task.Run(Log.CloseAndFlush), Task.Delay(TimeSpan.FromSeconds(5)));
 }
