@@ -66,7 +66,7 @@ public class AgentChatCommandEto
 
 public class AgentChatAttachmentEto
 {
-    public string DataUrl { get; set; } = string.Empty;
+    public Guid MessageId { get; set; }
 
     public string FileName { get; set; } = string.Empty;
 

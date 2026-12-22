@@ -52,6 +52,20 @@ public class ChatHistoryServiceTests : OmniAgentEntityFrameworkCoreTestBase
         history[1].Text.ShouldBe("User: third");
     }
 
+    [Fact]
+    public async Task Attachment_Should_Be_Returned_Only_To_An_Agent_Of_Its_Session()
+    {
+        var session = await CreateSessionAsync();
+        var otherSession = await CreateSessionAsync();
+        var text = await AddMessageAsync(session.Id, "text");
+        var attachment = await AddMessageAsync(session.Id, "data:image/png;base64,AQID", ChatMessageContentType.Image);
+
+        (await History.GetAttachmentAsync(session.Id, session.AgentId, attachment.Id)).ShouldBe(attachment.Content);
+        (await History.GetAttachmentAsync(session.Id, session.AgentId, text.Id)).ShouldBeNull();
+        (await History.GetAttachmentAsync(session.Id, otherSession.AgentId, attachment.Id)).ShouldBeNull();
+        (await History.GetAttachmentAsync(otherSession.Id, otherSession.AgentId, attachment.Id)).ShouldBeNull();
+    }
+
     private async Task<ChatSession> CreateSessionAsync()
     {
         var userId = Guid.NewGuid();
@@ -71,10 +85,13 @@ public class ChatHistoryServiceTests : OmniAgentEntityFrameworkCoreTestBase
             .InsertAsync(new ChatSession { UserId = userId, AgentId = agent.Id }, autoSave: true);
     }
 
-    private Task<ChatSessionMessage> AddMessageAsync(Guid sessionId, string content) =>
+    private Task<ChatSessionMessage> AddMessageAsync(
+        Guid sessionId,
+        string content,
+        ChatMessageContentType contentType = ChatMessageContentType.Text) =>
         ServiceProvider.GetRequiredService<IRepository<ChatSessionMessage, Guid>>()
             .InsertAsync(
-                new ChatSessionMessage { ChatSessionId = sessionId, Role = ChatMessageRole.User, Content = content },
+                new ChatSessionMessage { ChatSessionId = sessionId, Role = ChatMessageRole.User, ContentType = contentType, Content = content },
                 autoSave: true
             );
 }

@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Localization;
 using NSubstitute;
 using OmniAgent.Agents;
+using OmniAgent.Chats;
 using OmniAgent.Localization;
 using OmniAgent.Services;
 using OmniAgent.Permissions;
@@ -142,6 +143,35 @@ public class AgentHubTests
         );
 
         await eventDispatcher.DidNotReceiveWithAnyArgs().StartAsync(default, default, default!, default!, default);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_chat_attachment_should_be_loaded_from_its_message(bool exists)
+    {
+        var agentId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+        var messageId = Guid.NewGuid();
+        var dataUrl = exists ? "data:image/png;base64,AQID" : null;
+        var runStarter = Substitute.For<IAutomationRunStarter>();
+        var historyService = Substitute.For<ChatHistoryService>(null, null, null, null);
+        runStarter.StartChatAsync(Arg.Any<ChatRunStartInput>()).Returns(new AutomationRun(Guid.NewGuid()));
+        historyService.GetAttachmentAsync(sessionId, agentId, messageId).Returns(dataUrl);
+
+        _connectionManager.AddConnection(ConnectionId, agentId, Guid.NewGuid());
+        _lazyServiceProvider.LazyGetRequiredService<AutomationDispatchSignal>().Returns(new AutomationDispatchSignal());
+        _lazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>().Returns(runStarter);
+        _lazyServiceProvider.LazyGetRequiredService<ChatHistoryService>().Returns(historyService);
+
+        await _hub.SendEventTriggeredAutomations(
+            "ChatMessageReceived",
+            new Dictionary<string, string?> { ["SessionId"] = sessionId.ToString(), ["AttachmentData"] = messageId.ToString() }
+        );
+
+        await runStarter.Received(1).StartChatAsync(
+            Arg.Is<ChatRunStartInput>(x => x.EventData["AttachmentData"] == (dataUrl ?? messageId.ToString()))
+        );
     }
 
     [Theory]

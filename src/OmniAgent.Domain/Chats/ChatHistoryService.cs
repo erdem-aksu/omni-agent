@@ -112,15 +112,34 @@ public class ChatHistoryService : ITransientDependency
         return history;
     }
 
+    /// <summary>
+    /// Returns the data URL of an attachment, or null when the session has no such attachment or the agent is not part of it.
+    /// </summary>
+    [UnitOfWork]
+    public virtual async Task<string?> GetAttachmentAsync(Guid sessionId, Guid agentId, Guid messageId)
+    {
+        var session = await _sessionRepository.FindAsync(sessionId, includeDetails: false);
+
+        if (session == null || !await IsSessionAgentAsync(session, agentId))
+        {
+            return null;
+        }
+
+        var message = await _messageRepository.FindAsync(
+            x => x.Id == messageId
+                 && x.ChatSessionId == sessionId
+                 && (x.ContentType == ChatMessageContentType.Image || x.ContentType == ChatMessageContentType.File)
+        );
+
+        return message?.Content;
+    }
+
     [UnitOfWork]
     public virtual async Task SaveSummaryAsync(Guid sessionId, Guid agentId, string summary, Guid lastMessageId)
     {
         var session = await _sessionRepository.FindAsync(sessionId, includeDetails: false);
 
-        if (session == null
-            || string.IsNullOrWhiteSpace(summary)
-            || (session.AgentId != agentId
-                && !await _participantRepository.AnyAsync(x => x.ChatSessionId == sessionId && x.AgentId == agentId)))
+        if (session == null || string.IsNullOrWhiteSpace(summary) || !await IsSessionAgentAsync(session, agentId))
         {
             return;
         }
@@ -143,6 +162,10 @@ public class ChatHistoryService : ITransientDependency
                     .SetProperty(x => x.SummarizedUntil, until)
             );
     }
+
+    private async Task<bool> IsSessionAgentAsync(ChatSession session, Guid agentId) =>
+        session.AgentId == agentId
+        || await _participantRepository.AnyAsync(x => x.ChatSessionId == session.Id && x.AgentId == agentId);
 
     private async Task<Dictionary<Guid, string>> GetAgentNamesAsync(ChatSession session, IEnumerable<Guid?> agentIds)
     {

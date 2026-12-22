@@ -707,7 +707,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         {
             var payload = new AgentChatAttachmentEto
             {
-                DataUrl = savedAttachment.Content,
+                MessageId = savedAttachment.Id,
                 FileName = savedAttachment.FileName ?? string.Empty,
                 ContentType = savedAttachment.ContentType.ToString()
             };
@@ -940,7 +940,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
         {
             var attachment = new AgentChatAttachmentEto
             {
-                DataUrl = message.Content,
+                MessageId = message.Id,
                 FileName = message.FileName ?? string.Empty,
                 ContentType = message.ContentType.ToString()
             };
@@ -1303,7 +1303,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                         ? null
                         : new AgentChatAttachmentEto
                         {
-                            DataUrl = pendingMessage.Content,
+                            MessageId = pendingMessage.Id,
                             FileName = pendingMessage.FileName ?? string.Empty,
                             ContentType = pendingMessage.ContentType.ToString()
                         };
@@ -1319,7 +1319,7 @@ public partial class Chat : OmniAgentComponentBase, IAsyncDisposable
                             if (await ChatService.SendChatMessageDirectToAgentAsync(
                                     targetAgentId,
                                     session.Id,
-                                    pendingMessage.Content,
+                                    attachment == null ? pendingMessage.Content : string.Empty,
                                     pendingMessage.Id,
                                     attachment
                                 ))

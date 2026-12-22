@@ -61,9 +61,10 @@ public class AgentChatService : ISingletonDependency
 
         if (attachment != null)
         {
+            // The agent echoes this value back over the size-limited hub, so it gets the message id and the hub loads the content.
             await client.SendAsync(
                 "ReceiveChatAttachment",
-                attachment.DataUrl,
+                attachment.MessageId.ToString(),
                 attachment.FileName,
                 attachment.ContentType,
                 sessionId.ToString()

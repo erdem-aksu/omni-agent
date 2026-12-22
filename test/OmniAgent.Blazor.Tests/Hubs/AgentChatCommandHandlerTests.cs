@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
@@ -52,6 +53,31 @@ public class AgentChatCommandHandlerTests
         await _agentProxy.Received(1).SendCoreAsync(
             "ReceiveChatMessage",
             Arg.Is<object?[]>(arguments => arguments.Length == 2 && (string) arguments[0]! == "hello" && (string) arguments[1]! == sessionId.ToString()),
+            Arg.Any<CancellationToken>()
+        );
+    }
+
+    [Fact]
+    public async Task An_attachment_should_be_sent_to_the_agent_as_a_message_id()
+    {
+        var sessionId = Guid.NewGuid();
+        var messageId = Guid.NewGuid();
+
+        await _handler.HandleEventAsync(
+            new AgentChatCommandEto
+            {
+                Type = AgentChatCommandType.SendSessionMessage,
+                AgentId = _agentId,
+                SessionId = sessionId,
+                Attachment = new AgentChatAttachmentEto { MessageId = messageId, FileName = "picture.png", ContentType = "Image" }
+            }
+        );
+
+        await _agentProxy.Received(1).SendCoreAsync(
+            "ReceiveChatAttachment",
+            Arg.Is<object?[]>(
+                arguments => arguments.SequenceEqual(new object?[] { messageId.ToString(), "picture.png", "Image", sessionId.ToString() })
+            ),
             Arg.Any<CancellationToken>()
         );
     }

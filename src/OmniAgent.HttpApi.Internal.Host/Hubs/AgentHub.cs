@@ -292,6 +292,13 @@ public class AgentHub : AbpHub
     {
         try
         {
+            if (Guid.TryParse(eventData.GetValueOrDefault("AttachmentData"), out var attachmentMessageId)
+                && await LazyServiceProvider.LazyGetRequiredService<ChatHistoryService>()
+                    .GetAttachmentAsync(chatSessionId, agentId, attachmentMessageId) is { } dataUrl)
+            {
+                eventData["AttachmentData"] = dataUrl;
+            }
+
             return await LazyServiceProvider.LazyGetRequiredService<IAutomationRunStarter>()
                 .StartChatAsync(
                     new ChatRunStartInput
