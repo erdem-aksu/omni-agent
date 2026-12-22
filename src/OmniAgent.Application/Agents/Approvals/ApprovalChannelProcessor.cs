@@ -20,9 +20,6 @@ using Volo.Abp.Uow;
 
 namespace OmniAgent.Agents.Approvals;
 
-/// <summary>
-/// One cycle of a channel: sends the pending requests to its approvers and applies the answers it received.
-/// </summary>
 public class ApprovalChannelProcessor : ITransientDependency
 {
     private const int MaxMessagesPerCycle = 20;
@@ -35,7 +32,7 @@ public class ApprovalChannelProcessor : ITransientDependency
     private readonly IRepository<Agent, Guid> _agentRepository;
     private readonly AgentApprovalAccessPolicy _approvalAccessPolicy;
     private readonly ApprovalDecisionManager _decisionManager;
-    private readonly ApprovalChannelSettingManager _settingManager;
+    private readonly ApprovalChannelManager _channelManager;
     private readonly AgentPluginManager _agentPluginManager;
     private readonly IAsyncQueryableExecuter _asyncExecuter;
     private readonly IUnitOfWorkManager _unitOfWorkManager;
@@ -52,7 +49,7 @@ public class ApprovalChannelProcessor : ITransientDependency
         IRepository<Agent, Guid> agentRepository,
         AgentApprovalAccessPolicy approvalAccessPolicy,
         ApprovalDecisionManager decisionManager,
-        ApprovalChannelSettingManager settingManager,
+        ApprovalChannelManager channelManager,
         AgentPluginManager agentPluginManager,
         IAsyncQueryableExecuter asyncExecuter,
         IUnitOfWorkManager unitOfWorkManager,
@@ -68,7 +65,7 @@ public class ApprovalChannelProcessor : ITransientDependency
         _agentRepository = agentRepository;
         _approvalAccessPolicy = approvalAccessPolicy;
         _decisionManager = decisionManager;
-        _settingManager = settingManager;
+        _channelManager = channelManager;
         _agentPluginManager = agentPluginManager;
         _asyncExecuter = asyncExecuter;
         _unitOfWorkManager = unitOfWorkManager;
@@ -79,34 +76,18 @@ public class ApprovalChannelProcessor : ITransientDependency
         _logger = logger;
     }
 
-    /// <summary>
-    /// Returns false when the channel is not configured or must not be used.
-    /// </summary>
-    public async Task<bool> RunOnceAsync(IApprovalChannel channel, CancellationToken cancellationToken = default)
+    public async Task RunOnceAsync(ApprovalChannelAccount account, CancellationToken cancellationToken = default)
     {
-        IApprovalChannelSession? session;
-        string? language;
-
-        using (var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true))
-        {
-            session = await channel.OpenAsync(await _settingManager.GetAsync(channel.Name), cancellationToken);
-            language = await _settingProvider.GetOrNullAsync(OmniAgentSettings.Localization.DefaultLanguage);
-
-            await unitOfWork.CompleteAsync(cancellationToken);
-        }
-
-        if (session == null)
-        {
-            return false;
-        }
+        var session = account.Channel.Open(account.Settings);
+        var language = await _settingProvider.GetOrNullAsync(OmniAgentSettings.Localization.DefaultLanguage);
 
         using var culture = CultureHelper.Use(string.IsNullOrWhiteSpace(language) ? "en" : language);
 
-        await SendPendingAsync(channel, session, cancellationToken);
+        await SendPendingAsync(account, session, cancellationToken);
 
         foreach (var response in await session.ReceiveAsync(cancellationToken))
         {
-            var outcome = await TryDecideAsync(channel, response);
+            var outcome = await TryDecideAsync(account, response);
 
             try
             {
@@ -114,16 +95,14 @@ public class ApprovalChannelProcessor : ITransientDependency
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogWarning("Could not answer an approval on {Channel}: {Error}", channel.Name, ex.GetType().Name);
+                _logger.LogWarning("Could not answer an approval on {Channel}: {Error}", account.Channel.Name, ex.GetType().Name);
             }
         }
-
-        return true;
     }
 
-    private async Task SendPendingAsync(IApprovalChannel channel, IApprovalChannelSession session, CancellationToken cancellationToken)
+    private async Task SendPendingAsync(ApprovalChannelAccount account, IApprovalChannelSession session, CancellationToken cancellationToken)
     {
-        foreach (var item in await GetOutboxAsync(channel.Name))
+        foreach (var item in await GetOutboxAsync(account))
         {
             var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16))
                 .TrimEnd('=')
@@ -134,7 +113,8 @@ public class ApprovalChannelProcessor : ITransientDependency
             {
                 ApprovalRequestId = item.RequestId,
                 AgentId = item.AgentId,
-                Channel = channel.Name,
+                Channel = account.Channel.Name,
+                AccountId = account.AccountId,
                 RecipientId = item.RecipientId,
                 NonceHash = Hash(nonce)
             };
@@ -149,17 +129,18 @@ public class ApprovalChannelProcessor : ITransientDependency
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Only the type is logged: request errors can carry the channel's secrets in their details.
-                _logger.LogWarning("Could not send an approval on {Channel}: {Error}", channel.Name, ex.GetType().Name);
+                _logger.LogWarning("Could not send an approval on {Channel}: {Error}", account.Channel.Name, ex.GetType().Name);
                 await SaveAsync(() => _notificationRepository.DeleteAsync(notification.Id));
             }
         }
     }
 
-    private async Task<List<OutboxItem>> GetOutboxAsync(string channel)
+    private async Task<List<OutboxItem>> GetOutboxAsync(ApprovalChannelAccount account)
     {
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
 
         var now = _clock.Now;
+        var channel = account.Channel.Name;
         var requests = await _approvalRequestRepository.GetQueryableAsync();
         var approvers = await _approverRepository.GetQueryableAsync();
         var agents = await _agentRepository.GetQueryableAsync();
@@ -173,12 +154,17 @@ public class ApprovalChannelProcessor : ITransientDependency
                   && request.ExpiresAtUtc > now
                   && approver.Channel == channel
                   && !notifications.Any(
-                      x => x.ApprovalRequestId == request.Id && x.Channel == channel && x.RecipientId == approver.RecipientId
+                      x => x.ApprovalRequestId == request.Id
+                           && x.Channel == channel
+                           && x.AccountId == account.AccountId
+                           && x.RecipientId == approver.RecipientId
                   )
             select new OutboxItem
             {
                 RequestId = request.Id,
                 AgentId = agent.Id,
+                OwnerUserId = agent.UserId,
+                TenantId = agent.User.TenantId,
                 AgentName = agent.Name,
                 PluginName = request.PluginName,
                 Action = request.Action,
@@ -187,13 +173,21 @@ public class ApprovalChannelProcessor : ITransientDependency
                 RecipientId = approver.RecipientId
             };
 
-        var outbox = await _asyncExecuter.ToListAsync(
-            query.Distinct().OrderBy(x => x.RequestedAtUtc).Take(MaxMessagesPerCycle)
-        );
+        var outbox = new List<OutboxItem>();
+
+        foreach (var ownerItems in (await _asyncExecuter.ToListAsync(query.Distinct())).GroupBy(x => (x.OwnerUserId, x.TenantId)))
+        {
+            var ownerAccount = await _channelManager.FindAsync(account.Channel, ownerItems.Key.OwnerUserId, ownerItems.Key.TenantId);
+
+            if (ownerAccount?.Key == account.Key)
+            {
+                outbox.AddRange(ownerItems);
+            }
+        }
 
         await unitOfWork.CompleteAsync();
 
-        return outbox;
+        return [.. outbox.OrderBy(x => x.RequestedAtUtc).Take(MaxMessagesPerCycle)];
     }
 
     // Never includes the action's arguments. The verb and plugin name come from the agent, so only known values pass.
@@ -215,8 +209,10 @@ public class ApprovalChannelProcessor : ITransientDependency
     }
 
     // Returns the saved decision. Refused covers every refusal, and AnswerRequired asks the approver for an answer.
-    private async Task<ApprovalChannelOutcome> TryDecideAsync(IApprovalChannel channel, ApprovalChannelResponse response)
+    private async Task<ApprovalChannelOutcome> TryDecideAsync(ApprovalChannelAccount account, ApprovalChannelResponse response)
     {
+        var channel = account.Channel.Name;
+
         if (response.Nonce == null || response.UserId == null || response.RecipientId == null)
         {
             return ApprovalChannelOutcome.Refused;
@@ -225,9 +221,10 @@ public class ApprovalChannelProcessor : ITransientDependency
         using var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true);
 
         var nonceHash = Hash(response.Nonce);
-        var notification = await _notificationRepository.FindAsync(x => x.NonceHash == nonceHash && x.Channel == channel.Name);
+        var notification = await _notificationRepository.FindAsync(x => x.NonceHash == nonceHash && x.Channel == channel);
 
         if (notification == null
+            || notification.AccountId != account.AccountId
             || notification.RecipientId != response.RecipientId
             || notification.ExternalMessageId != response.ExternalMessageId)
         {
@@ -239,12 +236,12 @@ public class ApprovalChannelProcessor : ITransientDependency
         if (request == null
             || !await _approvalAccessPolicy.CanDecideOnChannelAsync(
                 request,
-                channel.Name,
+                channel,
                 response.UserId,
                 response.RecipientId
             ))
         {
-            _logger.LogWarning("Refused an approval on {Channel} from user {UserId}", channel.Name, response.UserId);
+            _logger.LogWarning("Refused an approval on {Channel} from user {UserId}", channel, response.UserId);
             return ApprovalChannelOutcome.Refused;
         }
 
@@ -274,7 +271,7 @@ public class ApprovalChannelProcessor : ITransientDependency
             request,
             approved,
             null,
-            $"{channel.Name.ToLowerInvariant()}:{response.UserId}",
+            $"{channel.ToLowerInvariant()}:{response.UserId}",
             response.Answer
         );
 
@@ -300,6 +297,10 @@ public class ApprovalChannelProcessor : ITransientDependency
         public Guid RequestId { get; init; }
 
         public Guid AgentId { get; init; }
+
+        public Guid OwnerUserId { get; init; }
+
+        public Guid? TenantId { get; init; }
 
         public string AgentName { get; init; } = null!;
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using Volo.Abp.DependencyInjection;
 
 namespace OmniAgent.Agents.Approvals;
@@ -8,17 +9,11 @@ namespace OmniAgent.Agents.Approvals;
 public class TelegramApprovalState : ISingletonDependency
 {
     private readonly ConcurrentDictionary<AnswerPromptKey, AnswerPrompt> _answerPrompts = new();
+    private readonly ConcurrentDictionary<string, int> _offsets = new();
 
-    private string? _token;
-    private int _offset;
+    public int GetOffset(string token) => _offsets.GetValueOrDefault(token);
 
-    public int GetOffset(string token) => token == _token ? _offset : 0;
-
-    public void SetOffset(string token, int offset)
-    {
-        _token = token;
-        _offset = offset;
-    }
+    public void SetOffset(string token, int offset) => _offsets[token] = offset;
 
     public void AddAnswerPrompt(
         string token,

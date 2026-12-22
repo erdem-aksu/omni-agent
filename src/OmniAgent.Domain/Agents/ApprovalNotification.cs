@@ -11,6 +11,8 @@ public class ApprovalNotification : CreationAuditedEntity<Guid>
 
     public string Channel { get; set; } = null!;
 
+    public string AccountId { get; set; } = null!;
+
     public string RecipientId { get; set; } = null!;
 
     public string NonceHash { get; set; } = null!;

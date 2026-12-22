@@ -213,6 +213,10 @@ public partial class Profile
             await CurrentApplicationConfigurationCacheResetService.ResetAsync();
             await UserTimeZone.RefreshAsync();
 
+            UserSettings = await SettingAppService.GetForUserAsync();
+            UserSettings.NormalizeValuesType(SettingDefinitions);
+            _settingsEditContext = new EditContext(UserSettings);
+
             await Message.Success(L["SettingsSaved"]);
         }
         catch (Exception e)
@@ -221,6 +225,21 @@ public partial class Profile
         }
 
         Saving = false;
+    }
+
+    private async Task ClearSecretAsync(SettingDefinition settingDefinition)
+    {
+        try
+        {
+            await SettingAppService.ClearForUserAsync(settingDefinition.Name);
+            UserSettings.SetValue<string>(settingDefinition.Name, null);
+
+            await Notify.Success(L["SettingsSaved"]);
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
     }
 
     private void UserSettingsMultipleDataChanged(List<string> values, SettingDefinition settingDefinition) =>

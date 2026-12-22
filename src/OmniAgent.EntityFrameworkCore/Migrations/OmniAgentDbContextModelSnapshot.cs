@@ -18,7 +18,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222155055_AddAgentTaskEventName";
+    public override string LastMigrationId => "20261222183452_ApprovalChannelAccounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1138,45 +1138,15 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("AgentTasks");
             });
 
-        modelBuilder.Entity("OmniAgent.Agents.ApprovalChannelSetting", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<string>("Channel")
-                    .IsRequired()
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)");
-
-                b.Property<DateTime>("CreationTime")
-                    .HasColumnType("timestamp without time zone")
-                    .HasColumnName("CreationTime");
-
-                b.Property<Guid?>("CreatorId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("CreatorId");
-
-                b.Property<string>("EncryptedValue")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)");
-
-                b.HasKey("Id");
-
-                b.HasIndex("Channel", "Name")
-                    .IsUnique();
-
-                b.ToTable("ApprovalChannelSettings");
-            });
-
         modelBuilder.Entity("OmniAgent.Agents.ApprovalNotification", b =>
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
+
+                b.Property<string>("AccountId")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
 
                 b.Property<Guid>("AgentId")
                     .HasColumnType("uuid");
@@ -1216,7 +1186,7 @@ partial class OmniAgentDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("NonceHash")
                     .IsUnique();
 
-                b.HasIndex("ApprovalRequestId", "Channel", "RecipientId")
+                b.HasIndex("ApprovalRequestId", "Channel", "AccountId", "RecipientId")
                     .IsUnique();
 
                 b.ToTable("ApprovalNotifications");

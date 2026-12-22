@@ -24,6 +24,7 @@ Plugins are the unit that activates behaviour. A plugin **definition** declares 
 Declared today:
 
 - **Events** (`AgentPluginDefinition.EventDefinitions`).
+- **Approval channel** (`AgentPluginDefinition.ApprovalChannelFields`), described below.
 - **Built-in run template** (`AgentPluginEventDefinition.CreateBuiltInTemplate`): a factory taking the target agent id, used when no user automation listens for the event. AgentMessaging declares `agent-task` (on `AgentTaskReceived`) and `agent-message` (on `AgentMessageReceived`); WebChat declares `chat` (on `ChatMessageReceived`). Template keys are persisted on runs and must not change. `AgentPluginManager.FindEvent` finds the owner of an event. Delegation targets are enabled when the owning plugin is enabled on the agent, so no plugin name is hardcoded; chat starts from its template regardless of the plugin being enabled. The hub accepts a delegation event name only when it is declared with a template by a plugin with `ReachesOtherAgents`, otherwise it falls back to `AgentTaskReceived`, and runs carry the delivered event name.
 
 Names that remain: the agent side still checks `ChatMessageReceived` to decide where to stream a chat reply (it has no declaration that expresses this yet), and the server names the trigger events it raises itself (`ChatMessageReceived` for chat, `AgentTaskReceived` as the default delegation event).
@@ -39,16 +40,17 @@ Hard rule:
 
 Approval transport stays on the server: agents never see channel settings, so they can neither read nor fabricate a decision.
 
-Today each channel is a server-side `IApprovalChannel` implementation (Telegram, email), discovered by DI. Channel settings (for example the Telegram bot token) are global per channel (`ApprovalChannelSetting`), while approvers are per agent (`AgentApprover`: agent, channel, user id, recipient id).
+1. **A plugin definition declares its channel** with `AgentPluginDefinition.ApprovalChannelFields`: the plugin fields the channel needs. An adapter without a declaration is ignored, and per-agent configuration cannot declare one.
+2. **Configuration is a normal ABP setting.** `ApprovalSettingDefinitionProvider` turns every declared field into an encrypted setting (`OmniAgent.Approval.{plugin}.{field}`) with ABP's Global, Tenant and User providers. The normal settings pages show them, so a channel needs no page of its own. They are never visible to clients, because ABP sends the decrypted value of a visible setting to the browser.
+3. **The channel belongs to the agent's owner:** the owner's own account, else the tenant's, else the global one, else the web page only. All fields come from the same level. `OmniAgent.Approval.AllowUserChannels` turns users' own accounts off.
+4. **Platform code is one server-side adapter:** an `IApprovalChannel` in `OmniAgent.Application`, which the agent never references. It is discovered by DI and the rest of the core never names a platform.
+5. **A decision counts only on the account that sent the request** (`ApprovalNotification.AccountId`). The worker polls each configured account once, even when several places use the same credential.
+6. **Approver identity is data:** the platform user id is stored in `AgentApprover`, not parsed out of a channel implementation.
+7. **Credential separation is a core invariant:** an approval account must never be an agent plugin's account, at any level. `ApprovalChannelManager` checks it when settings or agents are saved, and again before an account is polled.
 
-Target: as much of the server side as possible is generic.
+To add a platform: declare the fields on its plugin definition, add their `Setting:Approval.{plugin}.{field}` texts and write the adapter.
 
-1. **Generic outbound channel:** an HTTP channel whose URL, headers and body template are settings. Slack, Teams webhooks, ntfy or Gotify then need no code.
-2. **Generic inbound receiver:** one webhook endpoint that verifies the request (signature or token from settings) and extracts approver, request and decision with configured JSON paths.
-3. **Platform adapters only where the protocol forces it** (signature schemes, special message shapes). An adapter registers itself; it never changes the core.
-4. **Data-driven settings:** a channel describes its settings schema as data so the UI does not need a page per channel.
-5. **Approver identity is data:** the platform user id is stored in `AgentApprover`, not parsed out of a channel implementation.
-6. **Credential separation is a core invariant:** an approval channel credential must never equal an agent plugin credential. Enforce it when settings are saved, not inside one channel implementation.
+Rejected: a generic HTTP channel and a generic webhook receiver configured with templates and JSON paths. They are too open: whoever edits the configuration would decide what counts as a decision.
 
 ## Invariants
 

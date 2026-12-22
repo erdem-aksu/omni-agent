@@ -25,6 +25,8 @@ public static class SettingDefinitionPropertyExtensions
 
     public const string SelectItemsUrlPropertyName = "SelectItemsUrl";
 
+    public const string UserConditionPropertyName = "UserCondition";
+
     public static SettingDefinition SetGroup(this SettingDefinition setting, SettingGroupDefinition value) =>
         setting.SetProperty(GroupPropertyName, value);
 
@@ -123,6 +125,12 @@ public static class SettingDefinitionPropertyExtensions
 
     public static string? GetPermission(this SettingDefinition setting) =>
         setting.GetProperty<string>(PermissionPropertyName);
+
+    public static SettingDefinition SetUserCondition(this SettingDefinition setting, string value) =>
+        setting.SetProperty(UserConditionPropertyName, value);
+
+    public static string? GetUserCondition(this SettingDefinition setting) =>
+        setting.GetProperty<string>(UserConditionPropertyName);
 
     public static SettingDefinition SetSelectItems(this SettingDefinition setting, List<NameValue> value) =>
         setting.SetProperty(SelectItemsPropertyName, value);

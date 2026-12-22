@@ -132,6 +132,21 @@ public partial class Settings
         Saving = false;
     }
 
+    private async Task ClearSecretAsync(SettingDefinition settingDefinition)
+    {
+        try
+        {
+            await SettingAppService.ClearAsync(settingDefinition.Name);
+            Values.SetValue<string>(settingDefinition.Name, null);
+
+            await Notify.Success(L["SettingsSaved"]);
+        }
+        catch (Exception e)
+        {
+            await HandleErrorAsync(e);
+        }
+    }
+
     private async Task ClearEntityCacheAsync()
     {
         if (!await Message.Confirm(L["AreYouSureYouWantToClearTheApplicationCache"]))

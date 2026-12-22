@@ -245,8 +245,9 @@ Accounts are matched by email, only when both sides have it verified. `AutoProvi
 <details>
 <summary><b>Telegram approvals</b></summary>
 
-1. An administrator creates a **new** bot with @BotFather and saves its token under Settings → Telegram approvals. Do not reuse a bot of an agent's Telegram plugin and do not set a webhook on it.
-2. The agent's owner adds approvers from the agent's menu (numeric user id and chat id). Each approver sends `/start` to the bot once.
+1. Create a **new** bot with @BotFather. Do not reuse a bot of an agent's Telegram plugin and do not set a webhook on it.
+2. Save its token as your own bot under Profile → Settings, or, as an administrator, for everyone under Settings → Approval channels. An agent uses its owner's bot first. Administrators can turn users' own bots off.
+3. The agent's owner adds approvers from the agent's menu (numeric user id and chat id). Each approver sends `/start` to the bot once.
 
 A message names the agent, plugin and kind of action, never its arguments, so check the Approvals page before approving. Only agents with a node token send approvals to Telegram.
 

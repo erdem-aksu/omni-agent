@@ -36,6 +36,8 @@ public class AgentPluginDefinition
 
     public List<AgentPluginEventDefinition> EventDefinitions { get; init; } = [];
 
+    public List<string> ApprovalChannelFields { get; init; } = [];
+
     public Type PluginType
     {
         get;

@@ -236,6 +236,10 @@
                                                     }
                                                 </MudSelect>
                                             }
+                                            else if (settingDefinition.IsEncrypted)
+                                            {
+                                                <SecretSettingInput Value="@(UserSettings.GetValueOrDefaultAs<string>(settingDefinition.Name))" ValueChanged="@(o => UserSettings.SetValue(settingDefinition.Name, o))" OnClear="@(() => ClearSecretAsync(settingDefinition))"/>
+                                            }
                                             else if (simplifiedType == "string")
                                             {
                                                 if (dataType == DataType.MultilineText)

@@ -15,6 +15,7 @@ public class AgentTelegramPluginDefinitionProvider : AgentPluginDefinitionProvid
                 Icon = "apps",
                 DisplayOrder = 2,
                 PluginType = typeof(IAgentTelegramPlugin),
+                ApprovalChannelFields = ["BotToken"],
                 FieldDefinitions =
                 [
                     new AgentPluginFieldDefinition

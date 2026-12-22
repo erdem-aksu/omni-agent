@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
+using OmniAgent.Agents.Plugins;
 using OmniAgent.Permissions;
 using Volo.Abp;
-using Volo.Abp.Auditing;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Users;
@@ -20,95 +20,37 @@ public class ApprovalChannelAppService : OmniAgentAppService, IApprovalChannelAp
 
     private readonly IRepository<AgentApprover, Guid> _approverRepository;
     private readonly IRepository<Agent, Guid> _agentRepository;
-    private readonly ApprovalChannelSettingManager _settingManager;
-    private readonly IEnumerable<IApprovalChannel> _channels;
+    private readonly AgentPluginManager _agentPluginManager;
+    private readonly ApprovalChannelManager _channelManager;
 
     public ApprovalChannelAppService(
         IRepository<AgentApprover, Guid> approverRepository,
         IRepository<Agent, Guid> agentRepository,
-        ApprovalChannelSettingManager settingManager,
-        IEnumerable<IApprovalChannel> channels)
+        AgentPluginManager agentPluginManager,
+        ApprovalChannelManager channelManager)
     {
         _approverRepository = approverRepository;
         _agentRepository = agentRepository;
-        _settingManager = settingManager;
-        _channels = channels;
+        _agentPluginManager = agentPluginManager;
+        _channelManager = channelManager;
     }
-
-    [Authorize(OmniAgentPermissions.Settings.Default)]
-    public async Task<List<ApprovalChannelSettingsDto>> GetSettingsListAsync()
-    {
-        var result = new List<ApprovalChannelSettingsDto>();
-
-        foreach (var channel in _channels)
-        {
-            var values = await _settingManager.GetAsync(channel.Name);
-
-            result.Add(
-                new ApprovalChannelSettingsDto
-                {
-                    Name = channel.Name,
-                    DisplayName = channel.DisplayName.Localize(StringLocalizerFactory).Value,
-                    Description = channel.Description?.Localize(StringLocalizerFactory).Value,
-                    IsConfigured = values.Count > 0,
-                    Settings = channel.Settings
-                        .Select(
-                            x => new ApprovalChannelSettingDto
-                            {
-                                Name = x.Name,
-                                DisplayName = x.DisplayName.Localize(StringLocalizerFactory).Value,
-                                IsSecret = x.IsSecret,
-                                HasValue = values.ContainsKey(x.Name),
-                                Value = x.IsSecret ? null : values.GetValueOrDefault(x.Name)
-                            }
-                        )
-                        .ToList()
-                }
-            );
-        }
-
-        return result;
-    }
-
-    [Authorize(OmniAgentPermissions.Settings.Default)]
-    [DisableAuditing]
-    public async Task UpdateSettingsAsync(ApprovalChannelSettingsUpdateDto input)
-    {
-        var channel = GetChannel(input.Channel);
-        var current = await _settingManager.GetAsync(channel.Name);
-
-        // An empty secret keeps the saved one, so the form never has to show it.
-        var values = channel.Settings.ToDictionary(
-            x => x.Name,
-            x => input.Values.GetValueOrDefault(x.Name)?.Trim() is { Length: > 0 } value
-                ? value
-                : x.IsSecret ? current.GetValueOrDefault(x.Name) ?? string.Empty : string.Empty
-        );
-
-        await channel.ValidateSettingsAsync(values);
-        await _settingManager.SetAsync(channel.Name, values);
-    }
-
-    [Authorize(OmniAgentPermissions.Settings.Default)]
-    public Task DeleteSettingsAsync(string channel) =>
-        _settingManager.SetAsync(GetChannel(channel).Name, new Dictionary<string, string>());
 
     [Authorize(OmniAgentPermissions.Agents.Default)]
     public async Task<List<ApprovalChannelDto>> GetListAsync()
     {
         var result = new List<ApprovalChannelDto>();
 
-        foreach (var channel in _channels)
+        foreach (var channel in _channelManager.Channels)
         {
             result.Add(
                 new ApprovalChannelDto
                 {
                     Name = channel.Name,
-                    DisplayName = channel.DisplayName.Localize(StringLocalizerFactory).Value,
+                    DisplayName = _agentPluginManager.GetPluginDefinition(channel.Name)!.DisplayName.Localize(StringLocalizerFactory).Value,
                     UserIdLabel = channel.UserIdLabel.Localize(StringLocalizerFactory).Value,
                     RecipientIdLabel = channel.RecipientIdLabel.Localize(StringLocalizerFactory).Value,
                     ApproversHelp = channel.ApproversHelp?.Localize(StringLocalizerFactory).Value,
-                    IsConfigured = await _settingManager.IsConfiguredAsync(channel.Name)
+                    IsConfigured = await _channelManager.FindAsync(channel, CurrentUser.GetId(), CurrentTenant.Id) != null
                 }
             );
         }
@@ -131,7 +73,7 @@ public class ApprovalChannelAppService : OmniAgentAppService, IApprovalChannelAp
     {
         await CheckOwnerAsync(input.AgentId);
 
-        var channels = _channels.ToDictionary(x => x.Name);
+        var channels = _channelManager.Channels.ToDictionary(x => x.Name);
         var approvers = input.Approvers
             .Select(x => (x.Channel, UserId: x.UserId?.Trim() ?? string.Empty, RecipientId: x.RecipientId?.Trim() ?? string.Empty))
             .Distinct()
@@ -158,9 +100,6 @@ public class ApprovalChannelAppService : OmniAgentAppService, IApprovalChannelAp
             autoSave: true
         );
     }
-
-    private IApprovalChannel GetChannel(string name) =>
-        _channels.FirstOrDefault(x => x.Name == name) ?? throw new EntityNotFoundException(typeof(IApprovalChannel), name);
 
     // Deliberately the owner alone: no permission lets somebody else pick who approves for an agent.
     private async Task CheckOwnerAsync(Guid agentId)

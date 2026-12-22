@@ -379,12 +379,8 @@ public class AgentAppService : OmniAgentAppService, IAgentAppService
                 throw new UserFriendlyException(L["AgentDisableApprovalRequiresPermission"]);
             }
 
-            if (pluginDefinition.Name == "Telegram"
-                && await LazyServiceProvider.LazyGetRequiredService<TelegramApprovalChannel>()
-                    .IsApprovalBotAsync(pluginInput.Configuration.GetValueOrDefaultAs<string>("BotToken")))
-            {
-                throw new UserFriendlyException(L["TelegramApprovalBotTokenInUse"]);
-            }
+            await LazyServiceProvider.LazyGetRequiredService<ApprovalChannelManager>()
+                .CheckPluginAsync(pluginDefinition.Name, pluginInput.Configuration);
 
             if (pluginEntity == null)
             {

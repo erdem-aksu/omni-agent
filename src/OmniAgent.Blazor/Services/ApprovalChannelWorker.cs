@@ -57,35 +57,7 @@ public class ApprovalChannelWorker : BackgroundWorkerBase
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                var polled = false;
-
-                await using (var scope = _serviceScopeFactory.CreateAsyncScope())
-                {
-                    var processor = scope.ServiceProvider.GetRequiredService<ApprovalChannelProcessor>();
-
-                    foreach (var channel in scope.ServiceProvider.GetServices<IApprovalChannel>())
-                    {
-                        try
-                        {
-                            // A channel such as a Telegram bot allows one poller, so only the instance holding the lock runs it.
-                            await using var handle = await _distributedLock.TryAcquireAsync(
-                                $"ApprovalChannel:{channel.Name}",
-                                cancellationToken: stoppingToken
-                            );
-
-                            if (handle != null && await processor.RunOnceAsync(channel, stoppingToken))
-                            {
-                                polled = true;
-                            }
-                        }
-                        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
-                        {
-                            Logger.LogWarning("Approval cycle of {Channel} failed: {Error}", channel.Name, ex.GetType().Name);
-                        }
-                    }
-                }
-
-                if (!polled)
+                if (!await PollAllAsync(stoppingToken))
                 {
                     await Task.Delay(IdleDelay, stoppingToken);
                 }
@@ -94,6 +66,57 @@ public class ApprovalChannelWorker : BackgroundWorkerBase
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             // ignore
+        }
+    }
+
+    private async Task<bool> PollAllAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = _serviceScopeFactory.CreateAsyncScope();
+
+            var cycles = (await scope.ServiceProvider.GetRequiredService<ApprovalChannelManager>().GetListAsync())
+                .ConvertAll(x => PollAsync(x, cancellationToken));
+
+            await Task.WhenAny(Task.WhenAll(cycles), Task.Delay(IdleDelay, cancellationToken));
+
+            return cycles.Exists(x => x is { IsCompletedSuccessfully: true, Result: true });
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            Logger.LogWarning("Could not read the approval channels: {Error}", ex.GetType().Name);
+            return false;
+        }
+    }
+
+    private async Task<bool> PollAsync(ApprovalChannelAccount account, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Telegram allows one poller per bot, so only the lock holder polls it.
+            await using var handle = await _distributedLock.TryAcquireAsync(
+                $"ApprovalChannel:{account.Key}",
+                cancellationToken: cancellationToken
+            );
+
+            if (handle == null)
+            {
+                return false;
+            }
+
+            await using var scope = _serviceScopeFactory.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ApprovalChannelProcessor>().RunOnceAsync(account, cancellationToken);
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                Logger.LogWarning("Approval cycle of {Channel} failed: {Error}", account.Channel.Name, ex.GetType().Name);
+            }
+
+            return false;
         }
     }
 }

@@ -3,8 +3,10 @@ using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
+using OmniAgent.Agents.Approvals;
 using OmniAgent.Cache;
 using OmniAgent.Permissions;
+using Volo.Abp.Domain.Entities;
 using Volo.Abp.EventBus.Local;
 using Volo.Abp.SettingManagement;
 using Volo.Abp.Settings;
@@ -19,17 +21,20 @@ public class SettingAppService : OmniAgentAppService, ISettingAppService
     private ISettingManager SettingManager { get; }
     private ISettingValueProviderManager SettingValueProviderManager { get; }
     private ILocalEventBus LocalEventBus { get; }
+    private ApprovalChannelManager ApprovalChannelManager { get; }
 
     public SettingAppService(
         ISettingDefinitionManager settingDefinitionManager,
         ISettingManager settingManager,
         ISettingValueProviderManager settingValueProviderManager,
-        ILocalEventBus localEventBus)
+        ILocalEventBus localEventBus,
+        ApprovalChannelManager approvalChannelManager)
     {
         SettingDefinitionManager = settingDefinitionManager;
         SettingManager = settingManager;
         SettingValueProviderManager = settingValueProviderManager;
         LocalEventBus = localEventBus;
+        ApprovalChannelManager = approvalChannelManager;
     }
 
     [Authorize(OmniAgentPermissions.Settings.Default)]
@@ -37,33 +42,23 @@ public class SettingAppService : OmniAgentAppService, ISettingAppService
     {
         var settings = new SettingValueDictionary();
 
-        var definitions = await SettingDefinitionManager.GetAllAsync();
-
-        foreach (var definition in definitions)
+        foreach (var definition in await GetDefinitionsAsync())
         {
-            if (CurrentTenant.IsAvailable && !definition.IsVisibleToClients)
-            {
-                continue;
-            }
-
-            var permission = definition.GetPermission();
-
-            if (permission == null || !await AuthorizationService.IsGrantedAsync(permission))
-            {
-                continue;
-            }
-
-            var providers = Enumerable.Reverse(SettingValueProviderManager.Providers);
-
-            if (definition.Providers.Count > 0)
-            {
-                providers = providers.Where(p => definition.Providers.Contains(p.Name));
-            }
-
             string? value = null;
 
-            if (!definition.IsEncrypted)
+            if (definition.IsEncrypted)
             {
+                value = await GetSecretMarkerAsync(definition, GetProviderName(definition));
+            }
+            else
+            {
+                var providers = Enumerable.Reverse(SettingValueProviderManager.Providers);
+
+                if (definition.Providers.Count > 0)
+                {
+                    providers = providers.Where(p => definition.Providers.Contains(p.Name));
+                }
+
                 foreach (var provider in providers)
                 {
                     if (provider is UserSettingValueProvider)
@@ -89,41 +84,13 @@ public class SettingAppService : OmniAgentAppService, ISettingAppService
     [Authorize(OmniAgentPermissions.Settings.Default)]
     public async Task UpdateAsync(SettingValueDictionary input)
     {
-        var allDefinitions = await SettingDefinitionManager.GetAllAsync();
-        var definitions = new List<SettingDefinition>();
+        var definitions = await GetDefinitionsAsync();
 
-        foreach (var definition in allDefinitions)
-        {
-            if (CurrentTenant.IsAvailable && !definition.IsVisibleToClients)
-            {
-                continue;
-            }
-
-            var permission = definition.GetPermission();
-
-            if (permission == null || !await AuthorizationService.IsGrantedAsync(permission))
-            {
-                continue;
-            }
-
-            definitions.Add(definition);
-        }
-
-        input.NormalizeValuesType(definitions);
-
-        var validator = new SettingValueDictionaryValidator(definitions);
-        var validationResult = await validator.ValidateAsync(input);
-
-        if (!validationResult.IsValid)
-        {
-            throw new AbpValidationException(
-                [
-                    .. validationResult.Errors.Select(
-                        error => new ValidationResult(error.ErrorMessage, [error.PropertyName])
-                    )
-                ]
-            );
-        }
+        await ValidateAsync(input, definitions);
+        await ApprovalChannelManager.CheckSettingsAsync(
+            input,
+            CurrentTenant.IsAvailable ? TenantSettingValueProvider.ProviderName : GlobalSettingValueProvider.ProviderName
+        );
 
         foreach (var definition in definitions)
         {
@@ -134,29 +101,23 @@ public class SettingAppService : OmniAgentAppService, ISettingAppService
                 continue;
             }
 
-            var providers = Enumerable.Reverse(SettingValueProviderManager.Providers);
-
-            if (definition.Providers.Count > 0)
+            if (GetProviderName(definition) == TenantSettingValueProvider.ProviderName)
             {
-                providers = providers.Where(p => definition.Providers.Contains(p.Name));
+                await SettingManager.SetForCurrentTenantAsync(definition.Name, value, true);
             }
-
-            foreach (var provider in providers)
+            else
             {
-                switch (provider)
-                {
-                    case ConfigurationSettingValueProvider:
-                    case DefaultValueSettingValueProvider:
-                        break;
-                    case GlobalSettingValueProvider:
-                        await SettingManager.SetGlobalAsync(definition.Name, value);
-                        break;
-                    case TenantSettingValueProvider:
-                        await SettingManager.SetForCurrentTenantAsync(definition.Name, value, true);
-                        break;
-                }
+                await SettingManager.SetGlobalAsync(definition.Name, value);
             }
         }
+    }
+
+    [Authorize(OmniAgentPermissions.Settings.Default)]
+    public async Task ClearAsync(string name)
+    {
+        var definition = FindDefinition(await GetDefinitionsAsync(), name);
+
+        await SettingManager.SetAsync(definition.Name, null, GetProviderName(definition), null);
     }
 
     [Authorize(OmniAgentPermissions.Settings.Default)]
@@ -171,18 +132,11 @@ public class SettingAppService : OmniAgentAppService, ISettingAppService
     {
         var settings = new SettingValueDictionary();
 
-        var definitions = await SettingDefinitionManager.GetAllAsync();
-
-        foreach (var definition in definitions)
+        foreach (var definition in await GetUserDefinitionsAsync())
         {
-            if (!definition.IsVisibleToClients || !definition.Providers.Contains(UserSettingValueProvider.ProviderName))
-            {
-                continue;
-            }
-
             var value = !definition.IsEncrypted
                 ? await SettingProvider.GetOrNullAsync(definition.Name)
-                : null;
+                : await GetSecretMarkerAsync(definition, UserSettingValueProvider.ProviderName);
 
             settings.SetValue(definition.Name, value, definition.GetValueType(typeof(string)));
         }
@@ -194,12 +148,49 @@ public class SettingAppService : OmniAgentAppService, ISettingAppService
     [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
     public async Task UpdateForUserAsync(SettingValueDictionary input)
     {
-        var allDefinitions = await SettingDefinitionManager.GetAllAsync();
+        var definitions = await GetUserDefinitionsAsync();
+
+        await ValidateAsync(input, definitions);
+        await ApprovalChannelManager.CheckSettingsAsync(input, UserSettingValueProvider.ProviderName);
+
+        foreach (var definition in definitions)
+        {
+            var value = input.GetValueOrDefaultAs<string>(definition.Name);
+
+            if (definition.IsEncrypted && string.IsNullOrEmpty(value))
+            {
+                continue;
+            }
+
+            await SettingManager.SetForCurrentUserAsync(definition.Name, value, true);
+        }
+    }
+
+    [Authorize]
+    [RemoteService(Name = OmniAgentRemoteServiceConsts.RemotePublicServiceName)]
+    public async Task ClearForUserAsync(string name)
+    {
+        var definition = FindDefinition(await GetUserDefinitionsAsync(), name);
+
+        await SettingManager.SetForCurrentUserAsync(definition.Name, null);
+    }
+
+    private async Task<List<SettingDefinition>> GetDefinitionsAsync()
+    {
         var definitions = new List<SettingDefinition>();
 
-        foreach (var definition in allDefinitions)
+        foreach (var definition in await SettingDefinitionManager.GetAllAsync())
         {
-            if (!definition.IsVisibleToClients || !definition.Providers.Contains(UserSettingValueProvider.ProviderName))
+            if (CurrentTenant.IsAvailable
+                && !definition.IsVisibleToClients
+                && !definition.Providers.Contains(TenantSettingValueProvider.ProviderName))
+            {
+                continue;
+            }
+
+            var permission = definition.GetPermission();
+
+            if (permission == null || !await AuthorizationService.IsGrantedAsync(permission))
             {
                 continue;
             }
@@ -207,6 +198,40 @@ public class SettingAppService : OmniAgentAppService, ISettingAppService
             definitions.Add(definition);
         }
 
+        return definitions;
+    }
+
+    private async Task<List<SettingDefinition>> GetUserDefinitionsAsync()
+    {
+        var definitions = new List<SettingDefinition>();
+
+        foreach (var definition in await SettingDefinitionManager.GetAllAsync())
+        {
+            if (definition.Providers.Contains(UserSettingValueProvider.ProviderName)
+                && (definition.IsVisibleToClients
+                    || (definition.GetUserCondition() is { } condition && await SettingProvider.IsTrueAsync(condition))))
+            {
+                definitions.Add(definition);
+            }
+        }
+
+        return definitions;
+    }
+
+    private string GetProviderName(SettingDefinition definition) =>
+        definition.Providers.Contains(GlobalSettingValueProvider.ProviderName)
+        && !(CurrentTenant.IsAvailable && definition.Providers.Contains(TenantSettingValueProvider.ProviderName))
+            ? GlobalSettingValueProvider.ProviderName
+            : TenantSettingValueProvider.ProviderName;
+
+    private async Task<string?> GetSecretMarkerAsync(SettingDefinition definition, string providerName) =>
+        await SettingManager.GetOrNullAsync(definition.Name, providerName, null, fallback: false) == null ? null : string.Empty;
+
+    private static SettingDefinition FindDefinition(List<SettingDefinition> definitions, string name) =>
+        definitions.Find(x => x.Name == name) ?? throw new EntityNotFoundException(typeof(SettingDefinition), name);
+
+    private static async Task ValidateAsync(SettingValueDictionary input, List<SettingDefinition> definitions)
+    {
         input.NormalizeValuesType(definitions);
 
         var validator = new SettingValueDictionaryValidator(definitions);
@@ -221,18 +246,6 @@ public class SettingAppService : OmniAgentAppService, ISettingAppService
                     )
                 ]
             );
-        }
-
-        foreach (var definition in definitions)
-        {
-            var value = input.GetValueOrDefaultAs<string>(definition.Name);
-
-            if (definition.IsEncrypted && string.IsNullOrEmpty(value))
-            {
-                continue;
-            }
-
-            await SettingManager.SetForCurrentUserAsync(definition.Name, value, true);
         }
     }
 }

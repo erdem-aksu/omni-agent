@@ -64,6 +64,7 @@ Other definition properties:
 | `ReachesOtherAgents` | The plugin can reach the owner's other agents or run management actions in the owner's name. Agents with such plugins cannot be used by members of a shared role. |
 | `FieldDefinitions` | Settings, see below. |
 | `EventDefinitions` | Events the plugin can raise, see below. |
+| `ApprovalChannelFields` | Fields that a server-side approval channel of the same platform needs, see [capability-driven-core.md](capability-driven-core.md). |
 | `UiActionDefinitions` | Buttons the plugin card shows in the UI. |
 
 ## 3. The implementation

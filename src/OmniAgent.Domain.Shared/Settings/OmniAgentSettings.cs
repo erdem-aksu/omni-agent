@@ -53,6 +53,13 @@ public static class OmniAgentSettings
         public const string ImageAllowedExtensions = Prefix + ".File.ImageAllowedExtensions";
     }
 
+    public static class Approval
+    {
+        public const string AllowUserChannels = Prefix + ".Approval.AllowUserChannels";
+
+        public static string GetChannelFieldName(string pluginName, string fieldName) => $"{Prefix}.Approval.{pluginName}.{fieldName}";
+    }
+
     public static class Agent
     {
         public const string LatestVersion = Prefix + ".Agent.LatestVersion";

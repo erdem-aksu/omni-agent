@@ -87,6 +87,10 @@
                                                     }
                                                 </MudSelect>
                                             }
+                                            else if (settingDefinition.IsEncrypted)
+                                            {
+                                                <SecretSettingInput Value="@(Values.GetValueOrDefaultAs<string>(settingDefinition.Name))" ValueChanged="@(o => Values.SetValue(settingDefinition.Name, o))" OnClear="@(() => ClearSecretAsync(settingDefinition))"/>
+                                            }
                                             else if (simplifiedType == "string")
                                             {
                                                 switch (dataType)
@@ -135,11 +139,6 @@
                         </div>
                     </MudTabPanel>
                 }
-                <MudTabPanel Text="@L["ApprovalChannels"]" Icon="@Icons.Material.Filled.HowToReg">
-                    <div class="pt-5">
-                        <ApprovalChannelSettings/>
-                    </div>
-                </MudTabPanel>
                 <MudTabPanel Text="@L["Cache"]" Icon="@Icons.Material.Filled.Cached">
                     <div class="pt-5">
                         <section class="oa-card p-5 sm:p-6">

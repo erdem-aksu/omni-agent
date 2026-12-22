@@ -87,8 +87,6 @@ public class OmniAgentDbContext :
 
     public DbSet<ApprovalNotification> ApprovalNotifications { get; set; } = null!;
 
-    public DbSet<ApprovalChannelSetting> ApprovalChannelSettings { get; set; } = null!;
-
     public DbSet<AgentSkill> AgentSkills { get; set; } = null!;
 
     public DbSet<AgentSkillAttachment> AgentSkillAttachments { get; set; } = null!;
@@ -532,24 +530,13 @@ public class OmniAgentDbContext :
                 b.ConfigureByConvention();
 
                 b.Property(e => e.Channel).HasMaxLength(64);
+                b.Property(e => e.AccountId).HasMaxLength(256);
                 b.Property(e => e.RecipientId).HasMaxLength(256);
                 b.Property(e => e.NonceHash).HasMaxLength(64);
                 b.Property(e => e.ExternalMessageId).HasMaxLength(256);
                 b.HasOne<ApprovalRequest>().WithMany().HasForeignKey(e => e.ApprovalRequestId).OnDelete(DeleteBehavior.Cascade);
                 b.HasIndex(e => e.NonceHash).IsUnique();
-                b.HasIndex(e => new { e.ApprovalRequestId, e.Channel, e.RecipientId }).IsUnique();
-            }
-        );
-
-        modelBuilder.Entity<ApprovalChannelSetting>(
-            b =>
-            {
-                b.ToTable(OmniAgentConsts.DbTablePrefix + "ApprovalChannelSettings", OmniAgentConsts.DbSchema);
-                b.ConfigureByConvention();
-
-                b.Property(e => e.Channel).HasMaxLength(64);
-                b.Property(e => e.Name).HasMaxLength(64);
-                b.HasIndex(e => new { e.Channel, e.Name }).IsUnique();
+                b.HasIndex(e => new { e.ApprovalRequestId, e.Channel, e.AccountId, e.RecipientId }).IsUnique();
             }
         );
 
