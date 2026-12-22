@@ -272,6 +272,27 @@ public class DispatchedStepExecutorTests
     }
 
     [Fact]
+    public async Task Dispatch_should_return_the_stored_result_of_a_step_that_already_finished()
+    {
+        var stored = new AgentStepDispatchResultDto
+        {
+            RunId = Guid.NewGuid(),
+            Success = true,
+            Status = AgentRunStatus.Completed,
+            Result = "stored"
+        };
+        _runAppService
+            .ReportRunForClientAsync(Arg.Any<AgentRunDto>())
+            .Returns(new AgentRunReportResultDto { AlreadyStarted = true, ExistingStepResult = stored });
+        var kernel = CreateKernel(Tool("Echo", () => Record("done")));
+
+        var result = await _executor.ExecuteAsync(CreateDispatch(Step(1, "Echo")), kernel, CreateAgent(), CancellationToken.None);
+
+        result.ShouldBeSameAs(stored);
+        _calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Dispatch_should_fail_the_step_when_its_ai_condition_cannot_be_evaluated()
     {
         var kernel = CreateKernel(

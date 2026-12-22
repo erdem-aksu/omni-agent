@@ -76,6 +76,54 @@ public class AgentRunAppServiceTests : OmniAgentEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Report_Should_Hand_Back_A_Finished_Step_When_The_Run_Is_Started_Again()
+    {
+        var (agentId, automationId) = await SeedAsync();
+        var run = NewRun(automationId, AgentRunStatus.Running, 5);
+
+        await ReportAsync(agentId, run);
+
+        run.Status = AgentRunStatus.Completed;
+        run.Steps =
+        [
+            new AgentStepRunDto
+            {
+                Order = 1,
+                Name = "Step",
+                Status = AgentStepStatus.Completed,
+                OutputSummary = "done",
+                Duration = TimeSpan.FromSeconds(3)
+            }
+        ];
+        await ReportAsync(agentId, run);
+
+        run.Status = AgentRunStatus.Running;
+        run.StartTime = DateTime.UtcNow;
+        var report = await ReportAsync(agentId, run);
+
+        report.AlreadyStarted.ShouldBeTrue();
+        report.ExistingStepResult.ShouldNotBeNull();
+        report.ExistingStepResult.Success.ShouldBeTrue();
+        report.ExistingStepResult.Result.ShouldBe("done");
+        report.ExistingStepResult.Status.ShouldBe(AgentRunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task Report_Should_Restart_A_Run_That_Did_Not_Finish()
+    {
+        var (agentId, automationId) = await SeedAsync();
+        var run = NewRun(automationId, AgentRunStatus.Running, 5);
+        var originalStart = run.StartTime;
+        await ReportAsync(agentId, run);
+
+        run.StartTime = DateTime.UtcNow;
+        var report = await ReportAsync(agentId, run);
+
+        report.AlreadyStarted.ShouldBeFalse();
+        (await WithUnitOfWorkAsync(() => Runs.GetAsync(run.Id))).StartTime.ShouldBeGreaterThan(originalStart);
+    }
+
+    [Fact]
     public async Task Report_Should_Truncate_Oversized_Text()
     {
         var (agentId, automationId) = await SeedAsync();

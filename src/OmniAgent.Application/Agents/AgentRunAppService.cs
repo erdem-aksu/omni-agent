@@ -198,6 +198,41 @@ public class AgentRunAppService : OmniAgentAppService, IAgentRunAppService
         // A retried request repeats the same start time; a later one means the agent restarted and got the step again.
         if (run != null && input.Status == AgentRunStatus.Running && input.StartTime - run.StartTime > StartTimeTolerance)
         {
+            // A step that already finished is never run twice; its stored result is handed back instead.
+            if (run.Steps.FirstOrDefault(
+                    x => x.Status is AgentStepStatus.Completed or AgentStepStatus.Skipped or AgentStepStatus.Failed
+                ) is { } finishedStep)
+            {
+                return new AgentRunReportResultDto
+                {
+                    AlreadyStarted = true,
+                    ExistingStepResult = new AgentStepDispatchResultDto
+                    {
+                        RunId = run.Id,
+                        Success = finishedStep.Status == AgentStepStatus.Completed,
+                        Skipped = finishedStep.Status == AgentStepStatus.Skipped,
+                        Status = run.Status != AgentRunStatus.Running
+                            ? run.Status
+                            : finishedStep.Status == AgentStepStatus.Failed ? AgentRunStatus.Failed : AgentRunStatus.Completed,
+                        Result = finishedStep.OutputSummary,
+                        ErrorMessage = finishedStep.ErrorMessage,
+                        Duration = finishedStep.Duration ?? TimeSpan.Zero,
+                        RetryCount = finishedStep.RetryCount,
+                        SideEffectCompleted = finishedStep.SideEffectCompleted
+                    }
+                };
+            }
+
+            // A run with no finished step was cut off, so the restarted agent may run the half-done step again.
+            if (run.Status == AgentRunStatus.Running)
+            {
+                run.StartTime = input.StartTime;
+                run.LastHeartbeatAtUtc = Clock.Now;
+                await _automationRunRepository.UpdateAsync(run, autoSave: true);
+
+                return new AgentRunReportResultDto();
+            }
+
             return new AgentRunReportResultDto { AlreadyStarted = true };
         }
 

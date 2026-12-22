@@ -107,9 +107,10 @@ public class DispatchedStepExecutor : ITransientDependency
                 );
             }
 
-            if (await ReportRunAsync(AgentRunReport.CreateStarted(context)) is { AlreadyStarted: true })
+            if (await ReportRunAsync(AgentRunReport.CreateStarted(context)) is { AlreadyStarted: true } started)
             {
-                return AgentStepDispatchResultDto.CreateError(
+                // The server keeps the result of a step that finished before the agent restarted.
+                return started.ExistingStepResult ?? AgentStepDispatchResultDto.CreateError(
                     dispatch.RunId,
                     "The agent restarted while running this step. It was not run again because its actions may already have been performed."
                 );
