@@ -36,7 +36,7 @@ jobs:
           projects=(Agent Domain Application EntityFrameworkCore Blazor)
           pids=()
           for p in "${projects[@]}"; do
-            dotnet test "test/OmniAgent.$p.Tests/OmniAgent.$p.Tests.csproj" --no-build -v q &
+            dotnet test "test/OmniAgent.$p.Tests/OmniAgent.$p.Tests.csproj" --no-build -v q --logger "trx;LogFileName=$p.trx" --results-directory artifacts/test-results &
             pids+=($!)
           done
           failed=()
@@ -49,3 +49,21 @@ jobs:
             echo "Failed test projects: ${failed[*]}"
             exit 1
           fi
+      - name: Test summary
+        if: always()
+        continue-on-error: true
+        run: |
+          attr() { grep -o " $2=\"[0-9]*\"" <<< "$1" | grep -o '[0-9]*' || true; }
+          {
+            echo "### Test results"
+            echo "| Project | Passed | Failed | Skipped |"
+            echo "| --- | ---: | ---: | ---: |"
+            for p in Agent Domain Application EntityFrameworkCore Blazor; do
+              counters=$(grep -o -m1 '<Counters[^>]*>' "artifacts/test-results/$p.trx" 2>/dev/null || true)
+              if [ -z "$counters" ]; then
+                echo "| $p | no results | no results | no results |"
+                continue
+              fi
+              echo "| $p | $(attr "$counters" passed) | $(attr "$counters" failed) | $(attr "$counters" notExecuted) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
