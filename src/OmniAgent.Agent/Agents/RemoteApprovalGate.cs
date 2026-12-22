@@ -92,6 +92,12 @@ public class RemoteApprovalGate : IAgentApprovalGate, ITransientDependency
         int timeoutSeconds,
         bool answerRequired)
     {
+        // A retried step or a repeated tool call must not ask again for what was already rejected in this run.
+        if (AgentRunContext.Tracker?.IsRejected(action) == true)
+        {
+            return new ApprovalClientDecisionDto { Status = ApprovalRequestStatus.Rejected };
+        }
+
         var agentId = Guid.TryParse(_configuration["Agent:Id"], out var parsedAgentId)
             ? parsedAgentId
             : Guid.Empty;
@@ -124,6 +130,11 @@ public class RemoteApprovalGate : IAgentApprovalGate, ITransientDependency
         finally
         {
             await ChatApprovalNotifier.NotifyDecidedAsync(decision.Status == ApprovalRequestStatus.Approved);
+        }
+
+        if (decision.Status == ApprovalRequestStatus.Rejected)
+        {
+            AgentRunContext.Tracker?.RememberRejection(action);
         }
 
         return decision;

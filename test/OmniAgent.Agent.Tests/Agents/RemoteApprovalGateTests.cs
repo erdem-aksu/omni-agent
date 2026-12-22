@@ -127,6 +127,39 @@ public class RemoteApprovalGateTests : IDisposable
         exception.Message.ShouldBe("Action was rejected by the approver: Delete file");
     }
 
+    [Theory]
+    [InlineData(ApprovalRequestStatus.Rejected, 1)]
+    [InlineData(ApprovalRequestStatus.Expired, 2)]
+    public async Task Only_a_rejected_action_should_not_be_asked_again_in_the_same_run(ApprovalRequestStatus status, int expectedRequests)
+    {
+        var gate = CreateGate(Token);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(Decision(status));
+
+        using (AgentRunContext.Begin(Guid.NewGuid(), new AgentRunTracker(AgentRunBudget.Unlimited)))
+        {
+            await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 60));
+            await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 60));
+        }
+
+        await _approvalAppService.Received(expectedRequests).CreateForClientAsync(Arg.Any<ApprovalCreateDto>());
+    }
+
+    [Fact]
+    public async Task A_rejected_action_should_be_asked_again_in_a_new_run()
+    {
+        var gate = CreateGate(Token);
+        _approvalAppService.GetDecisionForClientAsync(Arg.Any<ApprovalDecisionDto>()).Returns(Decision(ApprovalRequestStatus.Rejected));
+
+        for (var run = 0; run < 2; run++)
+        {
+            using var scope = AgentRunContext.Begin(Guid.NewGuid(), new AgentRunTracker(AgentRunBudget.Unlimited));
+
+            await Should.ThrowAsync<ArgumentException>(() => gate.EnsureApprovedAsync("Delete file", "FileSystem", 60));
+        }
+
+        await _approvalAppService.Received(2).CreateForClientAsync(Arg.Any<ApprovalCreateDto>());
+    }
+
     [Fact]
     public async Task Decision_should_be_polled_until_it_is_no_longer_pending()
     {

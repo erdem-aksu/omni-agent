@@ -12,6 +12,7 @@ public sealed class AgentRunTracker
     private readonly ConcurrentQueue<AutomationToolCallRecord> _toolCalls = new();
     private readonly ConcurrentDictionary<string, Task<FunctionResult>> _sideEffectCalls =
         new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> _rejectedActions = new(StringComparer.Ordinal);
     private readonly Action<string>? _onBudgetExceeded;
 
     private long _tokens;
@@ -120,6 +121,10 @@ public sealed class AgentRunTracker
             throw;
         }
     }
+
+    public void RememberRejection(string action) => _rejectedActions.TryAdd(action, true);
+
+    public bool IsRejected(string action) => _rejectedActions.ContainsKey(action);
 
     public void ThrowIfExceeded()
     {
